@@ -1,0 +1,40 @@
+{
+ "name": "Food & Drink Pack",
+ "version": "1.0",
+ "author": "Prolific Digital Tech",
+ "url": "",
+ "description": "Six film looks, four brand kits and 27 sound effects for food and drink brands.",
+ "sfx_tags": {
+  "sizzle": [
+   "sizzl",
+   "fry",
+   "frying",
+   "grill",
+   "griddle",
+   "pan",
+   "bacon",
+   "burger",
+   "sear"
+  ],
+  "fizz": [
+   "fizz",
+   "soda",
+   "sparkl",
+   "bubbl",
+   "champagne",
+   "cola",
+   "lemonade",
+   "carbonat"
+  ],
+  "steam": [
+   "steam",
+   "steaming",
+   "kettle",
+   "boil",
+   "froth",
+   "milk jug",
+   "espresso machine",
+   "hot drink"
+  ]
+ }
+}

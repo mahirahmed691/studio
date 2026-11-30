@@ -8,6 +8,8 @@ Ready for the public: open source (MIT) with paid extras.
 - **Extras packs:** `./studio extras install pack.zip` adds film looks, brand kits, sound effects, music and LUTs. Packs are data only: code and anything else that isn't data is never installed, paths can't escape the pack folder, and a bad look file is skipped, never fatal. Pack looks work as `GRADE`, show in `./studio looks` and in the dashboard, and pack sound effects join yours. There's a free Starter Pack (`examples/extras/starter-pack`, `make sample-pack`) that documents the format for anyone making packs. The System page lists installed packs.
 - **Licensing:** MIT `LICENSE`. `THIRD_PARTY.md` lists every tool and model with its licence and whether it can be used commercially. The default vision model is now **Qwen3-VL 4B** (Apache 2.0, fits 8 GB), because Qwen2.5-VL 3B is research-only. Thinking text from Qwen3 models is stripped.
 - **`make public DEST=<clone of the public repo>`** exports a clean snapshot (no private brand files from `.publicignore`, no history, with a secret scan) and commits it there for you to review and push.
+- **Packs can teach studio new sounds:** `pack.json` can declare `sfx_tags` (e.g. `sizzle` → fry, grill, pan), so a pack's `sizzle-1.wav` plays on frying shots. Built-in tags can be added to, never redefined.
+- `make packs` builds the paid packs kept in the private `packs/` folder (left out by `make public`) into `dist/`.
 - README quick start for new users; documented commands use `my-brand`.
 
 ## 1.7.0

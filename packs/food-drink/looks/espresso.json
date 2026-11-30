@@ -1,0 +1,25 @@
+{
+ "_about": "Dark, rich and moody, with warm highlights on crema. Coffee, chocolate, cocktails.",
+ "ev": -0.05,
+ "wb": [
+  1.03,
+  1.0,
+  0.95
+ ],
+ "con": 1.18,
+ "sat": 0.92,
+ "shi": 0.7,
+ "ssh": 0.7,
+ "gold": 0.1,
+ "tsh": [
+  -0.01,
+  0.0,
+  0.01
+ ],
+ "thi": [
+  0.03,
+  0.012,
+  -0.025
+ ],
+ "matte": 0.03
+}

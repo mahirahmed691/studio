@@ -3,4 +3,5 @@
 brands/honey.env
 brands/kiano.env
 brands/voirnoir.env
+packs/
 .publicignore

@@ -1,0 +1,25 @@
+{
+ "_about": "Punchy teal shadows and hot oranges: neon, smoke and sizzle. Street food, burgers, late-night.",
+ "ev": 0.0,
+ "wb": [
+  1.0,
+  1.0,
+  1.0
+ ],
+ "con": 1.2,
+ "sat": 1.1,
+ "shi": 0.8,
+ "ssh": 0.9,
+ "gold": 0.1,
+ "tsh": [
+  -0.03,
+  0.01,
+  0.04
+ ],
+ "thi": [
+  0.04,
+  0.015,
+  -0.03
+ ],
+ "matte": 0.02
+}

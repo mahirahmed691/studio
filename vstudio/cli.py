@@ -202,6 +202,7 @@ def cmd_render(args):
     Di = probe(intro)["duration"] if intro else (brand.INTRO_SECONDS if brand.INTRO == "logo" else 0.0)
     from . import extras
     sfx_dir = [os.path.join(ROOT, "brands", "assets", "sfx")] + extras.dirs(ROOT, "sfx")
+    sfx_tags = extras.sfx_tags(ROOT)
     exclude = {brand.path("SFX_INTRO"), brand.path("SFX_CTA")}
 
     results, previous = [], []
@@ -319,7 +320,7 @@ def cmd_render(args):
                             + f" · fix wording in arabic-v{v}.txt")
                 except (LLMUnavailable, ValueError) as e:
                     warn(f"v{v} Arabic captions skipped — {e}")
-            sfx = sound.events(shots, brand, sfx_dir, os.path.join(ROOT, ".cache"), exclude) if not args.no_finish else []
+            sfx = sound.events(shots, brand, sfx_dir, os.path.join(ROOT, ".cache"), exclude, sfx_tags) if not args.no_finish else []
             title = titles.hook_title(llm, brand, spoken, os.path.join(ROOT, ".cache", "titles")) if not args.no_finish else ""
             gfx = {"title": {"text": title, "start": 0.0, "dur": brand.TITLE_SECONDS} if title else None,
                    "labels": titles.label_events(labels, lines, total) if brand.LABELS else []}
@@ -366,7 +367,7 @@ def cmd_render(args):
                         ui.step(f"v{v} recut", f"{len(fixes)} fix(es) — re-rendering")
                         files = edit.render_shots(shots, brand, ctx, gfx=gfx)
                         main = edit.assemble(files, wav, total, brand, ctx, os.path.join(ctx.stage, f"main-v{v}.mov"))
-                        sfx = sound.events(shots, brand, sfx_dir, os.path.join(ROOT, ".cache"), exclude) + \
+                        sfx = sound.events(shots, brand, sfx_dir, os.path.join(ROOT, ".cache"), exclude, sfx_tags) + \
                             sound.kit_events(shots, brand, os.path.join(ROOT, ".cache"), gfx, Di, total, outro=brand.OUTRO != "off")
                         sfx = sound.thin(sfx, brand.SFX)
                         timing = finish.finish(main, final, v, words, brand, ctx, seed=v, music=music, intro=intro, sfx=sfx, gfx=gfx,
