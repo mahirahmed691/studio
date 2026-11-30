@@ -278,6 +278,23 @@ pre.log{border-left:2px solid #ffd60a}
   .card h2,.job b,.live b{overflow-wrap:anywhere}
   .job,.live,.check,.head{flex-wrap:wrap}
 }
+.ba{position:relative;max-width:360px;border-radius:12px;overflow:hidden;background:#000;user-select:none;touch-action:pan-y}
+.ba img{display:block;width:100%;height:auto}
+.ba-before{position:absolute;inset:0;clip-path:inset(0 50% 0 0)}
+.ba-before img{width:100%;height:100%;object-fit:cover}
+.ba-line{position:absolute;top:0;bottom:0;left:50%;width:2px;background:#ffd60a;transform:translateX(-1px);pointer-events:none}
+.ba-line span{position:absolute;top:50%;left:50%;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;background:#ffd60a;box-shadow:0 2px 10px #0008}
+.ba-line span:before{content:"‹ ›";position:absolute;inset:0;display:grid;place-items:center;color:#000;font:700 13px var(--mono)}
+.ba-tag{position:absolute;top:10px;font:700 11px var(--mono);text-transform:uppercase;letter-spacing:1px;background:#000a;color:#fff;padding:3px 7px;border-radius:3px;pointer-events:none}
+.ba-tag.l{left:10px}.ba-tag.r{right:10px}
+.ba input[type=range]{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize;margin:0}
+.ba-miss{position:absolute;inset:0;display:grid;place-items:center;background:#111;color:#888;font-size:12px;padding:20px;text-align:center}
+.filmstrip{display:flex;gap:6px;margin-top:12px;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin}
+.filmstrip img{height:96px;aspect-ratio:9/16;object-fit:cover;border-radius:4px;border:1px solid var(--line2);flex:none;background:#000}
+.filmstrip img.new{border-color:#ffd60a;animation:pop .35s ease}
+@keyframes pop{from{transform:scale(.85);opacity:0}to{transform:none;opacity:1}}
+.livefr{width:34px;height:60px;object-fit:cover;border-radius:3px;border:1px solid #ffd60a;flex:none}
+@media(prefers-reduced-motion:reduce){.filmstrip img.new{animation:none}}
 </style>
 </head>
 <body>
@@ -390,7 +407,8 @@ function liveStrip() {
   const q = STATE.jobs.filter(x => x.state === "queued").length;
   if (!j) return q ? `<div class="live" onclick="location.hash='#/activity'"><div class="pulse"></div><b>${q} queued</b><span class="muted">starting soon</span></div>` : "";
   const p = j.progress || {pct: 0, stage: "starting"};
-  return `<div class="live" onclick="location.hash='#/activity'"><div class="pulse"></div>
+  const fr = (p.frames || []).slice(-1)[0];
+  return `<div class="live" onclick="location.hash='#/activity'">${fr ? `<img class="livefr" src="/jobframe/${esc(j.id)}/${esc(fr)}" alt="">` : `<div class="pulse"></div>`}
     <div style="min-width:240px"><b>${esc(j.title)}</b><div class="small muted">${esc(p.stage)}${p.v ? ` · video ${p.v} of ${p.count}` : ""}${q ? ` · ${q} queued` : ""}</div></div>
     <div class="bar"><i style="width:${p.pct}%"></i></div><b style="width:46px;text-align:right">${Math.round(p.pct)}%</b></div>`;
 }
@@ -616,6 +634,8 @@ async function activity() {
             <span style="margin-left:auto"><button class="btn sm bad" onclick="cancelJob('${j.id}')">Stop</button></span></div>
             <div class="bar" style="margin-top:12px"><i style="width:${p.pct || 0}%"></i></div>
             <div class="small muted" style="margin-top:8px">${p.v ? `Video ${p.v} of ${p.count} · ` : ""}${esc(p.stage || "starting")}</div>
+            ${(p.frames || []).length ? `<div class="filmstrip">${p.frames.map((f, k) => `<img src="/jobframe/${esc(j.id)}/${esc(f)}" alt="" loading="lazy"
+              class="${k === p.frames.length - 1 ? "new" : ""}">`).join("")}</div>` : ""}
             ${stageChips(p)}<pre class="log" id="log">${esc(log)}</pre></div>`; }).join("")}
         ${queued.length ? `<h2 style="margin-top:8px">Up next</h2>${queued.map(j => `<div class="job"><div class="head"><span class="chip">queued</span><b>${esc(j.title)}</b>
             <span class="faint small">${ago(j.created)}</span><span style="margin-left:auto"><button class="btn sm ghost" onclick="cancelJob('${j.id}')">Remove</button></span></div></div>`).join("")}` : ""}
@@ -681,11 +701,12 @@ async function runPage(brand, run, vsel) {
             return `<span class="fmt ${i === 0 ? "on" : ""}" data-src="${base + esc(f.file)}" data-fmt="${esc(f.fmt)}"><i style="width:${(13 * w / h).toFixed(1)}px"></i>${esc(f.fmt)}<a href="${base + esc(f.file)}" download onclick="event.stopPropagation()">⤓</a></span>`; }).join("")}</div>
           <div class="row" style="margin-top:12px"><button class="btn ${picked ? "gold" : ""}" id="pick">${picked ? "★ Picked to post" : "☆ Pick to post"}</button>
             <a class="btn" href="${base + esc(cur.file)}" download>⤓ Download</a>
+            <button class="btn" id="sharev" title="A link a client can watch and comment on, no account needed">share with client</button>
             <button class="btn bad" id="delv" title="Delete this video (Delete key) — undo-able">${TRASH_SVG} delete ${esc(cur.variation)}</button></div></div>
         <div>
           <div class="row">${cur.title ? `<span class="chip">title: ${esc(cur.title)}</span>` : ""}${(cur.labels || []).map(l => `<span class="chip">${esc(l)}</span>`).join("")}
             ${cur.duration ? `<span class="chip">${cur.duration.toFixed(1)}s</span>` : ""}${cur.arabic ? `<span class="chip">عربي</span>` : ""}</div>
-          <div class="tabs">${[["script", "Script"], ["post", "Post"], ["shots", "Shots"], ["results", "Results"], ["tournament", "Hook tournament"]].filter(([k]) => (k !== "tournament" || m.tournament) && (k !== "post" || cur.pack))
+          <div class="tabs">${[["script", "Script"], ["compare", "Before / after"], ["comments", `Comments${(m.open_comments || {})[cur.variation] ? ` · ${m.open_comments[cur.variation]}` : ""}`], ["post", "Post"], ["shots", "Shots"], ["results", "Results"], ["tournament", "Hook tournament"]].filter(([k]) => (k !== "tournament" || m.tournament) && (k !== "post" || cur.pack))
             .map(([k, t]) => `<button data-t="${k}" class="${tab === k ? "on" : ""}">${t}</button>`).join("")}</div>
           <div id="pane"></div></div></div>`;
     $$(".vtab").forEach(t => t.onclick = () => { cur = vs.find(v => v.variation === t.dataset.v); draw(); });
@@ -707,6 +728,17 @@ async function runPage(brand, run, vsel) {
       } catch (e) { toast(e.message, true); }
     };
     $("#delv").onclick = delVideo;
+    $("#sharev").onclick = async () => {
+      try {
+        const r = await api("/api/share", {method: "POST", body: {brand, run, variation: cur.variation}});
+        const link = location.origin + r.path;
+        const local = ["127.0.0.1", "localhost"].includes(location.hostname);
+        try { await navigator.clipboard.writeText(link); } catch (e) {}
+        toast(local ? "Link copied, but it's a this-Mac address: open the dashboard through your live link to share one clients can reach"
+                    : "Client link copied: they can watch and comment, no account needed");
+        if (tab === "comments") pane();
+      } catch (e) { toast(e.message, true); }
+    };
     $("#delrun").onclick = async () => {
       if (!confirm(`Move this whole run (${vs.length} video${vs.length > 1 ? "s" : ""}) to the trash? Restore it from System → Trash for 30 days.`)) return;
       try { await del(brand, run); location.hash = "#/"; } catch (e) { toast(e.message, true); }
@@ -716,6 +748,69 @@ async function runPage(brand, run, vsel) {
   };
   const pane = async () => {
     const P = $("#pane");
+    if (tab === "compare") {
+      const enc = encodeURIComponent, cbase = `/compare/${enc(brand)}/${enc(run)}/${enc(cur.variation)}/`;
+      let shots = [];
+      try { shots = (await api(`/api/compare/${enc(brand)}/${enc(run)}/${enc(cur.variation)}`)).shots; } catch (e) { P.innerHTML = esc(e.message); return; }
+      if (!shots.length) { P.innerHTML = `<div class="empty"><b>Nothing to compare</b>This video has no edit plan (made before studio kept them).</div>`; return; }
+      let sel = (shots.find(x => x.hero) || shots[0]).i;
+      const show = () => {
+        const sh = shots.find(x => x.i === sel);
+        P.innerHTML = `
+          <div class="ba" id="ba"><img id="ba-after" alt="after" src="${cbase}${sel}-after.jpg">
+            <div class="ba-before" id="ba-before"><img alt="before" src="${cbase}${sel}-before.jpg"></div>
+            <div class="ba-line" id="ba-line"><span></span></div><b class="ba-tag l">before</b><b class="ba-tag r">after</b>
+            <input type="range" min="0" max="100" value="50" id="ba-r" aria-label="Before and after"></div>
+          <div class="small muted" style="margin:10px 0 6px">${esc(sh.line || "")}</div>
+          <div class="seg" style="flex-wrap:wrap;gap:4px">${shots.map(x => `<button data-shot="${x.i}" class="${x.i === sel ? "on" : ""}" title="${esc(x.clip)}">${x.hero ? "★ " : ""}${x.start.toFixed(1)}s</button>`).join("")}</div>
+          <div class="small faint" style="margin-top:8px">Left: your original clip. Right: the same moment in the finished video (grade, effects, captions).</div>`;
+        const set = v => { $("#ba-before").style.clipPath = `inset(0 ${100 - v}% 0 0)`; $("#ba-line").style.left = v + "%"; };
+        set(50);
+        $("#ba-r").oninput = e => set(+e.target.value);
+        $("#ba-before img").onerror = () => { $("#ba-before").innerHTML = `<div class="ba-miss">original clip not on this Mac any more</div>`; };
+        $$("[data-shot]", P).forEach(b => b.onclick = () => { sel = +b.dataset.shot; show(); });
+      };
+      show();
+      return;
+    }
+    if (tab === "comments") {
+      const key = `/api/comments/${encodeURIComponent(brand)}/${encodeURIComponent(run)}/${encodeURIComponent(cur.variation)}`;
+      let cs = [], shares = [];
+      try { cs = (await api(key)).comments; shares = (await api(`/api/shares/${encodeURIComponent(brand)}/${encodeURIComponent(run)}/list`)).shares
+        .filter(x => x.variation === cur.variation); } catch (e) { P.innerHTML = esc(e.message); return; }
+      const fmtT = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+      const open = cs.filter(c => !c.resolved).length;                   // keep the tab's count live
+      m.open_comments = {...(m.open_comments || {}), [cur.variation]: open};
+      const tb = $('.tabs button[data-t="comments"]'); if (tb) tb.textContent = `Comments${open ? ` · ${open}` : ""}`;
+      P.innerHTML = `
+        <div class="card"><div class="row" style="gap:8px"><span class="small muted">Comment at</span><span class="chip gold" id="cat">0:00</span></div>
+          <textarea class="in" id="ctext" rows="2" placeholder="Note for this moment (pause the video where it applies)" style="margin-top:8px"></textarea>
+          <div class="row" style="margin-top:8px"><button class="btn sm gold" id="cadd">add comment</button>
+            <span class="small faint">${shares.length ? `${shares.length} client link${shares.length > 1 ? "s" : ""} active` : "no client links yet: use “share with client”"}</span></div></div>
+        ${cs.length ? cs.slice().sort((a, b) => a.t - b.t).map(c => `<div class="check" style="margin-top:8px;${c.resolved ? "opacity:.5" : ""}">
+            <button class="btn sm" data-seek="${c.t}" title="Jump to this moment">${fmtT(c.t)}</button>
+            <div style="flex:1;min-width:0"><b>${esc(c.name)}</b> <span class="small faint">${c.via === "client" ? "client" : "team"} · ${esc(ago(c.at))}</span>
+              <div style="overflow-wrap:anywhere">${esc(c.text)}</div></div>
+            <button class="btn sm ${c.resolved ? "" : "ghost"}" data-done="${esc(c.id)}" data-state="${c.resolved ? 1 : 0}">${c.resolved ? "reopen" : "done ✓"}</button></div>`).join("")
+          : `<div class="empty" style="margin-top:10px"><b>No comments yet</b>Share this video with a client and their notes land here, pinned to the moment.</div>`}
+        ${shares.length ? `<div class="small muted" style="margin-top:16px">Client links for ${esc(cur.variation.toUpperCase())}</div>` + shares.map(x => `<div class="row small" style="margin-top:6px;gap:8px">
+            <span style="flex:1">made by ${esc(x.by)} · ${esc(ago(x.created))} · expires ${esc(new Date(x.expires * 1000).toLocaleDateString())}</span>
+            <button class="btn sm ghost bad" data-unshare="${esc(x.id)}">turn off</button></div>`).join("") : ""}`;
+      const vid = $("#vid");
+      const tick = () => { const c = $("#cat"); if (c && document.activeElement !== $("#ctext")) c.textContent = fmtT(vid.currentTime || 0); };
+      vid.ontimeupdate = tick; tick();
+      $("#ctext").onfocus = () => vid.pause();
+      $("#cadd").onclick = async () => { const text = $("#ctext").value.trim(); if (!text) return;
+        try { await api(key, {method: "POST", body: {t: vid.currentTime || 0, text}}); pane(); } catch (e) { toast(e.message, true); } };
+      $$("[data-seek]", P).forEach(b => b.onclick = () => { vid.currentTime = +b.dataset.seek; vid.play().catch(() => {}); });
+      $$("[data-done]", P).forEach(b => b.onclick = async () => {
+        await api(`${key}/${b.dataset.done}/resolve`, {method: "POST", body: {done: b.dataset.state !== "1"}});
+        const r = await api(`/api/runs/${encodeURIComponent(brand)}/${encodeURIComponent(run)}`); m.open_comments = r.open_comments; draw(); });
+      $$("[data-unshare]", P).forEach(b => b.onclick = async () => {
+        if (!confirm("Turn this link off? Anyone who has it won't be able to open it.")) return;
+        await api(`/api/shares/${b.dataset.unshare}/revoke`, {method: "POST"}); toast("Link turned off"); pane(); });
+      return;
+    }
     if (tab === "script") {
       const lines = (cur.script || "").split("\n").filter(l => l.trim()), ar = cur.arabic || [];
       P.innerHTML = `<ol class="script">${lines.map((l, i) => `<li>${esc(l)}${ar[i] ? `<span class="ar" dir="rtl" lang="ar">${esc(ar[i])}</span>` : ""}</li>`).join("")}</ol>

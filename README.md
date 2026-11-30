@@ -112,6 +112,13 @@ printf 'tunnel: studio\ncredentials-file: %s\ningress:\n  - hostname: studio.you
 
 The Mac has to be on and awake for the link to work: `caffeinate -i ./studio serve --tunnel` keeps it awake while it runs.
 
+### Sharing with clients
+
+On any video, **share with client** copies a link (open the dashboard through your live link first, so the address
+works for them). They watch and comment without an account, and each comment is pinned to a moment. Their notes
+appear in the video's Comments tab, where you can jump to the moment, reply and tick them off. **Before / after**
+shows your raw clip against the finished frame.
+
 ## Cinematic effects
 
 ```bash

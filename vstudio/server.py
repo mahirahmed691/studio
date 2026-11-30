@@ -23,7 +23,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from . import __version__, auth, config, extras, results, storage, trash
+from . import __version__, auth, config, extras, results, share, storage, trash
 
 MEDIA = {".mp4", ".mov", ".m4v", ".jpg", ".jpeg", ".png", ".heic", ".webp", ".gif"}
 VIDEO = {".mp4", ".mov", ".m4v"}
@@ -276,8 +276,10 @@ class Jobs:
                         ev.append(json.loads(line))
                     except ValueError:
                         pass
+        frames = [e["frame"] for e in ev if e.get("state") == "frame" and isinstance(e.get("frame"), str)]
+        ev = [e for e in ev if e.get("state") != "frame"]            # pictures don't move the percentage
         if j["state"] == "done":
-            return {"pct": 100, "stage": "done", "v": None, "count": None}
+            return {"pct": 100, "stage": "done", "v": None, "count": None, "frames": frames[-16:]}
         if not ev:
             return {"pct": 0 if j["state"] == "queued" else 2, "stage": "starting", "v": 0, "count": 0}
         count = max(1, ev[-1].get("count") or 1)
@@ -290,7 +292,7 @@ class Jobs:
         pct = setup + sum(w * per for w in done_w.values())
         cur = ev[-1]
         return {"pct": round(min(99, pct), 1), "stage": cur["stage"] if cur.get("state") == "start" else cur["stage"] + " ✓",
-                "v": cur.get("v"), "count": count, "events": ev[-30:]}
+                "v": cur.get("v"), "count": count, "events": ev[-30:], "frames": frames[-16:]}
 
 
 # ───────────────────────────────────────────────────────── data
@@ -468,6 +470,67 @@ class Studio:
                 raise KeyError("thumbnail")
         return out
 
+    # before / after: the raw clip next to the finished frame, same moment, same crop
+    def compare_shots(self, brand, run, variation):
+        """The shots of a video that can be compared: [{i, start, end, line, clip, hero}] (needs its plan file)."""
+        d, _ = self.locate(brand, run)
+        if not re.fullmatch(r"v\d+", variation or ""):
+            raise KeyError(variation)
+        plan = _read_json(os.path.join(d, f"plan-{variation}.json")) or {}
+        shots = plan.get("shots") or []
+        out = []
+        for i, sh in enumerate(shots):
+            try:
+                st, en = float(sh["start"]), float(sh["end"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if en - st < 0.2:
+                continue
+            out.append({"i": i, "start": st, "end": en, "line": str(sh.get("line_text", ""))[:80], "clip": sh.get("clip", ""),
+                        "hero": str(sh.get("ramp")) == "True" or float(sh.get("slow") or 1) < 1})
+        return out, plan, d
+
+    def compare(self, brand, run, variation, i, side):
+        """A JPEG of shot i, before (the raw clip) or after (the finished video). Cached."""
+        if side not in ("before", "after"):
+            raise KeyError(side)
+        shots, plan, d = self.compare_shots(brand, run, variation)
+        sh = next((x for x in shots if x["i"] == int(i)), None)
+        if not sh:
+            raise KeyError(f"shot {i}")
+        m, _ = self._manifest(d)
+        v = next((x for x in m.get("variations", []) if x.get("variation") == variation and x.get("file")), None)
+        if not v:
+            raise KeyError(variation)
+        final = os.path.join(d, v["file"])
+        raw_plan = plan["shots"][sh["i"]]
+        mid = (sh["start"] + sh["end"]) / 2
+        timing = v.get("timing") if isinstance(v.get("timing"), dict) else {}
+        info = probe_size(final)
+        W, H = info if info else (540, 960)
+        w = 540
+        h = int(round(w * H / W / 2) * 2)
+        if side == "after":
+            src, t = final, float(timing.get("intro") or 0) + mid
+            vf = f"scale={w}:{h}"
+        else:
+            clips = plan.get("clips_dir") or ""
+            src = os.path.join(clips, raw_plan.get("clip", ""))
+            if not clips or not os.path.isfile(src):
+                raise KeyError("the original clip isn't on this Mac any more (moved or deleted)")
+            t = float(raw_plan.get("src_in") or 0) + (mid - sh["start"]) * float(raw_plan.get("slow") or 1)
+            vf = f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}"
+        import hashlib
+        key = hashlib.sha1(f"{os.path.realpath(src)}|{os.path.getmtime(src)}|{t:.3f}|{vf}".encode()).hexdigest()[:16]
+        out = os.path.join(self.root, ".studio", "compare", key + ".jpg")
+        if not os.path.exists(out):
+            os.makedirs(os.path.dirname(out), exist_ok=True)
+            subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-ss", f"{max(0.0, t):.3f}", "-i", src,
+                            "-frames:v", "1", "-vf", vf, "-q:v", "3", out], capture_output=True, timeout=60)
+            if not os.path.exists(out):
+                raise KeyError("couldn't read that frame")
+        return out
+
     def run(self, brand, run):
         d, _ = self.locate(brand, run)
         m, _ = self._manifest(d)
@@ -484,6 +547,7 @@ class Studio:
         m["tournament"] = _read_json(os.path.join(d, "tournament.json"))
         m["results"] = [e for e in results.load(self.root, brand) if e.get("run") == run]
         m["picked"] = self.picks().get(f"{brand}/{run}", [])
+        m["open_comments"] = share.open_counts(self.root, brand, run)
         return m
 
     # delete = move to trash (undo-able)
@@ -856,6 +920,8 @@ class Handler(BaseHTTPRequestHandler):
             with open(os.path.join(os.path.dirname(__file__), "web", "login.html"), "rb") as f:
                 self._send(200, f.read(), "text/html")
             return True
+        if parts[:1] == ["s"] and len(parts) >= 2:              # public: one shared video and its comments, nothing else
+            return self._share_route(method, parts)
         if parts[:1] != ["api"] or A is None:
             return False
         a = parts[1:]
@@ -915,6 +981,38 @@ class Handler(BaseHTTPRequestHandler):
         if self.user is None:
             return False                                        # everything below needs a signed-in user
         me = self.user
+        S = self.studio
+        if a == ["share"] and method == "POST":                 # make a client link for one video
+            b = self._body()
+            d, _ = S.locate(b.get("brand", ""), b.get("run", ""))
+            m, _ = S._manifest(d)
+            v = next((x for x in m.get("variations", []) if x.get("variation") == b.get("variation") and x.get("file")), None)
+            if not v or not os.path.isfile(os.path.join(d, v["file"])):
+                raise KeyError(b.get("variation", "video"))
+            tok = share.create(S.root, me["name"], b["brand"], b["run"], v["variation"], v["file"], b.get("days") or 30,
+                               b.get("title") or f"{b['brand'].replace('-', ' ').title()} · {v['variation'].upper()}")
+            self._send(200, {"path": f"/s/{tok}", "shares": share.listing(S.root, b["brand"], b["run"])})
+            return True
+        if len(a) == 4 and a[0] == "shares" and method == "GET":       # /api/shares/<brand>/<run>/list
+            self._send(200, {"shares": share.listing(S.root, a[1], a[2])})
+            return True
+        if len(a) == 3 and a[0] == "shares" and a[2] == "revoke" and method == "POST":
+            share.revoke(S.root, a[1])
+            self._send(200, {"ok": True})
+            return True
+        if a[:1] == ["comments"] and len(a) >= 4:
+            brand, run, v = a[1], a[2], a[3]
+            S.locate(brand, run)                                # 404 for runs that don't exist
+            if len(a) == 4 and method == "GET":
+                self._send(200, {"comments": share.comments(S.root, brand, run, v)})
+            elif len(a) == 4 and method == "POST":
+                b = self._body()
+                self._send(200, share.add(S.root, brand, run, v, b.get("t"), b.get("text"), me["name"] if not me.get("local") else "you", "team"))
+            elif len(a) == 6 and a[5] == "resolve" and method == "POST":
+                self._send(200, share.set_resolved(S.root, brand, run, v, a[4], bool(self._body().get("done", True))))
+            else:
+                raise KeyError("/".join(parts))
+            return True
         if a == ["logout-all"] and method == "POST" and not me.get("local"):
             A.logout_all(me["name"])
             self._send(200, {"ok": True}, headers=self._cookie("", 0))
@@ -967,6 +1065,42 @@ class Handler(BaseHTTPRequestHandler):
             return True
         return False
 
+    def _share_route(self, method, parts):
+        """/s/<token> page · /s/<token>/info · /s/<token>/video · POST /s/<token>/comments — scoped to one video."""
+        S = self.studio
+        sh = share.get(S.root, parts[1])
+        rest = parts[2:]
+        if method == "GET" and not rest:
+            with open(os.path.join(os.path.dirname(__file__), "web", "share.html"), "rb") as f:
+                self._send(200, f.read(), "text/html", {"X-Robots-Tag": "noindex"})
+            return True
+        if not sh:
+            self._err(404, "this link has expired or was turned off: ask for a new one")
+            return True
+        try:
+            d, _ = S.locate(sh["brand"], sh["run"])
+        except KeyError:
+            self._err(404, "this video was deleted")
+            return True
+        if rest == ["info"] and method == "GET":
+            cs = [{k: c[k] for k in ("id", "t", "text", "name", "via", "at", "resolved")}
+                  for c in share.comments(S.root, sh["brand"], sh["run"], sh["variation"])]
+            self._send(200, {"title": sh.get("title") or sh["brand"], "expires": sh["expires"], "comments": cs,
+                             "poster": os.path.isfile(os.path.join(d, f"cover-{sh['variation']}.jpg"))})
+            return True
+        if rest == ["video"] and method == "GET":
+            self._file(os.path.join(d, sh["file"]), d)
+            return True
+        if rest == ["poster"] and method == "GET":
+            self._file(os.path.join(d, f"cover-{sh['variation']}.jpg"), d)
+            return True
+        if rest == ["comments"] and method == "POST":
+            b = self._body()
+            c = share.add(S.root, sh["brand"], sh["run"], sh["variation"], b.get("t"), b.get("text"), b.get("name"), "client")
+            self._send(200, c)
+            return True
+        raise KeyError("/".join(parts[:1] + rest))
+
     def _route(self, method, parts, q):
         S = self.studio
         if method == "GET" and not parts:
@@ -976,6 +1110,20 @@ class Handler(BaseHTTPRequestHandler):
                 raise KeyError("/".join(parts))
             d, _ = S.locate(parts[1], parts[2])
             return self._file(os.path.join(d, *parts[3:]), d)
+        if parts[0] == "jobframe" and method == "GET" and len(parts) == 3:     # a shot frame from a running render
+            if not re.fullmatch(r"[\w-]{4,40}", parts[1]) or not re.fullmatch(r"v\d+-\d{2}\.jpg", parts[2]):
+                raise KeyError(parts[2])
+            d = os.path.join(S.jobs.path(parts[1], "frames"))
+            return self._file(os.path.join(d, parts[2]), d)
+        if parts[0] == "compare" and method == "GET" and len(parts) == 5:      # /compare/<brand>/<run>/<v>/<i>-<side>.jpg
+            m = re.fullmatch(r"(\d+)-(before|after)\.jpg", parts[4])
+            if not m:
+                raise KeyError(parts[4])
+            p = S.compare(parts[1], parts[2], parts[3], int(m.group(1)), m.group(2))
+            return self._file(p, os.path.dirname(p))
+        if parts[:2] == ["api", "compare"] and method == "GET" and len(parts) == 5:
+            shots, _, _ = S.compare_shots(parts[2], parts[3], parts[4])
+            return self._send(200, {"shots": shots})
         if parts[0] == "thumb" and method == "GET" and len(parts) == 4:
             p = S.thumb(parts[1], parts[2], parts[3])
             return self._file(p, os.path.dirname(p))
@@ -1145,6 +1293,17 @@ class Handler(BaseHTTPRequestHandler):
                     break
                 self.wfile.write(chunk)
                 left -= len(chunk)
+
+
+def probe_size(path):
+    """(width, height) of a video, or None."""
+    try:
+        p = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
+                            "-of", "csv=p=0", path], capture_output=True, text=True, timeout=20)
+        w, h = (int(x) for x in p.stdout.strip().split(",")[:2])
+        return w, h
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
 
 
 def _page():

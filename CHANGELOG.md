@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.11.0
+
+- **Client share links with comments:** **share with client** on any video copies a link the client can open with no account. It shows only that video, and they leave comments pinned to the moment they paused ("0:07: swap this shot"). The video's **Comments** tab shows them with the unresolved count: tap a time to jump there, reply (the client sees replies), mark them **done ✓**, or turn a link off. Links last 30 days, only their hash is stored, and they stop working when turned off, when they expire, or when the video is deleted. Client comments are capped per day.
+- **Before / after:** a slider on every video, with your original clip on the left and the same moment of the finished video on the right (grade, effects, captions), cropped the same. It opens on the hero shot and has a chip per shot.
+- **Live progress with pictures:** each shot appears in a filmstrip in Activity as it finishes, and the library's live strip shows the latest frame. The progress percentage ignores these, so it stays accurate.
+
 ## 1.10.0
 
 - **Brand from your website:** paste a website and studio sets the brand up. It reads the home and about pages, Shopify's and WooCommerce's public product lists, JSON-LD and the site's CSS, then fills in the logo (downloaded as a PNG), brand colour (caption highlight and accent), fonts (used when installed on the Mac), products and prices, voice, audience, tagline, call to action, video angles, hashtags and a niche-matched look (a pack look when one is installed). The local model writes from the site's text only, and **every claim is checked against the site and dropped if it isn't there**, so scripts can't promise awards or origins the brand never stated. Without Ollama, the logo, colours and fonts still come through. `./studio init my-cafe --from-site https://…`, or in the dashboard.
