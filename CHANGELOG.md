@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.0
+
+- **Match cuts:** each shot's in-point slides (up to `MATCH_SHIFT` s from the quality pick) so the subject sits where the last shot left it, keeps moving the same way and has a similar shape. Pour flows into drip, drip into spoon. A small frame-by-frame read of every clip (subject position, motion, edges) is cached. Ramps, photos and saved plans are left as they are. The dashboard's Shots tab shows a flow score for each cut. `MATCH_CUTS=0` turns it off.
+- **Ready-to-post packs:** every final gets `posts/vN/` with a folder per platform: TikTok, Reels, Shorts, plus the Instagram feed (4:5) and YouTube (16:9) when rendered. Each has the right file (hard-linked, so no extra disk), a caption written for that platform (TikTok hooks in the first 80 characters, Instagram in the first 125, a Shorts title under 40), specific hashtags (generic ones like #fyp are dropped, brand `HASHTAGS` are added), the cover, and a 3:4 grid cover for Reels. There's also a `POSTING.md`.
+- **Post from your phone:** `POST_DIR` (or `--post-dir`) copies each pack there, for example a Google Drive folder. The dashboard has a Post tab with copy buttons and downloads. `PACKS=final|always|off`.
+- **8 GB Macs:** before the picture work, Ollama is asked to unload its models (about 5 GB back), and effects run on at most 3 threads, so nothing swaps.
+
 ## 1.5.0
 
 Cinematic effects, the local version of what makes Runway edits feel shot rather than cut. Install with `./install.sh --vfx` (about 150 MB). Every effect is a setting with a strength, and the dashboard has them under Brands → Effects.

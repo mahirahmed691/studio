@@ -51,6 +51,10 @@ DEFAULTS = {
     # vfx: depth camera, depth of field, relight, lens, transitions, AI slow-mo
     "VFX": "auto", "LOOK": "none", "CAMERA_3D": 1.0, "DOF": 0.6, "RACK_FOCUS": 1, "RELIGHT": 0.5, "LENS": 0.5,
     "FLARE": 0.4, "TRANSITIONS": "auto", "TRANSITION_MAX": 3, "INTERPOLATE": "auto",
+    # edit: match cuts
+    "MATCH_CUTS": 1, "MATCH_SHIFT": 1.5,
+    # publishing: ready-to-post packs
+    "PACKS": "final", "POST_DIR": "", "PLATFORMS": "tiktok,reels,shorts", "HASHTAGS": "",
 }
 
 # keys only the old MoneyPrinterTurbo path used — accepted, ignored
@@ -76,6 +80,7 @@ CHOICES = {
     "LOOK": {"none", "golden", "clean-luxe", "noir", "film"},
     "TRANSITIONS": {"auto", "whip", "zoom", "off"},
     "INTERPOLATE": {"auto", "rife", "ffmpeg"},
+    "PACKS": {"final", "always", "off"},
 }
 PATH_KEYS = {"LOGO", "LUT", "MUSIC", "SFX_INTRO", "SFX_CTA", "INTRO_CLIP", "OUTRO_CLIP"}
 FONT_KEYS = ("CAPTION_FONT", "CAPTION_FONT_HEAVY", "CTA_FONT", "TITLE_FONT", "ARABIC_FONT")

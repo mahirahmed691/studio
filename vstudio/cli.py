@@ -57,6 +57,10 @@ def _brand(name, args=None):
             ov["OUTRO"] = "off"
         if getattr(args, "voice_engine", None):
             ov["VOICE_ENGINE"] = args.voice_engine
+        if getattr(args, "packs", None):
+            ov["PACKS"] = args.packs
+        if getattr(args, "post_dir", None):
+            ov["POST_DIR"] = args.post_dir
         if getattr(args, "look", None):
             ov["LOOK"] = args.look
         if getattr(args, "vfx", None):
@@ -263,13 +267,20 @@ def cmd_render(args):
                         ranking = plan.rank_lines(llm if any(c.description for c in clips) else None, lines, clips, v, ctx.log)
                     shots = plan.assign(shots, clips, ranking, brand, v, previous, lines)
                     previous.append([s.clip.id for s in shots])
+                    from . import matchcut
+                    if brand.MATCH_CUTS and matchcut.available():
+                        with ui.status(f"v{v} · lining up cuts so motion flows across them…"):
+                            mc = matchcut.apply(shots, brand, ctx.W, ctx.H, os.path.join(ROOT, ".cache"), ctx.log)
+                        rec["match_cuts"] = len(mc)
                 matched = "matched to script" if ranking else "quality order"
                 extra = f" · {on_beat}/{len(shots) - 1} cuts on the beat ({tempo:.0f} BPM)" if tempo else ""
                 ramps_n = sum(1 for s in shots if s.ramp)
-                ui.step(f"v{v} edit", f"{len(shots)} shots · {matched}{extra} · {ramps_n} ramp(s)")
+                mcs = f" · {rec['match_cuts']} match cut(s)" if rec.get("match_cuts") else ""
+                ui.step(f"v{v} edit", f"{len(shots)} shots · {matched}{extra} · {ramps_n} ramp(s){mcs}")
 
             rec["shots"] = [{"start": round(s.start, 2), "end": round(s.end, 2), "clip": s.clip.name,
-                             "desc": s.clip.description, "src_in": s.src_in, "slow": s.slow, "ramp": bool(s.ramp)}
+                             "desc": s.clip.description, "src_in": s.src_in, "slow": s.slow, "ramp": bool(s.ramp),
+                             "match": getattr(s, "match", None)}
                             for s in shots]
             if args.plan:
                 pf = planfile.save(os.path.join(out_dir, f"plan-v{v}.json"), v, script, wav, words, lines, total,
@@ -311,6 +322,11 @@ def cmd_render(args):
                 n_all = len(sfx)
                 sfx = sound.thin(sfx, brand.SFX)
                 ctx.log.write(f"sfx {brand.SFX}: kept {len(sfx)} of {n_all} cues")
+            from .util import ram_gb
+            if 0 < ram_gb() <= 16 and (vfx.enabled(brand) or brand.SMOOTH_SLOWMO):
+                gone = llm.unload()                       # small Mac: give the picture work the AI's memory
+                if gone:
+                    ctx.log.write(f"memory: unloaded {', '.join(gone)} before the edit ({ram_gb():.0f} GB Mac)")
             with ctx.log.stage("edit"):
                 with ui.progress(f"v{v} · rendering shots", len(shots)) as advance:
                     files = edit.render_shots(shots, brand, ctx, lambda m: advance(f"v{v} · {m}"), gfx)
@@ -370,6 +386,14 @@ def cmd_render(args):
             ffmpeg(["-ss", f"{timing.get('intro', 0) + 1.0:.2f}", "-i", final, "-frames:v", "1", "-q:v", "2",
                     os.path.join(out_dir, cover)], ctx.log, "cover")
             rec.update(file=os.path.basename(final), cover=cover, duration=probe(final)["duration"], timing=timing)
+            if not args.no_finish:
+                from . import packs
+                with ui.status(f"v{v} · writing ready-to-post packs…"):
+                    pk = packs.build(out_dir, rec, brand, llm, os.path.join(ROOT, ".cache"), ctx.draft, ctx.log)
+                if pk:
+                    rec["pack"] = pk
+                    ui.step(f"v{v} posts", " · ".join(e["label"] for e in pk["platforms"].values())
+                            + (f" · copied to {pk['exported']}" if pk.get("exported") else ""))
             # keep an editable plan next to every render, so a near-miss can be fixed by hand
             planfile.save(os.path.join(out_dir, f"plan-v{v}.json"), v, script,
                           _keep(wav, out_dir, v), words, lines, total, shots, music,
@@ -812,6 +836,8 @@ def main(argv=None):
     r.add_argument("--draft", action="store_true", help="fast 540p preview")
     r.add_argument("--candidates", type=int, metavar="N", help="hook tournament: write N scripts, keep the best -n (0 = off)")
     r.add_argument("--lang", choices=["en", "en+ar", "ar"], help="caption language: English, English + Arabic, Arabic")
+    r.add_argument("--packs", choices=["final", "always", "off"], help="ready-to-post folders per platform (default: finals only)")
+    r.add_argument("--post-dir", metavar="FOLDER", help="also copy packs here, e.g. a Google Drive folder")
     r.add_argument("--look", choices=["none", "golden", "clean-luxe", "noir", "film"], help="look preset (grade, glow, lens, light)")
     r.add_argument("--vfx", choices=["auto", "on", "off"], help="depth camera, focus, relight, lens, transitions")
     r.add_argument("--sfx", choices=["off", "subtle", "balanced", "full"], help="how much sound design (default: brand SFX, balanced)")

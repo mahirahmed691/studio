@@ -149,3 +149,11 @@ def die(msg, code=1):
     from . import ui
     ui.error(msg)
     sys.exit(code)
+
+
+def ram_gb():
+    """Physical memory in GB (0 if unknown)."""
+    try:
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 1e9
+    except (ValueError, OSError, AttributeError):
+        return 0.0

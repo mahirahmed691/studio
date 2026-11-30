@@ -74,6 +74,11 @@ Tune it in `brands/<name>.env` or Brands → Effects in the dashboard:
 `CAMERA_3D` `DOF` `RACK_FOCUS` `RELIGHT` `LENS` `FLARE` `TRANSITIONS` `TRANSITION_MAX` `INTERPOLATE`, or pick a `LOOK`.
 Use `--vfx off` for a plain edit.
 
+## Posting
+
+Every final video gets a ready-to-post folder, `posts/v1/{tiktok,reels,shorts,…}`, with the file, a caption written for that platform, hashtags and covers. It's also in the dashboard's **Post** tab.
+To post from your phone, set `POST_DIR="~/Library/CloudStorage/GoogleDrive-…/My Drive/ready-to-post"` in the brand file.
+
 ## Daily use
 
 ```bash

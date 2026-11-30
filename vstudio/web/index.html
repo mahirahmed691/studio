@@ -464,7 +464,7 @@ async function runPage(brand, run, vsel) {
         <div>
           <div class="row">${cur.title ? `<span class="chip">title: ${esc(cur.title)}</span>` : ""}${(cur.labels || []).map(l => `<span class="chip">${esc(l)}</span>`).join("")}
             ${cur.duration ? `<span class="chip">${cur.duration.toFixed(1)}s</span>` : ""}${cur.arabic ? `<span class="chip">عربي</span>` : ""}</div>
-          <div class="tabs">${[["script", "Script"], ["shots", "Shots"], ["results", "Results"], ["tournament", "Hook tournament"]].filter(([k]) => k !== "tournament" || m.tournament)
+          <div class="tabs">${[["script", "Script"], ["post", "Post"], ["shots", "Shots"], ["results", "Results"], ["tournament", "Hook tournament"]].filter(([k]) => (k !== "tournament" || m.tournament) && (k !== "post" || cur.pack))
             .map(([k, t]) => `<button data-t="${k}" class="${tab === k ? "on" : ""}">${t}</button>`).join("")}</div>
           <div id="pane"></div></div></div>`;
     $$(".vtab").forEach(t => t.onclick = () => { cur = vs.find(v => v.variation === t.dataset.v); draw(); });
@@ -486,6 +486,21 @@ async function runPage(brand, run, vsel) {
       P.innerHTML = `<ol class="script">${lines.map((l, i) => `<li>${esc(l)}${ar[i] ? `<span class="ar" dir="rtl" lang="ar">${esc(ar[i])}</span>` : ""}</li>`).join("")}</ol>
         ${m.caption ? `<div class="card" style="margin-top:14px"><div class="small muted">Post caption</div><div style="white-space:pre-wrap;margin-top:6px">${esc(m.caption)}</div>
           <button class="btn sm" style="margin-top:10px" onclick="navigator.clipboard.writeText(${esc(JSON.stringify(m.caption))});toast('Copied')">Copy caption</button></div>` : ""}`;
+    } else if (tab === "post") {
+      const pk = cur.pack, ps = Object.entries(pk.platforms || {});
+      P.innerHTML = `<div class="small muted" style="margin-bottom:12px">Everything ready to post, per platform: the right file, a caption written for it, and covers.
+          ${pk.exported ? `Also copied to <span class="kbd">${esc(pk.exported)}</span>.` : ""}${pk.source === "fallback" ? " <span class='chip'>captions from the script (AI was offline)</span>" : ""}</div>
+        <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(300px,1fr))">${ps.map(([k, e]) => `
+          <div class="card"><div class="row" style="justify-content:space-between"><b>${esc(e.label)}</b><span class="chip">${esc(e.fmt)}</span></div>
+            ${e.caption != null ? `<pre class="log" style="max-height:180px">${esc(e.caption)}</pre>
+              <div class="row" style="margin-top:8px"><button class="btn sm" data-copy="${esc(e.caption)}">Copy caption</button>`
+            : `<div class="small muted" style="margin-top:10px">Title</div><div>${esc(e.title)}</div>
+               <pre class="log" style="max-height:140px">${esc(e.description)}</pre>
+               <div class="row" style="margin-top:8px"><button class="btn sm" data-copy="${esc(e.title)}">Copy title</button><button class="btn sm" data-copy="${esc(e.description)}">Copy description</button>`}
+              <a class="btn sm" href="${base + e.video.split("/").map(encodeURIComponent).join("/")}" download="${esc(k)}-${esc(cur.variation)}.mp4">⤓ Video</a>
+              ${e.cover ? `<a class="btn sm" href="${base + e.cover.split("/").map(encodeURIComponent).join("/")}" download>⤓ Cover</a>` : ""}
+              ${e.grid_cover ? `<a class="btn sm" href="${base + e.grid_cover.split("/").map(encodeURIComponent).join("/")}" download title="What your profile grid shows (3:4)">⤓ Grid cover</a>` : ""}</div></div>`).join("")}</div>`;
+      $$("[data-copy]", P).forEach(b => b.onclick = () => { navigator.clipboard.writeText(b.dataset.copy); toast("Copied"); });
     } else if (tab === "shots") {
       if (!cur.plan) { P.innerHTML = `<div class="faint">No editable plan saved for this video.</div>`; return; }
       P.innerHTML = "loading…";
@@ -495,7 +510,7 @@ async function runPage(brand, run, vsel) {
         <div class="small muted" style="margin-bottom:10px">Swap clips, change where each shot starts in its clip, or toggle ramps — cut times follow the voice. Re-cutting makes a new run; this one stays.</div>
         <table><thead><tr><th></th><th>When</th><th>Line</th><th style="width:30%">Clip</th><th style="width:90px">Start in clip</th><th>Ramp</th><th style="width:70px">Slow</th></tr></thead><tbody>
         ${sh.map((s, i) => `<tr data-i="${i}"><td><video class="thumb" muted preload="none" src="${clipUrl(s.clip)}#t=${s.src_in === "auto" ? 0.5 : s.src_in}" onmouseenter="this.play().catch(()=>{})" onmouseleave="this.pause()"></video></td>
-          <td class="small">${s.start.toFixed(1)}–${s.end.toFixed(1)}s</td><td class="small" style="max-width:220px">${esc(s.line_text)}</td>
+          <td class="small">${s.start.toFixed(1)}–${s.end.toFixed(1)}s${(cur.shots || [])[i] && cur.shots[i].match != null ? `<div class="faint" title="how smoothly the cut into this shot flows (match cut)">flow ${Math.round(cur.shots[i].match * 100)}%</div>` : ""}</td><td class="small" style="max-width:220px">${esc(s.line_text)}</td>
           <td><select data-k="clip">${info.clips.map(c => `<option ${c === s.clip ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></td>
           <td><input data-k="src_in" value="${esc(s.src_in)}"></td><td><input type="checkbox" data-k="ramp" ${s.ramp ? "checked" : ""} style="width:auto"></td>
           <td><input data-k="slow" type="number" step="0.1" min="1" max="4" value="${s.slow || 1}"></td></tr>`).join("")}</tbody></table>

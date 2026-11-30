@@ -419,7 +419,9 @@ def apply(shot_file, sh, i, brand, ctx, root, depth_engine=None):
         depth = shot_depth(frames, eng, os.path.join(ctx.cache, "depth", os.path.basename(shot_file) + f".{eng.source}.npz"))
     S = Shot(frames, depth, sh, brand, i, eng.source if use_depth else "none")
     from concurrent.futures import ThreadPoolExecutor             # OpenCV/numpy release the GIL: frames in parallel
-    workers = max(1, min(6, (os.cpu_count() or 2) - 1))
+    from .util import ram_gb
+    cap = 3 if 0 < ram_gb() <= 8.6 else 6                   # an 8 GB Mac: fewer frames in flight, no swapping
+    workers = max(1, min(cap, (os.cpu_count() or 2) - 1))
     with ThreadPoolExecutor(workers) as pool:
         done = list(pool.map(lambda kf: S.frame(*kf), enumerate(frames)))
     tmp = out + ".tmp.mp4"
