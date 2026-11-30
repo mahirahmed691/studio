@@ -22,7 +22,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from . import __version__, config, results
+from . import __version__, config, results, trash
 
 MEDIA = {".mp4", ".mov", ".m4v", ".jpg", ".jpeg", ".png", ".heic", ".webp", ".gif"}
 VIDEO = {".mp4", ".mov", ".m4v"}
@@ -300,6 +300,10 @@ class Studio:
         self.jobs = Jobs(root)
         self.uploads = os.path.join(root, ".studio", "uploads")
         self.libraries = library_roots(root, libraries)
+        try:
+            trash.purge(root, trash.KEEP_DAYS)                 # the trash empties itself after a month
+        except OSError:
+            pass
 
     def locate(self, brand, run):
         """(run dir, library root) for brand/run — first library that has it. Names can't climb out."""
@@ -478,6 +482,33 @@ class Studio:
         m["results"] = [e for e in results.load(self.root, brand) if e.get("run") == run]
         m["picked"] = self.picks().get(f"{brand}/{run}", [])
         return m
+
+    # delete = move to trash (undo-able)
+    def _busy(self, brand, run):
+        for j in self.jobs.all():
+            if j.get("state") in ("running", "queued") and j.get("brand") == brand and run in json.dumps(j):
+                return j
+        return None
+
+    def delete(self, brand, run, variation=None):
+        d, _ = self.locate(brand, run)
+        j = self._busy(brand, run)
+        if j:
+            raise ValueError(f"“{j.get('title', 'a job')}” is using this run — wait for it or stop it in Activity")
+        mp = os.path.join(d, "manifest.json")
+        if variation and os.path.isfile(mp):
+            m, _ = self._manifest(d)
+            left = [v for v in m.get("variations", []) if v.get("variation") != variation
+                    and v.get("file") and os.path.exists(os.path.join(d, v["file"]))]
+            if left:                                           # the last video goes → the whole run goes
+                item = trash.trash_variation(self.root, d, brand, run, variation, mp)
+                self.set_pick(brand, run, variation, False)
+                return item
+        item = trash.trash_run(self.root, d, brand, run)
+        p = self.picks()
+        if p.pop(f"{brand}/{run}", None) is not None:
+            _write_json(os.path.join(self.root, ".studio", "picks.json"), p)
+        return item
 
     def picks(self):
         return _read_json(os.path.join(self.root, ".studio", "picks.json"), {}) or {}
@@ -805,6 +836,9 @@ class Handler(BaseHTTPRequestHandler):
                 j["progress"] = S.jobs.progress(j)
                 j["log"] = S.jobs.tail(a[1], int(q.get("n", 80)))
                 return self._send(200, j)
+            if a == ["trash"]:
+                its = trash.items(S.root)
+                return self._send(200, {"items": its, "bytes": sum(i.get("bytes", 0) for i in its), "keep_days": trash.KEEP_DAYS})
             if a == ["results"]:
                 es = results.load(S.root, q.get("brand") or None)
                 return self._send(200, {"entries": es, "insights": results.insights(es)})
@@ -831,6 +865,14 @@ class Handler(BaseHTTPRequestHandler):
             if a == ["pick"]:
                 b = self._body()
                 return self._send(200, {"picked": S.set_pick(b["brand"], b["run"], b["variation"], bool(b.get("on")))})
+            if a == ["delete"]:
+                b = self._body()
+                return self._send(200, S.delete(b.get("brand", ""), b.get("run", ""), b.get("variation") or None))
+            if a[:1] == ["trash"] and len(a) == 3 and a[2] == "restore":
+                return self._send(200, trash.restore(S.root, a[1]))
+            if a == ["trash", "empty"]:
+                b = self._body()
+                return self._send(200, {"freed": trash.purge(S.root, tid=b.get("id") or None)})
             if a == ["results"]:
                 return self._send(200, results.record(S.root, self._body()))
             if a == ["open"]:
