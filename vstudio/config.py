@@ -53,6 +53,8 @@ DEFAULTS = {
     "FLARE": 0.4, "TRANSITIONS": "auto", "TRANSITION_MAX": 3, "INTERPOLATE": "auto",
     # edit: match cuts
     "MATCH_CUTS": 1, "MATCH_SHIFT": 1.5,
+    # picture: film look engine, detail, denoise, beat hits, title glint
+    "GRADE_STRENGTH": 1.0, "DETAIL": 0.5, "DENOISE": "auto", "BEAT_FX": 0.35, "TITLE_GLINT": 1,
     # publishing: ready-to-post packs
     "PACKS": "final", "POST_DIR": "", "PLATFORMS": "tiktok,reels,shorts", "HASHTAGS": "",
 }
@@ -64,7 +66,8 @@ CHOICES = {
     "VOICE_ENGINE": {"kokoro", "none"},
     "VOICE_FX": {"cinematic", "clean", "none"},
     "EDIT_STYLE": {"cinematic", "clean"},
-    "GRADE": {"warm", "cool", "film", "mono", "punch", "none"},
+    "GRADE": {"warm", "cool", "film", "mono", "punch", "none", "golden", "luxe", "print", "noir", "natural"},
+    "DENOISE": {"auto", "on", "off"},
     "CAPTION_MODE": {"off", "min", "clean", "karaoke", "bold", "max", "mpt"},
     "CAPTION_POSITION": {"", "low", "midlow", "mid", "high"},
     "CAPTION_CASE": {"", "upper", "as-is"},

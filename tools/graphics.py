@@ -17,7 +17,7 @@ import os
 import sys
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from captions import hex_rgba, load_font  # noqa: E402
@@ -69,11 +69,16 @@ class Title:
             return None
         out_p = ease_out((t - (dur - 0.3)) / 0.3) if t > dur - 0.3 else 0.0
         ps = tuple(round(ease_out((t - i * self.STAGGER) / self.RISE), 2) for i in range(len(self.words)))
-        return ("title", ps, round(out_p, 2))
+        # a light sweep across the letters once they've all landed (TITLE_GLINT)
+        settle = (len(self.words) - 1) * self.STAGGER + self.RISE + 0.05
+        g = (t - settle) / 0.6 if self.S.get("glint", 1) else -1
+        g = round(g, 2) if 0 < g < 1 and out_p == 0 else 0.0
+        return ("title", ps, round(out_p, 2), g)
 
     def draw(self, img, st):
-        _, ps, out_p = st
+        _, ps, out_p, glint = st
         y0 = int(self.H * self.S.get("title_y", 0.42) - self.lh * len(self.lines) / 2)
+        letters = Image.new("L", img.size, 0)
         for li, (idxs, lw) in enumerate(self.lines):
             x = (self.W - lw) / 2
             y = y0 + li * self.lh
@@ -103,7 +108,22 @@ class Title:
                     shadow.putalpha(alpha.filter(ImageFilter.GaussianBlur(14)).point(lambda v: int(v * 0.6)))
                     img.alpha_composite(shadow)
                     img.alpha_composite(layer)
+                    letters = ImageChops.lighter(letters, alpha)
                 x += self.widths[i] + self.space
+        if glint > 0:
+            self._glint(img, letters, glint)
+
+    def _glint(self, img, letters, g):
+        """A slanted soft band of light travelling left → right, only where the letters are."""
+        W, H = img.size
+        yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+        cx = -0.25 * W + g * 1.5 * W
+        d = (xx - cx) + (yy - H * 0.42) * 0.45                     # slant
+        band = np.exp(-(d / (W * 0.045)) ** 2) * np.sin(np.pi * g) ** 0.6
+        a = (np.asarray(letters, np.float32) / 255.0) * band * 0.85
+        hl = Image.new("RGBA", img.size, (255, 248, 230, 0))
+        hl.putalpha(Image.fromarray((a * 255).astype(np.uint8), "L"))
+        img.alpha_composite(hl)
 
 
 class Label:

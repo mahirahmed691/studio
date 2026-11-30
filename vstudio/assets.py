@@ -23,6 +23,7 @@ class Clip:
     analysis: dict = field(default_factory=dict)
     description: str = ""
     quality: float = 0.5      # 0..1, relative within this folder
+    transfer: str = ""        # colour transfer, e.g. arib-std-b67 = HLG HDR (tone-mapped to SDR when rendered)
 
 
 def is_hero(name):
@@ -62,7 +63,7 @@ def scan(folder, stage_dir, brand, log):
         if kind == "video" and dur < brand.MIN_CLIP_SECONDS:
             skipped.append((name, f"shorter than {brand.MIN_CLIP_SECONDS}s")); continue
         clips.append(Clip(path=path, name=name, kind=kind, hero=is_hero(name), duration=dur,
-                          width=p["width"], height=p["height"], fps=p["fps"] or 30.0))
+                          width=p["width"], height=p["height"], fps=p["fps"] or 30.0, transfer=p.get("transfer", "")))
     for i, c in enumerate(clips, 1):
         c.id = f"c{i}"
     for name, why in skipped:

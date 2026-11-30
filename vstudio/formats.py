@@ -7,7 +7,7 @@ natively rather than squashed or cropped off.
 import copy
 import os
 
-from .util import ffmpeg
+from .util import TAGS, ffmpeg
 
 SIZES = {"9:16": (1080, 1920), "4:5": (1080, 1350), "1:1": (1080, 1080), "16:9": (1920, 1080)}
 USE = {"9:16": "TikTok · Reels · Shorts", "4:5": "Instagram / Facebook feed", "1:1": "square feed · ads",
@@ -84,6 +84,6 @@ def reframe(main, fmt, ctx, focus_y=0.5):
     W, H = size(fmt, ctx.draft)
     out = os.path.join(ctx.stage, os.path.basename(main).replace(".mov", f"{tag(fmt)}.mov"))
     ffmpeg(["-i", main, "-filter_complex", reframe_filter(fmt, W, H, focus_y), "-map", "[v]", "-map", "0:a?",
-            "-c:v", "libx264", "-preset", ctx.preset, "-crf", str(ctx.crf_shot), "-pix_fmt", "yuv420p",
+            "-c:v", "libx264", "-preset", ctx.preset, "-crf", str(ctx.crf_shot), "-pix_fmt", "yuv420p", *TAGS,
             "-c:a", "copy", out], ctx.log, f"reframe {fmt}")
     return out

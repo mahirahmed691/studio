@@ -74,6 +74,11 @@ Tune it in `brands/<name>.env` or Brands → Effects in the dashboard:
 `CAMERA_3D` `DOF` `RACK_FOCUS` `RELIGHT` `LENS` `FLARE` `TRANSITIONS` `TRANSITION_MAX` `INTERPOLATE`, or pick a `LOOK`.
 Use `--vfx off` for a plain edit.
 
+### The look
+
+`--look golden` (or `GRADE="golden"`) runs every final through the film look engine, a procedural 3D LUT with highlight roll-off, print-film colour and a honey-amber boost. The other looks are `luxe`, `print`, `noir` and `natural`. Finals also get Rec.709 colour tags, iPhone HDR tone-mapping, clarity and sharpening (`DETAIL`), auto denoise on dark clips (`DENOISE`), hits on the beat (`BEAT_FX`) and a glint across the title (`TITLE_GLINT`).
+If your brand file sets `GRADE` itself, that wins over `--look`, so remove the line or set it to the look you want.
+
 ## Posting
 
 Every final video gets a ready-to-post folder, `posts/v1/{tiktok,reels,shorts,…}`, with the file, a caption written for that platform, hashtags and covers. It's also in the dashboard's **Post** tab.

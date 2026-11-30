@@ -15,9 +15,9 @@ import shutil
 import subprocess
 import tempfile
 
-from .util import hkey
+from .util import TAGS, TO_YUV, hkey, to_rgb
 
-VERSION = 1
+VERSION = 2
 MODEL_NAME = "depth-anything-v2-small.onnx"
 MODEL_URL = "https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/main/onnx/model.onnx"
 RIFE_DIR = os.path.join("tools", "bin", "rife-ncnn-vulkan")
@@ -26,13 +26,13 @@ MEAN = (0.485, 0.456, 0.406)
 STD = (0.229, 0.224, 0.225)
 
 LOOKS = {   # brand LOOK presets: applied to settings the brand file doesn't set itself
-    "golden":     {"GRADE": "warm", "GLOW": "0.45", "LIGHT_LEAKS": "1", "LENS": "0.6", "FLARE": "0.6", "RELIGHT": "0.6",
+    "golden":     {"GRADE": "golden", "BEAT_FX": "0.45", "DETAIL": "0.6", "GLOW": "0.45", "LIGHT_LEAKS": "1", "LENS": "0.6", "FLARE": "0.6", "RELIGHT": "0.6",
                    "DOF": "0.6", "VIGNETTE": "1"},
-    "clean-luxe": {"GRADE": "none", "GLOW": "0.2", "LIGHT_LEAKS": "0", "LENS": "0.25", "FLARE": "0.2", "RELIGHT": "0.4",
+    "clean-luxe": {"GRADE": "luxe", "BEAT_FX": "0.2", "DETAIL": "0.45", "GLOW": "0.2", "LIGHT_LEAKS": "0", "LENS": "0.25", "FLARE": "0.2", "RELIGHT": "0.4",
                    "DOF": "0.5"},
-    "noir":       {"GRADE": "mono", "GLOW": "0.3", "LIGHT_LEAKS": "0", "LENS": "0.5", "FLARE": "0.3", "RELIGHT": "0.8",
+    "noir":       {"GRADE": "noir", "BEAT_FX": "0.6", "DETAIL": "0.7", "GLOW": "0.3", "LIGHT_LEAKS": "0", "LENS": "0.5", "FLARE": "0.3", "RELIGHT": "0.8",
                    "DOF": "0.7", "VIGNETTE": "1"},
-    "film":       {"GRADE": "film", "GLOW": "0.35", "GRAIN": "8", "LENS": "0.7", "FLARE": "0.4", "RELIGHT": "0.4",
+    "film":       {"GRADE": "print", "BEAT_FX": "0.35", "DETAIL": "0.4", "GLOW": "0.35", "GRAIN": "8", "LENS": "0.7", "FLARE": "0.4", "RELIGHT": "0.4",
                    "DOF": "0.5"},
 }
 
@@ -155,7 +155,8 @@ def _probe(path):
 def read_frames(path):
     import numpy as np
     w, h, n, fps = _probe(path)
-    raw = subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-i", path, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+    raw = subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-i", path, "-vf", to_rgb("rgb24"),
+                          "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
                          capture_output=True, check=True).stdout
     frames = np.frombuffer(raw, np.uint8).reshape(-1, h, w, 3)
     return frames, fps
@@ -164,8 +165,8 @@ def read_frames(path):
 def write_frames(frames, fps, dst, ctx):
     h, w = frames[0].shape[:2]
     p = subprocess.Popen(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24",
-                          "-s", f"{w}x{h}", "-r", str(fps), "-i", "-", "-c:v", "libx264", "-preset", ctx.preset,
-                          "-crf", str(ctx.crf_shot), "-g", str(int(round(fps))), "-pix_fmt", "yuv420p", dst],
+                          "-s", f"{w}x{h}", "-r", str(fps), "-i", "-", "-vf", TO_YUV, "-c:v", "libx264",
+                          "-preset", ctx.preset, "-crf", str(ctx.crf_shot), "-g", str(int(round(fps))), *TAGS, dst],
                          stdin=subprocess.PIPE)
     for f in frames:
         p.stdin.write(f.tobytes())
@@ -475,7 +476,8 @@ def rife_hfr(src, start, length, factor, W, H, src_fps, ctx, root, pre_filters=(
         a, b = os.path.join(tmp, "in"), os.path.join(tmp, "out")
         os.makedirs(a)
         os.makedirs(b)
-        vf = list(pre_filters) + [f"scale={W}:{H}:force_original_aspect_ratio=increase", f"crop={W}:{H}", "setsar=1"]
+        vf = list(pre_filters) + [f"scale={W}:{H}:force_original_aspect_ratio=increase", f"crop={W}:{H}", "setsar=1",
+                                  to_rgb("rgb24")]
         ffmpeg(["-ss", f"{start:.3f}", "-t", f"{length:.3f}", "-i", src, "-vf", ",".join(vf), "-fps_mode", "passthrough",
                 os.path.join(a, "%08d.png")], ctx.log, "rife: extract")
         n_in = len(glob.glob(os.path.join(a, "*.png")))
@@ -489,8 +491,8 @@ def rife_hfr(src, start, length, factor, W, H, src_fps, ctx, root, pre_filters=(
         ctx.log.write(f"rife {os.path.basename(src)} ×{factor}: {n_in}→{n_out} frames (exit {p.returncode})")
         if p.returncode != 0 or n_out < n_in * 2:
             return None
-        ffmpeg(["-framerate", f"{src_fps * factor:.6f}", "-i", os.path.join(b, "%08d.png"), "-c:v", "libx264",
-                "-preset", "veryfast", "-crf", "14", "-pix_fmt", "yuv420p", out], ctx.log, "rife: encode")
+        ffmpeg(["-framerate", f"{src_fps * factor:.6f}", "-i", os.path.join(b, "%08d.png"), "-vf", TO_YUV,
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "14", *TAGS, out], ctx.log, "rife: encode")
         return out
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

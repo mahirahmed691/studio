@@ -5,7 +5,7 @@ import subprocess
 
 import numpy as np
 
-from .util import file_key
+from .util import TAGS, TO_YUV, file_key
 
 
 def mean_rgb(clip, cache_dir):
@@ -60,8 +60,8 @@ def leak_track(path, W, H, fps, dur, windows, seed=3):
             frames[i] = np.clip(frames[i] + (blob + blob2)[..., None] * col * inten * 255, 0, 255).astype(np.uint8)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     p = subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24",
-                        "-s", f"{w}x{h}", "-r", str(fps), "-i", "-", "-vf", f"scale={W}:{H}:flags=bicubic,gblur=sigma=6",
-                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", path],
+                        "-s", f"{w}x{h}", "-r", str(fps), "-i", "-", "-vf", f"scale={W}:{H}:flags=bicubic,gblur=sigma=6,{TO_YUV}",
+                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", *TAGS, path],
                        input=frames.tobytes(), capture_output=True)
     if p.returncode != 0:
         raise RuntimeError(p.stderr.decode()[-300:])
@@ -78,3 +78,30 @@ def punch_filter(times, fps, amount=0.04, decay=0.09):
     x0, y0 = f"W/2*(1-1/{m})", f"H/2*(1-1/{m})"
     return (f"perspective=x0='{x0}':y0='{y0}':x1='W-{x0}':y1='{y0}':x2='{x0}':y2='H-{y0}':"
             f"x3='W-{x0}':y3='H-{y0}':interpolation=cubic:eval=frame")
+
+
+def detail_filters(brand, draft=False):
+    """Clarity (large-radius local contrast on luma) + contrast-adaptive sharpening. Phone footage often looks
+    soft after scaling and grading; this brings back texture (crystallised honey, wood grain, fabric weave)
+    without halos. DETAIL 0 = off."""
+    d = float(brand.DETAIL)
+    if d <= 0 or draft:
+        return []
+    return [f"unsharp=lx=13:ly=13:la={0.25 * d:.3f}:cx=3:cy=3:ca=0",
+            f"cas=strength={min(0.9, 0.35 * d + 0.1):.3f}"]
+
+
+def beat_fx(times, W, H, amount=0.5):
+    """Hits on the beat, on top of the zoom punch: a short exposure flash, a chroma split and a decaying micro-shake.
+    All three fade in ~0.1 s, so they read as energy, not glitches. amount 0..1."""
+    if not times or amount <= 0:
+        return []
+    a = float(amount)
+    pulse = "+".join(f"gte(t,{t:.3f})*exp(-(t-{t:.3f})/0.06)" for t in times[:12])
+    m = max(2, int(round(min(W, H) * 0.008 * a))) // 2 * 2           # shake margin in px
+    out = [f"eq=brightness='{0.07 * a:.3f}*({pulse})':eval=frame"]
+    for t in times[:12]:
+        out.append(f"chromashift=cbh={int(6 * a) or 1}:crh={-int(6 * a) or -1}:enable='between(t,{t:.3f},{t + 0.07:.3f})'")
+    out += [f"crop=w=iw-{2 * m}:h=ih-{2 * m}:x='{m}+{m}*sin(t*97)*min(1,{pulse})':y='{m}+{m}*cos(t*89)*min(1,{pulse})'",
+            f"scale={W}:{H}:flags=bicubic"]
+    return out

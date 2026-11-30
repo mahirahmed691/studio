@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.7.0
+
+Picture quality: the grade, colour pipeline and finishing now look like a colourist touched them.
+
+- **Film look engine:** `GRADE` can be `golden`, `luxe`, `print`, `noir` or `natural`. Each is a real 3D LUT built on the fly (33-point, tetrahedral, 16-bit): highlights roll off instead of clipping, there is print-film saturation, honey and amber tones get richer, and there's a split tone and a gentle matte. It is applied last, so light leaks and glow are graded too, while titles and captions keep their true brand colours. `GRADE_STRENGTH` sets 0 to 1. The `LOOK` presets now use it: golden→golden, clean-luxe→luxe, film→print, noir→noir.
+- **Colour that matches on every screen:** Rec.709 matrices and tags are applied end to end (shots, effects, slow-mo, formats, intro/outro, overlays, final). Before this, phones could show a slightly different tint and contrast than the preview.
+- **iPhone HDR clips:** HLG and PQ footage is tone-mapped to SDR instead of coming out washed-out and grey.
+- **Detail:** clarity plus contrast-adaptive sharpening on finals (`DETAIL` 0 to 1). Dark clips get auto denoise (`DENOISE=auto|on|off`).
+- **Beat hits:** on the music's punch beats you get a light flash, a chroma split and a micro-shake (`BEAT_FX` 0 to 1; 0 turns it off).
+- **Title glint:** a light sweep across the title once it lands (`TITLE_GLINT=0` turns it off).
+- **Encoder:** High profile, psycho-visual adaptive quantisation and lighter deblocking, so gradients (honey, skin, skies) band less and texture holds after Instagram re-encodes.
+- **Fix:** the dashboard no longer dies when the browser stops a video download (1.6.x).
+
 ## 1.6.0
 
 - **Match cuts:** each shot's in-point slides (up to `MATCH_SHIFT` s from the quality pick) so the subject sits where the last shot left it, keeps moving the same way and has a similar shape. Pour flows into drip, drip into spoon. A small frame-by-frame read of every clip (subject position, motion, edges) is cached. Ramps, photos and saved plans are left as they are. The dashboard's Shots tab shows a flow score for each cut. `MATCH_CUTS=0` turns it off.
