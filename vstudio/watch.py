@@ -49,10 +49,15 @@ class Inbox:
         ui.info(msg)
 
     def status(self, state, **kw):
-        kw.update(state=state, pid=os.getpid(), updated=time.strftime("%Y-%m-%dT%H:%M:%S"),
-                  queued=[j for j in self.candidates()])
+        """Written only when something changes — on a synced (Drive) inbox, rewriting every poll would churn uploads."""
+        kw.update(state=state, pid=os.getpid(), queued=[j for j in self.candidates()])
+        if kw == getattr(self, "_last_status", None):
+            return
+        self._last_status = dict(kw)
+        kw["updated"] = time.strftime("%Y-%m-%dT%H:%M:%S")
         tmp = os.path.join(self.path, ".status.tmp")
-        json.dump(kw, open(tmp, "w"), indent=1)
+        with open(tmp, "w") as f:
+            json.dump(kw, f, indent=1)
         os.replace(tmp, os.path.join(self.path, "status.json"))
 
     # ── locking
@@ -219,8 +224,17 @@ def return_videos(res, dst):
 
 def run(root, brand, inbox_path, base_args=(), settle=20.0, poll=5.0, once=False, open_review=True, timeout=3600,
         give_back=False):
-    inbox = Inbox(inbox_path, settle)
-    lp = inbox.lock()
+    try:
+        inbox = Inbox(inbox_path, settle)
+        lp = inbox.lock()
+    except PermissionError as e:
+        # macOS privacy: a background item may not read cloud/Desktop folders until you allow it
+        print(f"studio watch: no permission for {inbox_path} ({e}).\n"
+              "  Fix: System Settings → Privacy & Security → Full Disk Access → add "
+              f"{sys.executable} (or run the watcher from a terminal once and click Allow).", file=sys.stderr, flush=True)
+        notify("studio watch", "needs permission for the inbox folder — see Privacy & Security")
+        return 0                                          # exit cleanly: launchd won't loop on it
+
     stop = {"now": False}
 
     def _stop(*_):
@@ -299,9 +313,15 @@ def plist(root, brand, inbox, base_args=()):
         "Nice": 5,
         "EnvironmentVariables": {"PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
                                  "STUDIO_PLAIN": "1", "PYTHONUNBUFFERED": "1"},
-        "StandardOutPath": os.path.join(inbox, "watch.out.log"),
-        "StandardErrorPath": os.path.join(inbox, "watch.out.log"),
+        # launchd opens these itself, before studio runs: they must be somewhere it can always write. A cloud
+        # folder (~/Library/CloudStorage/…) isn't — launchd fails with "Bootstrap failed: 5: Input/output error".
+        "StandardOutPath": log_path(brand),
+        "StandardErrorPath": log_path(brand),
     }
+
+
+def log_path(brand):
+    return os.path.expanduser(f"~/Library/Logs/studio/watch-{brand}.log")
 
 
 def install(root, brand, inbox, base_args=(), settle=20.0):
@@ -311,13 +331,29 @@ def install(root, brand, inbox, base_args=(), settle=20.0):
     os.makedirs(os.path.expanduser(inbox), exist_ok=True)
     p = plist_path(brand)
     os.makedirs(os.path.dirname(p), exist_ok=True)
+    os.makedirs(os.path.dirname(log_path(brand)), exist_ok=True)
     uid = os.getuid()
-    subprocess.run(["launchctl", "bootout", f"gui/{uid}/{label(brand)}"], capture_output=True)   # replace any old one
+    target = f"gui/{uid}/{label(brand)}"
+    subprocess.run(["launchctl", "bootout", target], capture_output=True)   # replace any old one
+    for _ in range(20):                                   # bootout is asynchronous: wait until it's really gone
+        if subprocess.run(["launchctl", "print", target], capture_output=True).returncode != 0:
+            break
+        time.sleep(0.25)
     with open(p, "wb") as f:
         plistlib.dump(plist(root, brand, inbox, base_args), f)
-    r = subprocess.run(["launchctl", "bootstrap", f"gui/{uid}", p], capture_output=True, text=True)
+    lint = subprocess.run(["plutil", "-lint", p], capture_output=True, text=True)
+    if lint.returncode != 0:
+        raise SystemExit(f"the login item file is invalid: {lint.stdout.strip()}")
+    r = None
+    for attempt in range(3):
+        r = subprocess.run(["launchctl", "bootstrap", f"gui/{uid}", p], capture_output=True, text=True)
+        if r.returncode == 0:
+            break
+        time.sleep(1.0 + attempt)
     if r.returncode != 0:
-        raise SystemExit(f"launchctl bootstrap failed: {r.stderr.strip() or r.returncode}")
+        raise SystemExit(f"launchctl bootstrap failed: {r.stderr.strip() or r.returncode}\n"
+                         f"  details: launchctl print {target}   ·   log: {log_path(brand)}\n"
+                         f"  meanwhile you can run the watcher in a terminal: drop --install from the command")
     return p
 
 
