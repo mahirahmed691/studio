@@ -298,7 +298,7 @@ function library() {
 // ───────────────────────────────────── new video
 function newVideo() {
   const F = {brand: STATE.brands.includes("honey") ? "honey" : STATE.brands[0], count: 3, draft: true, formats: [], lang: "", sfx: "", captions: "",
-             candidates: 8, clips: localStorage.getItem("studio.clips") || "", upload: null, script: "", no_intro: false, no_outro: false, no_direct: false, no_vision: false};
+             candidates: 8, look: "", vfx: "", clips: localStorage.getItem("studio.clips") || "", upload: null, script: "", no_intro: false, no_outro: false, no_direct: false, no_vision: false};
   const opt = (k, v, title, sub) => `<div class="opt ${F[k] === v ? "on" : ""}" data-k="${k}" data-v="${esc(v)}"><b>${title}</b>${sub ? `<span>${sub}</span>` : ""}</div>`;
   main.innerHTML = `
     <div class="top"><div><h1><span class="serif">New video</span></h1><div class="sub">Pick a brand, point at your clips, choose the outputs.</div></div></div>
@@ -320,6 +320,8 @@ function newVideo() {
           ${[["4:5", "Instagram feed"], ["1:1", "square · ads"], ["16:9", "YouTube · web"]].map(([f, s]) => `<div class="opt" data-f="${f}"><b>${f}</b><span>${s}</span></div>`).join("")}</div></div>
         <div class="field"><label>Captions</label><div class="opts">${opt("lang", "", "Brand default", "")}${opt("lang", "en", "English", "")}${opt("lang", "en+ar", "English + عربي", "Arabic line under")}${opt("lang", "ar", "عربي only", "")}</div></div>
         <div class="field"><label>Caption style</label><div class="opts">${["", "min", "clean", "karaoke", "bold", "max"].map(m => opt("captions", m, m ? cap(m) : "Brand default", "")).join("")}</div></div>
+        <div class="field"><label>Look <span class="faint small">· grade, glow, lens and light together</span></label><div class="opts">${opt("look", "", "Brand default", "")}${opt("look", "golden", "Golden", "warm, glowing, amber flare")}${opt("look", "clean-luxe", "Clean luxe", "crisp, restrained")}${opt("look", "noir", "Noir", "black & white, hard light")}${opt("look", "film", "Film", "grain, lens character")}</div></div>
+        <div class="field"><label>Cinematic effects <span class="faint small">· depth camera moves, focus pulls, relight, lens, transitions</span></label><div class="opts">${opt("vfx", "", "Brand default", "")}${opt("vfx", "auto", "Auto", "when the depth model is installed")}${opt("vfx", "on", "On", "always")}${opt("vfx", "off", "Off", "plain edit")}</div></div>
         <div class="field"><label>Sound design</label><div class="opts">${opt("sfx", "", "Brand default", "")}${opt("sfx", "subtle", "Subtle", "big moments only")}${opt("sfx", "balanced", "Balanced", "")}${opt("sfx", "full", "Full", "everything")}${opt("sfx", "off", "Off", "")}</div></div>
         <div class="row">${[["no_intro", "Skip logo intro"], ["no_outro", "Skip end card"], ["no_direct", "Skip AI director"], ["no_vision", "No vision matching"]].map(([k, t]) => `<label class="switch small"><input type="checkbox" data-sw="${k}"><i></i>${t}</label>`).join("")}</div>
       </div>
@@ -332,7 +334,7 @@ function newVideo() {
     $$("#fmts .opt").forEach(o => o.classList.toggle("on", F.formats.includes(o.dataset.f)));
     const parts = ["./studio render", F.brand, F.upload ? "(uploaded clips)" : (F.clips || "<clips>"), "-n", F.count];
     if (F.draft) parts.push("--draft"); if (F.formats.length) parts.push("--formats", F.formats.join(","));
-    if (F.lang) parts.push("--lang", F.lang); if (F.sfx) parts.push("--sfx", F.sfx); if (F.captions) parts.push("-c", F.captions);
+    if (F.lang) parts.push("--lang", F.lang); if (F.look) parts.push("--look", F.look); if (F.vfx) parts.push("--vfx", F.vfx); if (F.sfx) parts.push("--sfx", F.sfx); if (F.captions) parts.push("-c", F.captions);
     if (F.mode === "ai") parts.push("--candidates", F.candidates);
     $("#cmd").textContent = parts.join(" ");
   };
@@ -606,6 +608,8 @@ async function system() {
         ${chk(s.ollama.has_model, `Script model · ${esc(s.ollama.model)}`, "ollama pull " + esc(s.ollama.model))}
         ${chk(s.ollama.models.some(m => /vl|vision|llava/.test(m)), "Vision model (shot matching)", "ollama pull qwen2.5vl:3b", true)}
         ${chk(s.voice, "Kokoro voice", "./install.sh --voice")}
+        ${chk(s.vfx && s.vfx.depth_model && s.vfx.onnxruntime && s.vfx.opencv, "Cinematic effects · depth model", "./install.sh --vfx (about 150 MB)", true)}
+        ${chk(s.vfx && s.vfx.rife, "AI slow-mo · RIFE", "./install.sh --vfx", true)}
         ${chk(s.arabic && !s.arabic.error, `Arabic captions${s.arabic && s.arabic.font ? " · " + esc(s.arabic.font) + " · " + esc(s.arabic.shaping) : ""}`, s.arabic && s.arabic.error ? esc(s.arabic.error) : "", true)}
         ${chk(s.disk.free_gb >= 5, `${s.disk.free_gb} GB free disk`, "Under 5 GB — clear old renders (output/) or .cache/shots", true)}
       </div></div>

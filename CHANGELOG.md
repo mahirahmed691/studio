@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.5.0
+
+Cinematic effects, the local version of what makes Runway edits feel shot rather than cut. Install with `./install.sh --vfx` (about 150 MB). Every effect is a setting with a strength, and the dashboard has them under Brands → Effects.
+
+- **Depth camera moves:** Depth Anything V2 Small (ONNX, Apache-2.0) estimates depth per shot. Shots then get a dolly-in, dolly-out, orbit or crane with real parallax (near things move more than far ones), replacing the flat push-in. Depth is smoothed so edges don't ripple. Moves never run on guessed depth.
+- **Depth of field and rack focus:** the background falls off focus by depth, and hero and slow-mo shots pull focus from background to subject, with a touch of lens breathing.
+- **Relight:** a warm key light on the subject, with the background eased down.
+- **Lens character:** chromatic fringing towards the edges, an anamorphic streak flare on highlights in the brand accent colour, and gate weave.
+- **Transitions:** up to `TRANSITION_MAX` whip-pan and zoom-through cuts, spread across the video and kept clear of the hook title and the last cut.
+- **AI slow-mo:** RIFE frame interpolation creates real in-between frames before speed ramps and slow-mo. It falls back to ffmpeg when RIFE isn't installed.
+- **Look presets:** `LOOK` = `golden`, `clean-luxe`, `noir` or `film` sets grade, glow, lens and light together. The brand file can still override any part. Also available as `--look`, and in the dashboard.
+- **Flags and checks:** `--vfx auto|on|off`. Doctor and the dashboard's System page report the depth model and RIFE.
+- **Caching:** processed shots and depth maps are cached, so re-renders are instant. Frames are processed in parallel. A VFX failure on one shot falls back to the plain shot.
+
 ## 1.4.0
 
 The dashboard: `./studio serve` opens a local web app at http://127.0.0.1:7860.

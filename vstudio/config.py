@@ -48,6 +48,9 @@ DEFAULTS = {
     "SFX": "balanced", "HOOK_CANDIDATES": 8,
     "CAPTION_LANG": "en", "ARABIC_FONT": "", "ARABIC_GLOSSARY": "",
     "FORMATS": "9:16", "SAFE_ZONES": 1, "CROP_FOCUS": 0.5,
+    # vfx: depth camera, depth of field, relight, lens, transitions, AI slow-mo
+    "VFX": "auto", "LOOK": "none", "CAMERA_3D": 1.0, "DOF": 0.6, "RACK_FOCUS": 1, "RELIGHT": 0.5, "LENS": 0.5,
+    "FLARE": 0.4, "TRANSITIONS": "auto", "TRANSITION_MAX": 3, "INTERPOLATE": "auto",
 }
 
 # keys only the old MoneyPrinterTurbo path used — accepted, ignored
@@ -69,6 +72,10 @@ CHOICES = {
     "MUSIC_MOOD": {"warm", "bright", "dark"},
     "SFX": {"off", "subtle", "balanced", "full"},
     "CAPTION_LANG": {"en", "en+ar", "ar"},
+    "VFX": {"auto", "on", "off"},
+    "LOOK": {"none", "golden", "clean-luxe", "noir", "film"},
+    "TRANSITIONS": {"auto", "whip", "zoom", "off"},
+    "INTERPOLATE": {"auto", "rife", "ffmpeg"},
 }
 PATH_KEYS = {"LOGO", "LUT", "MUSIC", "SFX_INTRO", "SFX_CTA", "INTRO_CLIP", "OUTRO_CLIP"}
 FONT_KEYS = ("CAPTION_FONT", "CAPTION_FONT_HEAVY", "CTA_FONT", "TITLE_FONT", "ARABIC_FONT")
@@ -154,6 +161,12 @@ def load_brand(root, name, overrides=None):
         if k in FONT_KEYS and v == "":
             continue                                  # blank font = keep default
         b.values[k] = coerce(k, v)
+    look = (overrides or {}).get("LOOK") or raw.get("LOOK") or "none"
+    if look != "none":                                # a LOOK fills in whatever the brand file leaves unset
+        from .vfx import LOOKS
+        for k, v in LOOKS.get(look, {}).items():
+            if k not in raw:
+                b.values[k] = coerce(k, v)
     for k, v in (overrides or {}).items():
         if v is not None:
             b.values[k] = coerce(k, str(v))

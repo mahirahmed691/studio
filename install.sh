@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ./install.sh [--from ~/MoneyPrinterTurbo] [--voice] [--no-brew]
+# ./install.sh [--from ~/MoneyPrinterTurbo] [--voice] [--vfx] [--no-brew]
 #
 # Sets up studio in this folder. Safe to run again: it only adds what's missing.
 #   1. system tools (Homebrew): ffmpeg, ollama, fribidi (Arabic shaping)
@@ -7,18 +7,21 @@
 #   3. --from: bring over brand files, logo/assets, caches and the Kokoro voice from an old install
 #      (nothing is deleted there; the voice env is linked, not copied, to save disk)
 #   4. --voice: install the Kokoro voice (.venv-tts) if you don't have one
+#      --vfx: cinematic effects — OpenCV + ONNX Runtime, the Depth Anything V2 Small depth model (~100 MB)
+#             and RIFE for AI slow-mo (~30 MB). All local, all free.
 #   5. ./studio doctor
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"
 
-FROM=""; VOICE=0; BREW=1
+FROM=""; VOICE=0; BREW=1; VFX=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --from) FROM="${2:?--from needs a folder}"; shift 2 ;;
     --voice) VOICE=1; shift ;;
+    --vfx) VFX=1; shift ;;
     --no-brew) BREW=0; shift ;;
-    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -114,6 +117,39 @@ if [[ $VOICE == 1 && ! -x .venv-tts/bin/python ]]; then
   say "Kokoro voice"; ./setup-voice.sh
 elif [[ ! -x .venv-tts/bin/python ]]; then
   warn "no Kokoro voice yet — run ./install.sh --voice (about 1 GB) or use your own voiceover with -v"
+fi
+
+# ── 5. cinematic effects (optional)
+if [[ $VFX == 1 ]]; then
+  say "cinematic effects"
+  .venv/bin/python -m pip install -q -e ".[vfx]" && ok "OpenCV + ONNX Runtime"
+  mkdir -p models
+  DM="models/depth-anything-v2-small.onnx"
+  if [[ ! -s "$DM" ]]; then
+    curl -fL --progress-bar -o "$DM.part" "https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/main/onnx/model.onnx" \
+      && mv "$DM.part" "$DM" && ok "depth model (Depth Anything V2 Small, Apache-2.0)" || { rm -f "$DM.part"; warn "depth model download failed — re-run ./install.sh --vfx"; }
+  else
+    ok "depth model"
+  fi
+  .venv/bin/python - "$DM" <<'PY' && ok "depth model loads" || warn "depth model didn't load — delete $DM and re-run"
+import sys, numpy as np, onnxruntime as ort
+s = ort.InferenceSession(sys.argv[1], providers=["CPUExecutionProvider"])
+y = s.run(None, {s.get_inputs()[0].name: np.zeros((1, 3, 518, 294), np.float32)})[0]
+assert y.size > 0
+PY
+  RB="tools/bin/rife-ncnn-vulkan/rife-ncnn-vulkan"
+  if [[ "$(uname)" == "Darwin" && ! -x "$RB" ]]; then
+    tmpz="$(mktemp -d)"
+    if curl -fL --progress-bar -o "$tmpz/rife.zip" "https://github.com/nihui/rife-ncnn-vulkan/releases/download/20221029/rife-ncnn-vulkan-20221029-macos.zip"; then
+      unzip -q "$tmpz/rife.zip" -d "$tmpz" && mkdir -p tools/bin && rm -rf tools/bin/rife-ncnn-vulkan \
+        && mv "$tmpz"/rife-ncnn-vulkan-*-macos tools/bin/rife-ncnn-vulkan \
+        && xattr -dr com.apple.quarantine tools/bin/rife-ncnn-vulkan 2>/dev/null; chmod +x "$RB" 2>/dev/null || true
+    fi
+    rm -rf "$tmpz"
+  fi
+  if [[ -x "$RB" ]] && "$RB" -h 2>&1 | grep -qi "usage"; then ok "RIFE AI slow-mo"; elif [[ -x "$RB" ]]; then
+    warn "RIFE installed but won't start (needs a Metal GPU) — slow-mo stays on ffmpeg"; else
+    warn "RIFE not installed — slow-mo stays on ffmpeg interpolation"; fi
 fi
 
 chmod +x studio setup-voice.sh make-video.sh 2>/dev/null || true

@@ -2,6 +2,7 @@
 import os
 
 from . import ramp as R
+from . import vfx
 from .util import ffmpeg, hkey, file_key
 
 
@@ -54,21 +55,23 @@ def shot_frames(shots, fps):
     return [int(round(s.end * fps)) - int(round(s.start * fps)) for s in shots]
 
 
-def render_shot(sh, frames, brand, ctx):
+def render_shot(sh, frames, brand, ctx, push=None):
     c = sh.clip
     W, H, fps = ctx.W, ctx.H, brand.FPS
     out_dur = frames / fps
-    push = brand.PUSH if brand.EDIT_STYLE == "cinematic" else 0.0
+    if push is None:
+        push = brand.PUSH if brand.EDIT_STYLE == "cinematic" else 0.0
     if sh.ramp:
         need, max_slow = sh.ramp["L_in"], sh.ramp["K"]
     else:
         need, max_slow = out_dur / sh.slow, sh.slow
     # smooth slow-mo: synthesise in-between frames when slowing would drop below the output frame rate
     interp = bool(brand.SMOOTH_SLOWMO) and c.kind == "video" and max_slow > 1.01 and (c.fps / max_slow) < fps * 0.98
+    use_rife = interp and brand.INTERPOLATE != "ffmpeg" and bool(vfx.rife_bin(ctx.root))
     key = hkey(file_key(c.path), c.kind, round(sh.src_in, 3), frames, sh.slow, sh.ramp and sorted(sh.ramp.items()),
                push, sh.push, W, H, fps, ctx.quality, interp, brand.STABILIZE,
                c.analysis.get('shake', 0) >= brand.STAB_THRESHOLD, brand.STAB_SMOOTHING,
-               getattr(ctx, 'color_gains', {}).get(c.id), 7)
+               getattr(ctx, 'color_gains', {}).get(c.id), use_rife, 8)
     out = os.path.join(ctx.cache, "shots", key + ".mp4")
     if os.path.exists(out):
         return out
@@ -79,6 +82,12 @@ def render_shot(sh, frames, brand, ctx):
     else:
         inp = ["-ss", f"{sh.src_in:.3f}", "-t", f"{need + 0.25:.3f}", "-i", c.path]
         vf = stabilize_filters(c, sh.src_in, need, brand, ctx)
+        if use_rife:                                  # AI in-betweens first: the slow-mo then has real frames to show
+            factor = vfx.rife_factor(max_slow, c.fps, fps)
+            hfr = vfx.rife_hfr(c.path, sh.src_in, need + 0.25, factor, W, H, c.fps, ctx, ctx.root, vf)
+            if hfr:
+                inp, vf, interp = ["-i", hfr], [], False
+                ctx.log.write(f"shot {c.name}: RIFE ×{factor} slow-mo")
         if sh.ramp:
             vf.append(R.setpts_expr(sh.ramp))
         elif sh.slow != 1:
@@ -101,6 +110,29 @@ def render_shot(sh, frames, brand, ctx):
            ctx.log, f"shot {c.name}")
     os.replace(tmp, out)
     return out
+
+
+def render_shots(shots, brand, ctx, advance=None, gfx=None):
+    """Every shot: frame-accurate render, then the VFX pass (depth camera, focus, light, lens, transitions)."""
+    frames = shot_frames(shots, brand.FPS)
+    depth_on = vfx.depth_ready(brand, ctx.root)
+    if vfx.enabled(brand):
+        picked = vfx.choose_transitions(shots, brand, gfx)
+        if picked:
+            ctx.log.write(f"transitions: {picked}")
+    eng = vfx.Depth(ctx.root) if depth_on else None
+    files = []
+    for i, (s, f) in enumerate(zip(shots, frames)):
+        # the depth camera replaces the flat push-in; keep the push when there's no depth
+        p = render_shot(s, f, brand, ctx, push=0.0 if (depth_on and brand.CAMERA_3D > 0) else None)
+        try:
+            p = vfx.apply(p, s, i, brand, ctx, ctx.root, eng)
+        except Exception as e:                       # noqa: BLE001 — a VFX failure never costs the shot
+            ctx.log.write(f"vfx skipped on {s.clip.name}: {e}")
+        files.append(p)
+        if advance:
+            advance(f"shot {i + 1}/{len(shots)} · {s.clip.name}" + (" (slow-mo)" if s.ramp or s.slow > 1.01 else ""))
+    return files
 
 
 def assemble(shot_files, voice_wav, total, brand, ctx, dst):

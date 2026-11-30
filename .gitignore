@@ -14,6 +14,8 @@ config.toml
 *.local.env
 
 # generated
+models/
+tools/bin/
 output/
 .cache/
 .studio/
