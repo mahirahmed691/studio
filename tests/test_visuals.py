@@ -155,6 +155,64 @@ class Grain(unittest.TestCase):
         self.assertLess(white, mid / 2.5)                     # so do whites
 
 
+class Language(unittest.TestCase):
+    NOTES = ("This jar took a whole Libyan summer.\nThis is Libyan honey, raw and thick.\nWatch how slowly it pours.\n"
+             "Rich, floral, with a deep caramel finish.\nOrder yours today.")
+    SPOKEN = ("Most honey in UK shops has been heated until it tastes of nothing.\n"
+              "Ours comes from Libya, and we never heat or filter it, so it's thick enough to hold the spoon.\n"
+              "You'll taste flowers first, then a deep caramel finish that stays with you.\n"
+              "We only bring in what one summer makes, so order yours before it's gone.")
+
+    def test_note_form_is_caught_and_speech_passes(self):
+        from vstudio.scripts import note_form
+        self.assertGreaterEqual(len(note_form(self.NOTES)), 3)
+        self.assertEqual(note_form(self.SPOKEN), [])
+        self.assertIn("fragment", " ".join(note_form("Raw.\nThick.\nGolden.\nPure Libyan honey.\nOrder now.")))
+
+    def test_rewrite_is_kept_only_when_it_sounds_more_spoken(self):
+        from vstudio.scripts import naturalise
+
+        class LLM:
+            def __init__(self, reply):
+                self.reply, self.calls = reply, 0
+
+            def chat(self, *a, **k):
+                self.calls += 1
+                return self.reply
+        b = brand('TARGET_SECONDS="27"\n')                   # ~55 words: the notes are short, the rewrite fills the time
+        good = LLM(self.SPOKEN)
+        self.assertEqual(naturalise(good, b, self.NOTES), self.SPOKEN)
+        self.assertEqual(naturalise(LLM(self.NOTES), b, self.NOTES), self.NOTES)          # no better: keep original
+        self.assertEqual(naturalise(LLM("Buy honey."), b, self.NOTES), self.NOTES)        # lost the length: keep original
+        lazy = LLM(self.SPOKEN)
+        self.assertEqual(naturalise(lazy, b, self.SPOKEN), self.SPOKEN)
+        self.assertEqual(lazy.calls, 0)                                                    # already spoken: no extra call
+        punchy = LLM(self.SPOKEN)
+        self.assertEqual(naturalise(punchy, brand('VOICE_STYLE="punchy"\n'), self.NOTES), self.NOTES)
+        self.assertEqual(punchy.calls, 0)
+
+    def test_tournament_penalises_notes(self):
+        from vstudio.tournament import penalties
+        self.assertTrue(any("notes" in why for _, why in penalties(self.NOTES, brand())))
+        self.assertFalse(any("notes" in why for _, why in penalties(self.SPOKEN, brand())))
+
+    def test_captions_break_at_natural_pauses(self):
+        sys.path.insert(0, os.path.join(ROOT, "tools"))
+        from captions import chunk_words
+
+        def say(t, n):
+            ws = [dict(text=w, start=i * 0.3, end=i * 0.3 + 0.25) for i, w in enumerate(t.split())]
+            return [" ".join(w["text"] for w in c) for c in chunk_words(ws, n)]
+        for t, n in (("Ours comes from Libya and we never heat or filter it.", 3),
+                     ("It is thick enough to hold the spoon.", 3), ("so it stays thick for the whole year", 4)):
+            chunks = say(t, n)
+            self.assertEqual(" ".join(chunks), t)
+            self.assertTrue(all(len(c.split()) <= n for c in chunks), chunks)
+            for c in chunks[:-1]:
+                self.assertNotIn(c.split()[-1].lower(), ("a", "the", "with", "to", "of", "and"), chunks)
+        self.assertEqual(say("one two three four five", 3), ["one two three", "four five"])
+
+
 class Presets(unittest.TestCase):
     def test_looks_use_the_film_engine(self):
         self.assertEqual(brand('LOOK="golden"\n').GRADE, "golden")

@@ -45,7 +45,7 @@ BUILD = _build_id()
 CONFIG_ERRORS = []
 WEIGHTS = {"voice": 10, "plan": 10, "edit": 30, "finish": 25, "director": 10, "formats": 15}
 GROUPS = [
-    ("Story", ["SUBJECT", "SCRIPT_PROMPT", "CAPTION_PROMPT", "FACTS", "BANNED_WORDS", "ANGLES", "SPELLING",
+    ("Story", ["SUBJECT", "VOICE_STYLE", "SCRIPT_PROMPT", "CAPTION_PROMPT", "FACTS", "BANNED_WORDS", "ANGLES", "SPELLING",
                "TARGET_SECONDS", "HOOK_CANDIDATES"]),
     ("Voice", ["VOICE_ENGINE", "KOKORO_VOICE", "VOICE_SPEED", "LINE_PAUSE", "VOICE_FX"]),
     ("Captions & text", ["CAPTION_MODE", "CAPTION_LANG", "CAPTION_FONT", "CAPTION_FONT_HEAVY", "CAPTION_COLOR",

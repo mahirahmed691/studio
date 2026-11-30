@@ -80,6 +80,58 @@ def load_font(spec, size, fallbacks=("/System/Library/Fonts/Supplemental/Arial B
         return ImageFont.load_default()
 
 
+# words a phrase shouldn't END on ("with a | deep"), and words that make a good START of the next one
+WEAK_END = set("a an the my your our their his her its this that these those to of in on at for with from by into "
+               "and but or so as than very more most no not is are was were be".split())
+GOOD_START = set("and but so because with which that when while then until or to for from like".split())
+
+
+def _bare(w):
+    return re.sub(r"[^\w']", "", w["text"]).lower()
+
+
+def _split_phrase(seg, n):
+    """Split one spoken phrase into the fewest chunks of <= n words, choosing break points that read naturally:
+    even sizes (5 words -> 3+2, not 4+1), never ending a chunk on 'a'/'the'/'with'..., ideally starting one on
+    'and'/'with'/'because'... Small dynamic program over the break positions."""
+    L = len(seg)
+    if L <= n:
+        return [seg]
+    k = -(-L // n)
+    ideal = L / k
+    INF = float("inf")
+
+    def cost(i, j, last):
+        size = j - i
+        c = (size - ideal) ** 2
+        if not last:
+            c += 3.0 if _bare(seg[j - 1]) in WEAK_END else 0.0
+            c -= 0.6 if _bare(seg[j]) in GOOD_START else 0.0
+            c += 2.0 if size == 1 else 0.0
+            c -= 0.01 * size                            # ties: front-heavy (3+2, not 2+3)
+        return c
+
+    options = []
+    for groups in (k, k + 1):                          # one extra chunk is allowed if it avoids an ugly break
+        dp = [{0: (0.0, None)}] + [{} for _ in range(groups)]       # dp[g][j] = (cost, i): g chunks cover seg[:j]
+        for g in range(groups):
+            last = g == groups - 1
+            for i, (c0, _) in dp[g].items():
+                for j in range(i + 1, min(L, i + n) + 1):
+                    if (j == L) != last:
+                        continue
+                    c = c0 + cost(i, j, last)
+                    if c < dp[g + 1].get(j, (INF,))[0]:
+                        dp[g + 1][j] = (c, i)
+        if L in dp[groups]:
+            cuts, j = [], L
+            for g in range(groups, 0, -1):
+                i = dp[g][j][1]
+                cuts.append(seg[i:j]); j = i
+            options.append((dp[groups][L][0] + (1.5 if groups > k else 0.0), cuts[::-1]))
+    return min(options, key=lambda o: o[0])[1]
+
+
 def chunk_words(words, n):
     """Group words into on-screen phrases: at most n words, break on sentence ends and long pauses."""
     segments, cur = [], []
@@ -92,14 +144,8 @@ def chunk_words(words, n):
             segments.append(cur)
             cur = []
     chunks = []
-    for seg in segments:                                # 2. balanced groups: 5 words → 3+2, not 4+1
-        groups = -(-len(seg) // n)
-        base, extra = divmod(len(seg), groups)
-        i = 0
-        for g in range(groups):
-            size = base + (1 if g < extra else 0)
-            chunks.append(seg[i:i + size])
-            i += size
+    for seg in segments:                                # 2. balanced groups that break where a person would pause
+        chunks += _split_phrase(seg, n)
     return chunks
 
 

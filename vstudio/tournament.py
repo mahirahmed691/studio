@@ -1,7 +1,7 @@
 """Hook tournament: write more scripts than you need, judge them, keep the best.
 
 Score (0–10) = the model's rubric (hook 40%, specificity 25%, brand fit 20%, claim safety 15%)
-minus measured penalties the model can't talk its way out of: banned/cliché words, lines about
+minus measured penalties the model can't talk its way out of: banned/cliché words, note-form lines, lines about
 things that weren't filmed, a first line over 10 words, and length off the TARGET_SECONDS budget.
 Winners must open differently, so the variations you get aren't three takes on one hook.
 """
@@ -15,18 +15,23 @@ from .util import hkey
 WEIGHTS = {"hook": 0.40, "specific": 0.25, "fit": 0.20, "safe": 0.15}
 JUDGE = ("You are a ruthless short-form ad editor. Score this voiceover for a 20-second product video. "
          "hook: would the FIRST LINE stop a thumb mid-scroll (tension, surprise, concrete detail)? "
-         "specific: concrete sensory/product detail vs generic praise. fit: right for the brand voice described. "
+         "specific: concrete sensory/product detail vs generic praise. fit: right for the brand voice described, and "
+         "sounds like a real person talking (full spoken sentences), not ad-copy fragments. "
          "safe: 10 if every claim is supported by the stated facts, low if it invents health, origin or quality claims. "
          'Integers 1-10. Return {"hook":n,"specific":n,"fit":n,"safe":n,"why":"one short sentence"}.')
 
 
 def penalties(script, brand, clips=None):
     """[(points, reason)] measured without the model."""
-    from .scripts import cliche_hits, words_budget
+    from .scripts import cliche_hits, note_form, words_budget
     out = []
     lines = [l.strip() for l in script.splitlines() if l.strip()]
     for w in cliche_hits(script, brand):
         out.append((1.5, f"uses “{w}”"))
+    if brand.VOICE_STYLE != "punchy":
+        nf = note_form(script)
+        if nf:
+            out.append((round(min(2.0, 0.7 * len(nf)), 2), "reads like notes: " + ", ".join(nf)))
     if lines and len(lines[0].split()) > 10:
         out.append((1.0, f"first line is {len(lines[0].split())} words"))
     words, _ = words_budget(brand)
@@ -43,7 +48,7 @@ def penalties(script, brand, clips=None):
 
 
 def judge(llm, brand, script, cache_dir):
-    key = hkey("judge", 1, llm.model, script, brand.SUBJECT, brand.FACTS, brand.SCRIPT_PROMPT)
+    key = hkey("judge", 2, llm.model, script, brand.SUBJECT, brand.FACTS, brand.SCRIPT_PROMPT)
     path = os.path.join(cache_dir, f"{key}.json")
     if os.path.exists(path):
         return json.load(open(path))

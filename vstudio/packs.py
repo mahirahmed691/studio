@@ -26,7 +26,7 @@ PLATFORMS = {
 }
 SYSTEM = (
     "You write social captions for a premium brand's short video. Return JSON with keys: "
-    "tiktok (1-2 short lines, punchy, the first 80 characters must hook), "
+    "tiktok (1-2 short lines that sound like a person, not ad copy; the first 80 characters must hook), "
     "instagram (2-3 short lines, warmer, first 125 characters must hook, may end with a call to action), "
     "shorts_title (under 40 characters, no hashtags), shorts_description (1 line), "
     "hashtags (list of 4-6 specific hashtags without #, product and niche first, no generic ones like fyp or viral). "

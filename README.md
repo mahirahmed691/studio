@@ -155,6 +155,8 @@ keys: 1–3 play, space pause, P pick. `./studio review <brand>` lists every run
 
 ## Smarter scripts and length
 
+Scripts are written to be spoken, not read: `VOICE_STYLE="natural"` (the default), `"story"` or `"punchy"`. Anything that comes back as ad-copy notes gets one rewrite pass.
+
 - `./studio scripts honey -n 3 --clips ~/Desktop/honey-clips` writes hooks around what you actually filmed: the AI sees
   the clip descriptions and is told what isn't in the footage (no toast lines when there's no toast shot).
 - **Footage check:** before cutting, every script line is checked against your clips; a line that names something
