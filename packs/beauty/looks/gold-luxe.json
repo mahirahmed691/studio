@@ -1,0 +1,25 @@
+{
+ "_about": "Rich and warm with gilded highlights. Fragrance, luxury packaging, gold details.",
+ "ev": 0.02,
+ "wb": [
+  1.04,
+  1.0,
+  0.92
+ ],
+ "con": 1.12,
+ "sat": 1.02,
+ "shi": 0.75,
+ "ssh": 0.85,
+ "gold": 0.18,
+ "tsh": [
+  -0.005,
+  0.0,
+  0.01
+ ],
+ "thi": [
+  0.035,
+  0.015,
+  -0.03
+ ],
+ "matte": 0.02
+}

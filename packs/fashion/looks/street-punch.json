@@ -1,0 +1,25 @@
+{
+ "_about": "High contrast and saturated with deep blacks. Streetwear drops, sneakers, urban.",
+ "ev": 0.0,
+ "wb": [
+  1.0,
+  1.0,
+  1.0
+ ],
+ "con": 1.24,
+ "sat": 1.12,
+ "shi": 0.8,
+ "ssh": 0.95,
+ "gold": 0.04,
+ "tsh": [
+  -0.02,
+  0.0,
+  0.03
+ ],
+ "thi": [
+  0.02,
+  0.01,
+  -0.01
+ ],
+ "matte": 0.0
+}

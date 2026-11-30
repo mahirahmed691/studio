@@ -1,0 +1,45 @@
+{
+ "name": "Fashion & Streetwear Pack",
+ "version": "1.0",
+ "author": "Prolific Digital Tech",
+ "url": "",
+ "description": "Six film looks, four brand kits and 21 sounds for clothing, streetwear and modest-fashion brands.",
+ "sfx_tags": {
+  "cloth": [
+   "fabric",
+   "cloth",
+   "shirt",
+   "jacket",
+   "hoodie",
+   "dress",
+   "garment",
+   "thobe",
+   "abaya",
+   "jumper",
+   "folding"
+  ],
+  "step": [
+   "walk",
+   "walking",
+   "step",
+   "heel",
+   "shoe",
+   "boot",
+   "runway",
+   "strut"
+  ],
+  "shutter": [
+   "photoshoot",
+   "photographer",
+   "camera flash",
+   "taking a photo",
+   "lookbook"
+  ],
+  "zip": [
+   "zip",
+   "zipper",
+   "unzip",
+   "fasten"
+  ]
+ }
+}

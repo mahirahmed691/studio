@@ -1,0 +1,25 @@
+{
+ "_about": "Warm, dewy skin with soft highlights. Skincare, glow routines, faces.",
+ "ev": 0.07,
+ "wb": [
+  1.03,
+  1.0,
+  0.97
+ ],
+ "con": 1.0,
+ "sat": 1.0,
+ "shi": 0.8,
+ "ssh": 0.85,
+ "gold": 0.06,
+ "tsh": [
+  0.01,
+  0.0,
+  0.0
+ ],
+ "thi": [
+  0.02,
+  0.01,
+  -0.005
+ ],
+ "matte": 0.04
+}

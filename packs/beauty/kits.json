@@ -1,0 +1,50 @@
+{
+ "skincare": {
+  "_header": "Kit: skincare brand (Beauty & Skincare Pack).",
+  "SUBJECT": "Skincare that does what it says",
+  "KOKORO_VOICE": "bf_isabella",
+  "SCRIPT_PROMPT": "Write a 20-25 second TikTok voiceover for a skincare brand. Line 1 is a curiosity hook under 10 words. Talk like the founder, honest and specific: the texture, how it feels on skin, one key ingredient and what it does. Never promise medical results. End with a direct call to action.",
+  "ANGLES": "curiosity hook|texture swatch|morning routine|one ingredient explained|before your night out|what's in the bottle",
+  "GRADE": "skin-glow",
+  "INTRO_TAGLINE": "Clean · Simple · Skin",
+  "CTA_TEXT": "Find your routine",
+  "OUTRO_LINES": "Link in bio|Cruelty free",
+  "MUSIC_MOOD": "bright"
+ },
+ "makeup": {
+  "_header": "Kit: makeup artist or brand (Beauty & Skincare Pack).",
+  "SUBJECT": "Makeup looks and products",
+  "KOKORO_VOICE": "bf_lily",
+  "SCRIPT_PROMPT": "Write a 15-20 second TikTok voiceover for a makeup artist or makeup brand. Line 1 is a hook under 8 words. Talk like the artist mid-tutorial, quick and specific: the shade, the blend, the finish, how long it lasts. End with a direct call to action.",
+  "ANGLES": "the transformation|one product, full look|swatch test|quick tip|bridal look|get ready with me",
+  "GRADE": "blush-pastel",
+  "INTRO_TAGLINE": "Blend · Glow · Go",
+  "CTA_TEXT": "Book or shop now",
+  "OUTRO_LINES": "Link in bio|Bookings open",
+  "MUSIC_MOOD": "bright"
+ },
+ "salon": {
+  "_header": "Kit: hair, nail or beauty salon (Beauty & Skincare Pack).",
+  "SUBJECT": "Hair, nails and beauty at an independent salon",
+  "SCRIPT_PROMPT": "Write a 20-25 second TikTok voiceover for an independent beauty salon. Line 1 is a curiosity hook under 10 words. Talk like the owner, warm and proud: the before and after, the detail, how the client felt. End with a direct call to action to book.",
+  "ANGLES": "before and after|the detail up close|what the client asked for|a day in the salon|this season's trend|meet the team",
+  "GRADE": "clean-clinical",
+  "INTRO_TAGLINE": "Book · Relax · Glow",
+  "CTA_TEXT": "Book your appointment",
+  "OUTRO_LINES": "Link in bio|Walk-ins welcome",
+  "MUSIC_MOOD": "bright"
+ },
+ "wellness": {
+  "_header": "Kit: spa and wellness (Beauty & Skincare Pack). Treatments, candles, natural products.",
+  "SUBJECT": "Spa treatments and natural wellness products",
+  "VOICE_STYLE": "story",
+  "SCRIPT_PROMPT": "Write a 20-25 second TikTok voiceover for a spa or wellness brand. Line 1 is a calm curiosity hook under 10 words. Talk slowly and warmly: the feeling, the scent, the quiet. End with a gentle call to action.",
+  "ANGLES": "a moment of calm|the ritual step by step|natural ingredients|a gift for someone who needs it|behind the treatment room|self-care Sunday",
+  "GRADE": "spa-sage",
+  "INTRO_TAGLINE": "Breathe · Rest · Restore",
+  "CTA_TEXT": "Book your escape",
+  "OUTRO_LINES": "Link in bio|Gift vouchers",
+  "MUSIC_MOOD": "warm",
+  "VOICE_SPEED": "0.95"
+ }
+}

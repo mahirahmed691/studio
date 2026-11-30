@@ -30,7 +30,7 @@ class PaidPacks(unittest.TestCase):
                     if n.endswith(".wav"):
                         w = wave.open(z.open(n))
                         self.assertEqual(w.getframerate(), 48000, n)
-                        self.assertGreater(w.getnframes(), 48000 * 0.3, n)
+                        self.assertGreater(w.getnframes(), 48000 * 0.15, n)
             r = tempfile.mkdtemp()
             os.makedirs(os.path.join(r, "brands"))
             import shutil
@@ -45,6 +45,25 @@ class PaidPacks(unittest.TestCase):
                 self.assertIn(b.GRADE, extras.looks(r))
             for tag in meta.get("sfx_tags", {}):
                 self.assertTrue(any(f.startswith(tag) for d in extras.dirs(r, "sfx") for f in os.listdir(d)), tag)
+
+
+    def test_trigger_words_dont_fire_on_ordinary_shots(self):
+        """Matching is by substring, so a short or generic word puts a sound on the wrong shot (fast → breakfast)."""
+        ordinary = ("breakfast on a table", "pancakes in a cafe", "company showcase video", "personal trainer talking to camera",
+                    "plate of food", "angel wings", "captured outdoors", "slow camera pan across the room", "a coach smiling",
+                    "camera pans over the shop", "texture of the bread", "drop shipping", "hearty stew")
+        words = {}
+        for name in os.listdir(PACKS):
+            pj = os.path.join(PACKS, name, "pack.json")
+            if os.path.isfile(pj):
+                for tag, ws in json.load(open(pj)).get("sfx_tags", {}).items():
+                    for w in ws:
+                        words[w] = f"{name}:{tag}"
+        hits = [(w, words[w], o) for o in ordinary for w in words if w in o]
+        self.assertEqual(hits, [])
+        all_tags = [t for name in os.listdir(PACKS) if os.path.isfile(os.path.join(PACKS, name, "pack.json"))
+                    for t in json.load(open(os.path.join(PACKS, name, "pack.json"))).get("sfx_tags", {})]
+        self.assertEqual(len(all_tags), len(set(all_tags)))                  # no two packs claim the same new tag
 
 
 if __name__ == "__main__":

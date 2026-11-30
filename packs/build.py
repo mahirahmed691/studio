@@ -2,7 +2,8 @@
 
 Private: packs/ is in .publicignore, so pack sources never reach the public repo. Output: dist/<pack>-<version>.zip
 
-A pack source folder has pack.json, looks/*.json, kits.json (brand kits as overrides of brands/example.env),
+A pack source folder has pack.json, looks/*.json, kits.json (brand kits as overrides of brands/example.env), sfx.json
+(the sounds it ships, by tag),
 and optional LICENSE.txt / README.txt. Sound effects are synthesised here (numpy), so they're 100% owned and
 re-sellable, and every build is reproducible (fixed seeds).
 """
@@ -153,9 +154,191 @@ def steam(seed):
     return _stereo(_norm(x, 0.5), width=0.5)
 
 
-SFX = {"pour": pour, "pop": pop, "clink": clink, "crunch": crunch, "stir": stir,
-       "sizzle": sizzle, "fizz": fizz, "steam": steam, "whoosh": lambda s: whoosh(seed=s)}
+# ── fashion ──────────────────────────────────────────────────────────────────────────────────────────────────
+def cloth(seed):
+    """Fabric moving: a soft rustle in uneven gusts."""
+    rng = np.random.default_rng(seed)
+    n = int(SR * (0.9 + 0.3 * rng.random()))
+    gust = np.abs(_lp(rng.standard_normal(n), 9, 2))
+    gust = (gust / (gust.max() + 1e-9)) ** 1.5
+    x = _lp(_highpass(rng.standard_normal(n), 700), 5000, 2) * gust
+    return _stereo(x * _env(n, 0.03, 0.2, 1.0), width=0.5)
+
+
+def step(seed):
+    """Footsteps on a hard floor: heel click and body, three to four steps."""
+    rng = np.random.default_rng(seed)
+    n = int(SR * 1.7)
+    x = np.zeros(n)
+    gap = 0.42 + 0.08 * rng.random()
+    for k in range(4):
+        at = int(SR * (0.05 + k * gap + 0.02 * rng.standard_normal()))
+        ln = int(SR * 0.18)
+        if 0 <= at and at + ln < n:
+            tt = np.arange(ln) / SR
+            body = np.sin(2 * np.pi * (90 + 40 * rng.random()) * tt) * np.exp(-tt * 40)
+            heel = _highpass(rng.standard_normal(ln), 1800) * np.exp(-tt * 260) * 0.8
+            x[at:at + ln] += (body + heel) * (0.7 + 0.3 * rng.random())
+    return _stereo(_reverb(x, 0.22)[:n], width=0.3)
+
+
+def shutter(seed):
+    """A camera shutter: mirror slap, then the curtain."""
+    rng = np.random.default_rng(seed)
+    n = int(SR * 0.45)
+    x = np.zeros(n)
+    for at, amp in ((0.01, 1.0), (0.09 + 0.03 * rng.random(), 0.7)):
+        i = int(SR * at)
+        ln = int(SR * 0.03)
+        tt = np.arange(ln) / SR
+        x[i:i + ln] += (_highpass(rng.standard_normal(ln), 1500) * 0.7 + np.sin(2 * np.pi * 1100 * tt)) * np.exp(-tt * 180) * amp
+    return _stereo(_reverb(x, 0.12)[:n], width=0.15)
+
+
+def zip_(seed):
+    """A zip pulled: a fast run of tiny clicks that speeds up."""
+    rng = np.random.default_rng(seed)
+    n = int(SR * 0.65)
+    x = np.zeros(n)
+    t, rate = 0.03, 60 + 30 * rng.random()
+    for _ in range(400):                                     # bounded: the clicks speed up towards a limit
+        if t >= 0.6:
+            break
+        i = int(SR * t)
+        ln = int(SR * 0.004)
+        x[i:i + ln] += _highpass(rng.standard_normal(ln), 2500) * (0.5 + 0.5 * rng.random())
+        rate = min(rate * 1.012, 400)                        # speeds up, then holds (a 0.6 s pull ends)
+        t += 1 / rate
+    return _stereo(_lp(x, 9000, 1), width=0.2)
+
+
+# ── beauty ───────────────────────────────────────────────────────────────────────────────────────────────────
+def spray(seed):
+    """A mist spray or perfume spritz: one or two quick airy bursts."""
+    rng = np.random.default_rng(seed)
+    n = int(SR * 0.9)
+    x = np.zeros(n)
+    for k in range(1 + int(rng.random() < 0.5)):
+        i = int(SR * (0.02 + 0.35 * k))
+        ln = int(SR * (0.22 + 0.08 * rng.random()))
+        x[i:i + ln] += _highpass(rng.standard_normal(ln), 3000) * _env(ln, 0.004, 0.12, 1.0)
+    return _stereo(_lp(x, 12000, 1), width=0.5)
+
+
+def squish(seed):
+    """Cream from a jar or a pump of lotion: a short, soft, wet squelch."""
+    rng = np.random.default_rng(seed)
+    n = int(SR * 0.6)
+    wet = _bubbles(n, rng, 40, 120, 420, 0.006, 0.02, lambda r, c: r.beta(2, 5, c))
+    body = _lp(rng.standard_normal(n), 600) * _env(n, 0.01, 0.2)
+    return _stereo(_lp(wet + body * 0.8, 3000, 2) * _env(n, 0.005, 0.3), width=0.25)
+
+
+def click(seed):
+    """A compact or cap snapping shut."""
+    rng = np.random.default_rng(seed)
+    n = int(SR * 0.35)
+    x = np.zeros(n)
+    for at in (0.01, 0.01 + 0.025 + 0.02 * rng.random()):
+        i = int(SR * at)
+        ln = int(SR * 0.04)
+        tt = np.arange(ln) / SR
+        x[i:i + ln] += np.sin(2 * np.pi * (2200 + 800 * rng.random()) * tt) * np.exp(-tt * 150) + \
+            _highpass(rng.standard_normal(ln), 3000) * np.exp(-tt * 400) * 0.6
+    return _stereo(_reverb(x, 0.1)[:n], width=0.1)
+
+
+def brush(seed):
+    """A makeup brush or a soft sweep."""
+    rng = np.random.default_rng(seed)
+    n = int(SR * (0.5 + 0.2 * rng.random()))
+    t = np.linspace(0, 1, n)
+    x = _lp(_highpass(rng.standard_normal(n), 1200), 6000, 2) * np.sin(np.pi * t) ** 2
+    return np.stack([x * (1 - 0.6 * t), x * (0.4 + 0.6 * t)], 1)
+
+
+def drop(seed):
+    from vstudio.sfxkit import drip
+    return drip(seed=seed)
+
+
+# ── fitness ──────────────────────────────────────────────────────────────────────────────────────────────────
+def thud(seed):
+    """Weights hitting the floor: a deep impact with a short metallic rattle."""
+    rng = np.random.default_rng(seed)
+    n = int(SR * 0.9)
+    tt = np.arange(n) / SR
+    body = np.sin(2 * np.pi * (48 + 20 * rng.random()) * tt + 3 * np.exp(-tt * 30)) * np.exp(-tt * 9)
+    hit = _lp(rng.standard_normal(n), 400) * np.exp(-tt * 40) * 2
+    ring = sum(np.sin(2 * np.pi * f * tt) * np.exp(-tt * d) for f, d in ((430 + 60 * rng.random(), 18), (910, 25), (1530, 35))) * 0.15
+    return _stereo(_reverb(body + hit + ring, 0.15)[:n], width=0.2)
+
+
+def squeak(seed):
+    """Trainers on a court: a rubbery squeak."""
+    rng = np.random.default_rng(seed)
+    n = int(SR * (0.2 + 0.1 * rng.random()))
+    tt = np.arange(n) / SR
+    f = 1700 + 900 * tt / tt[-1] + 60 * np.sin(2 * np.pi * 35 * tt)
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    x = (np.sin(ph) + 0.5 * np.sin(2 * ph) + 0.25 * np.sin(3 * ph)) * _env(n, 0.01, 0.06, 1.0)
+    return _stereo(_reverb(x, 0.15)[:n], width=0.2)
+
+
+def heartbeat(seed):
+    """A heartbeat, lub-dub, under an intense moment."""
+    rng = np.random.default_rng(seed)
+    n = int(SR * 2.2)
+    x = np.zeros(n)
+    bpm = 72 + 20 * rng.random()
+    t = 0.05
+    while t < 2.0:
+        for dt, f, a in ((0.0, 52, 1.0), (0.16, 64, 0.7)):
+            i = int(SR * (t + dt))
+            ln = int(SR * 0.14)
+            if i + ln < n:
+                tt = np.arange(ln) / SR
+                x[i:i + ln] += np.sin(2 * np.pi * f * tt) * np.sin(np.pi * tt / tt[-1]) ** 2 * a
+        t += 60 / bpm
+    return _stereo(_lp(x, 200, 2), width=0.0)
+
+
+def whistle(seed):
+    """A coach's whistle: a bright tone with the pea's trill."""
+    rng = np.random.default_rng(seed)
+    n = int(SR * (0.5 + 0.3 * rng.random()))
+    tt = np.arange(n) / SR
+    f = 2900 + 100 * rng.random() + 120 * np.sin(2 * np.pi * 28 * tt)
+    x = np.sin(2 * np.pi * np.cumsum(f) / SR) * (0.75 + 0.25 * np.sin(2 * np.pi * 28 * tt))
+    x += _highpass(rng.standard_normal(n), 4000) * 0.15
+    return _stereo(x * _env(n, 0.02, 0.08, 1.0), width=0.1)
+
+
+def swish(seed):
+    """A fast, sharp swoosh: a punch, a swing, a skipping rope."""
+    rng = np.random.default_rng(seed)
+    n = int(SR * 0.32)
+    t = np.linspace(0, 1, n)
+    x = _lowpass(rng.standard_normal(n), 600 + 5000 * np.sin(np.pi * t) ** 4) * np.sin(np.pi * t) ** 3
+    return np.stack([x * (1 - t), x * t], 1)
+
+
+SFX = {"pour": pour, "pop": pop, "clink": clink, "crunch": crunch, "stir": stir, "sizzle": sizzle, "fizz": fizz,
+       "steam": steam, "whoosh": lambda s: whoosh(seed=s),
+       "cloth": cloth, "step": step, "shutter": shutter, "zip": zip_,
+       "spray": spray, "squish": squish, "click": click, "brush": brush, "drop": drop,
+       "thud": thud, "squeak": squeak, "heartbeat": heartbeat, "whistle": whistle, "swish": swish}
 TAKES = 3
+LEVEL_DB = -20.0                    # every sound sits at the same average level, so none jumps out or vanishes
+
+
+def level(x):
+    """Same average loudness for every sound, never clipping."""
+    x = np.asarray(x, float)
+    rms = np.sqrt(np.mean(x ** 2)) + 1e-12
+    x = x * (10 ** (LEVEL_DB / 20) / rms)
+    peak = np.abs(x).max()
+    return x * (0.89 / peak) if peak > 0.89 else x
 
 
 # ── build ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -188,10 +371,11 @@ def build(name, out_dir=None):
         body = open(dst, encoding="utf-8").read().split("\n", 2)
         open(dst, "w", encoding="utf-8").write(f"# {head}\n# Start a brand from it: ./studio init my-brand --kit {kit}\n{body[2]}")
 
-    os.makedirs(os.path.join(pk, "sfx"))                                       # sound: synthesised, 3 takes each
-    for tag, fn in SFX.items():
+    os.makedirs(os.path.join(pk, "sfx"))                                       # sound: synthesised, levelled, N takes
+    for tag in json.load(open(os.path.join(src, "sfx.json"))):
         for k in range(1, TAKES + 1):
-            write(os.path.join(pk, "sfx", f"{tag}-{k}.wav"), fn(1000 * k + len(tag)))
+            x = SFX[tag](1000 * k + len(tag) + 7 * len(name))
+            write(os.path.join(pk, "sfx", f"{tag}-{k}.wav"), level(x if x.ndim == 2 else _stereo(x)))
 
     out_dir = out_dir or os.path.join(ROOT, "dist")
     os.makedirs(out_dir, exist_ok=True)

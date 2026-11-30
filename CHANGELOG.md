@@ -10,6 +10,8 @@ Ready for the public: open source (MIT) with paid extras.
 - **`make public DEST=<clone of the public repo>`** exports a clean snapshot (no private brand files from `.publicignore`, no history, with a secret scan) and commits it there for you to review and push.
 - **Packs can teach studio new sounds:** `pack.json` can declare `sfx_tags` (e.g. `sizzle` → fry, grill, pan), so a pack's `sizzle-1.wav` plays on frying shots. Built-in tags can be added to, never redefined.
 - `make packs` builds the paid packs kept in the private `packs/` folder (left out by `make public`) into `dist/`.
+- **Look preview with many looks:** `./studio looks … --pack <pack>` or `--looks a,b,c` to compare a chosen set. With many looks installed, it shows fewer frames and wraps into labelled rows of 8.
+- Paid packs (private `packs/`): Food & Drink, Fashion & Streetwear, Beauty & Skincare, Fitness & Wellness. Each has 6 looks, 4 kits and 21–27 synthesised, levelled sounds. A test makes sure no pack's trigger words fire on ordinary shots ("fast" in breakfast, "pan" in pancake).
 - README quick start for new users; documented commands use `my-brand`.
 
 ## 1.7.0

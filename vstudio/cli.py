@@ -696,15 +696,21 @@ def cmd_looks(args):
     with ui.progress("reading footage", len(clips)) as advance:
         for c in clips:
             A.analyze_clip(c, cdir); advance(c.name)
-    frames = lookbook.pick_frames(clips, args.frames)
+    try:
+        cols = lookbook.columns(brand, [x.strip() for x in args.looks.split(",") if x.strip()] if args.looks else None, args.pack)
+    except ValueError as e:
+        die(str(e))
+    n_frames = args.frames if args.frames else (4 if len(cols) <= 8 else 2 if len(cols) <= 16 else 1)
+    if len(cols) > 12 and not (args.looks or args.pack):
+        ui.warn(f"{len(cols)} looks installed: showing 1 frame each. Narrow it with --pack <pack> or --looks a,b,c")
+    frames = lookbook.pick_frames(clips, n_frames)
     ctx = {}
     if brand.COLOR_MATCH:
         ctx = {"gains": look.color_gains(clips, os.path.join(ROOT, ".cache")),
                "curves": look.tone_curves(clips, os.path.join(ROOT, ".cache"))}
     out = os.path.join(ROOT, "output", brand.name, "look-preview.png")
-    cols = lookbook.columns(brand)
     with ui.progress("grading frames", len(frames) * len(cols)) as advance:
-        lookbook.sheet(frames, brand, os.path.join(ROOT, ".cache", "lookbook"), out, ctx, on_tile=advance)
+        lookbook.sheet(frames, brand, os.path.join(ROOT, ".cache", "lookbook"), out, ctx, on_tile=advance, cols=cols)
     ui.step("frames", " · ".join(c.name for c, _ in frames))
     ui.step("strength", f"{brand.GRADE_STRENGTH:g}  (try --strength 0.6 for subtler)")
     info(f"preview: {out}")
@@ -1012,7 +1018,9 @@ def main(argv=None):
     fo.add_argument("-c", "--captions", help=argparse.SUPPRESS)
     lk = sub.add_parser("looks", help="preview every look on your own frames, side by side (seconds, no render)")
     lk.add_argument("brand"); lk.add_argument("clips")
-    lk.add_argument("--frames", type=int, default=4, help="how many clips to sample (default 4)")
+    lk.add_argument("--frames", type=int, help="how many clips to sample (default: 4, fewer when many looks are installed)")
+    lk.add_argument("--pack", help="only this extras pack's looks (see ./studio extras)")
+    lk.add_argument("--looks", help="only these looks, comma-separated, e.g. golden,espresso,luxe-mono")
     lk.add_argument("--strength", type=float, help="look strength 0–1 (default: brand GRADE_STRENGTH)")
     lk.add_argument("--no-open", action="store_true")
     it = sub.add_parser("init", help="make a new brand (from the example, or an extras kit)")

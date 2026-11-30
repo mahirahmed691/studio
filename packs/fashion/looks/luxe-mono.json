@@ -1,0 +1,18 @@
+{
+ "_about": "Warm black and white, like a silver gelatin print. Premium basics, tailoring.",
+ "ev": 0.02,
+ "con": 1.16,
+ "sat": 0.0,
+ "mono": true,
+ "tsh": [
+  0.01,
+  0.005,
+  0.0
+ ],
+ "thi": [
+  0.02,
+  0.012,
+  0.0
+ ],
+ "matte": 0.03
+}

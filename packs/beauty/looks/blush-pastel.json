@@ -1,0 +1,25 @@
+{
+ "_about": "Soft pinks and peach, airy and lifted. Makeup, nails, feminine brands.",
+ "ev": 0.09,
+ "wb": [
+  1.02,
+  0.99,
+  1.01
+ ],
+ "con": 0.93,
+ "sat": 0.96,
+ "shi": 0.85,
+ "ssh": 0.8,
+ "gold": 0.0,
+ "tsh": [
+  0.02,
+  0.0,
+  0.015
+ ],
+ "thi": [
+  0.02,
+  0.005,
+  0.01
+ ],
+ "matte": 0.06
+}

@@ -132,6 +132,20 @@ def sfx_tags(root):
     return out
 
 
+def pack_of_looks(root):
+    """{look name: pack slug} for every look installed from a pack."""
+    out = {}
+    for pk in packs(root):
+        ld = os.path.join(root_dir(root), pk["slug"], "looks")
+        if os.path.isdir(ld):
+            for f in sorted(os.listdir(ld)):
+                if f.endswith(".json"):
+                    n = slug(os.path.splitext(f)[0])
+                    out.setdefault(n, pk["slug"])
+                    out.setdefault(f"{pk['slug']}-{n}", pk["slug"])
+    return out
+
+
 def kits(root):
     """{kit name: path to its .env}."""
     out = {}
