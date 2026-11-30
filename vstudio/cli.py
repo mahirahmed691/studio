@@ -1,0 +1,830 @@
+"""studio — brand video pipeline.
+
+  studio render  <brand> <clips> [-n 3] [-t script|dir] [-v voice] [-c mode] [--draft] [--hq] [--plan]
+  studio scripts <brand> [-n 3] [-s subject]          write hooks for review, render later with -t
+  studio analyze <clips> [--brand b] [--vision]       score footage: sharpness, shake, exposure, duplicates
+  studio review  <brand>                              open the gallery of every run
+  studio brands                                       list brands and check their settings
+  studio doctor                                       check ffmpeg, voice, Ollama, models, fonts
+"""
+import argparse
+import json
+import os
+import signal
+import shutil
+import sys
+import time
+
+from . import analyze as A
+from . import arabic, beats, coverage, director, formats, tournament, look, musicbed, edit, finish, plan, planfile, review, scripts, sound, titles, vision, voice
+from .assets import scan
+from .config import ConfigError, load_brand
+from .llm import LLMUnavailable, Ollama
+from . import ui
+from .util import Log, StudioError, die, ffmpeg, info, notify, open_path, probe, run, warn
+
+ROOT = os.environ.get("STUDIO_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+class Ctx:
+    def __init__(self, root, out_dir, draft=False, hq=False):
+        self.root, self.out_dir, self.draft = root, out_dir, draft
+        self.py = sys.executable
+        self.cache = os.path.join(root, ".cache")
+        self.stage = os.path.join(out_dir, ".staging")
+        os.makedirs(self.stage, exist_ok=True)
+        self.log = Log(os.path.join(out_dir, "run.log"))
+        if draft:
+            self.W, self.H, self.preset, self.preset_final, self.crf_shot, self.crf_final = 540, 960, "ultrafast", "ultrafast", 26, 28
+        else:
+            self.W, self.H, self.preset, self.crf_shot = 1080, 1920, "veryfast", 16
+            self.preset_final, self.crf_final = ("slow", 16) if hq else ("veryfast", 18)
+        self.quality = "draft" if draft else "full"
+        self.fmt, self.tag = "9:16", ""          # formats.ctx_for() clones this per aspect ratio
+
+    def tool(self, name, *args):
+        return run([self.py, os.path.join(self.root, "tools", name), *[str(a) for a in args]], self.log, name)
+
+
+def _brand(name, args=None):
+    ov = {}
+    if args is not None:
+        if getattr(args, "captions", None):
+            ov["CAPTION_MODE"] = args.captions
+        if getattr(args, "no_intro", False):
+            ov["INTRO"] = "off"
+        if getattr(args, "no_outro", False):
+            ov["OUTRO"] = "off"
+        if getattr(args, "voice_engine", None):
+            ov["VOICE_ENGINE"] = args.voice_engine
+        if getattr(args, "lang", None):
+            ov["CAPTION_LANG"] = args.lang
+        if getattr(args, "sfx", None):
+            ov["SFX"] = args.sfx
+        if getattr(args, "formats", None):
+            ov["FORMATS"] = args.formats
+    try:
+        b = load_brand(ROOT, name, ov)
+    except ConfigError as e:
+        die(str(e))
+    for w in b.warnings:
+        warn(w)
+    return b
+
+
+def prepare_clips(folder, brand, log, stage, use_vision, llm):
+    with log.stage("scan"):
+        clips, skipped = scan(folder, stage, brand, log)
+    if not clips:
+        die(f"no usable clips/photos in {folder}")
+    with log.stage("analyze"):
+        cdir = os.path.join(ROOT, ".cache", "analysis"); os.makedirs(cdir, exist_ok=True)
+        for c in clips:
+            A.analyze_clip(c, cdir)
+        usable, dropped = A.rank(clips, brand.DROP_WEAKEST)
+    heroes = sum(1 for c in usable if c.hero)
+    ui.step("footage", f"{len(usable)} used · {heroes} hero · {len(dropped)} set aside · {len(skipped)} skipped")
+    if dropped:
+        log.write("set aside: " + ", ".join(f"{c.name} (q={c.quality:.2f})" for c in dropped))
+    if use_vision and brand.MATCH_SHOTS:
+        with log.stage("vision"):
+            vdir = os.path.join(ROOT, ".cache", "vision"); os.makedirs(vdir, exist_ok=True)
+            vision.describe_all(usable, llm, brand.VISION_MODEL, vdir, log)
+    return usable
+
+
+def _candidates(args, brand):
+    c = getattr(args, "candidates", None)
+    return brand.HOOK_CANDIDATES if c is None else c
+
+
+def _tournament(llm, brand, subject, keep, candidates, clips, out_dir):
+    """Write `candidates` scripts, show the scoreboard, save tournament.json. → (scripts, [(angle, score)])"""
+    try:
+        with ui.status(f"hook tournament · writing {candidates} scripts…") as st:
+            winners, ranked = tournament.run(llm, brand, subject, keep, candidates, clips,
+                                             os.path.join(ROOT, ".cache", "judge"),
+                                             progress=lambda m: st(f"hook tournament · {m}"))
+    except StudioError as e:
+        die(str(e))
+    rows = []
+    for e in ranked:
+        first = next((l for l in e["script"].splitlines() if l.strip()), "")
+        r = e["rubric"]
+        rows.append([("★ " if e["won"] else "  ") + f"{e['score']:.1f}", f"{r['hook']}/{r['specific']}/{r['fit']}/{r['safe']}",
+                     ui.e(first[:58] + ("…" if len(first) > 58 else "")), ui.e("; ".join(e["penalties"]) or e["why"][:60])])
+    ui.table([("score", "right", ui.GOLD), ("hook/spec/fit/safe", "left", ui.DIM), ("opening line", "left", ""),
+              ("notes", "left", ui.DIM)], rows, title=f"hook tournament · best {keep} of {len(ranked)}")
+    os.makedirs(out_dir, exist_ok=True)
+    json.dump({"keep": keep, "entries": ranked}, open(os.path.join(out_dir, "tournament.json"), "w"), indent=1)
+    return [e["script"] for e in winners], [(e["angle"], e["score"]) for e in winners]
+
+
+# ───────────────────────────────────────────────────────── render
+def cmd_render(args):
+    brand = _brand(args.brand, args)
+    subject = args.subject or brand.SUBJECT
+    stamp = time.strftime("%Y%m%d-%H%M%S") + ("-draft" if args.draft else "")
+    out_dir = os.path.join(ROOT, "output", brand.name, ("plans-" if args.plan else "") + stamp)
+    os.makedirs(os.path.join(out_dir, "voice"), exist_ok=True)
+    ctx = Ctx(ROOT, out_dir, draft=args.draft, hq=args.hq)
+    llm = Ollama(ROOT)
+    t0 = time.time()
+
+    plan_files = []
+    if args.use_plan:
+        up = os.path.abspath(os.path.expanduser(args.use_plan))
+        plan_files = sorted(os.path.join(up, f) for f in os.listdir(up) if f.startswith("plan-v") and f.endswith(".json")) \
+            if os.path.isdir(up) else [up]
+        if not plan_files:
+            die(f"no plan-v*.json in {up}")
+        args.count = len(plan_files)
+    ctx.log.write(f"render brand={brand.name} clips={args.clips} n={args.count} draft={args.draft} plan={args.plan} use_plan={args.use_plan}")
+    ui.banner(f"render · {brand.name}", f"{args.count} variation(s)" + (" · draft 540p" if args.draft else "")
+              + (" · plan only" if args.plan else "") + (" · from plan" if args.use_plan else ""))
+    ui.step("output", os.path.relpath(out_dir, ROOT))
+
+    clips = prepare_clips(os.path.abspath(os.path.expanduser(args.clips)), brand, ctx.log, ctx.stage,
+                          not args.no_vision and not args.use_plan, llm)
+    if args.use_plan:                                     # reuse cached descriptions for the review page
+        vdir = os.path.join(ROOT, ".cache", "vision")
+        for c in clips:
+            from .util import file_key
+            cp = os.path.join(vdir, file_key(c.path, brand.VISION_MODEL) + ".txt")
+            if os.path.exists(cp):
+                c.description = open(cp, encoding="utf-8").read().strip()
+
+    script_list, angles = [], [a.strip() for a in brand.ANGLES.split("|") if a.strip()] or ["-"]
+    win_angles = None
+    if not args.use_plan:
+        with ctx.log.stage("scripts"):
+            if args.script:
+                script_list = scripts.load_scripts(os.path.abspath(os.path.expanduser(args.script)), args.count)
+                ui.step("scripts", f"from {args.script}")
+            elif _candidates(args, brand) > args.count:
+                script_list, win_angles = _tournament(llm, brand, subject, args.count, _candidates(args, brand), clips, out_dir)
+            else:
+                with ui.status(f"writing {args.count} script(s) for your footage…"):
+                    script_list = scripts.write_scripts(llm, brand, subject, args.count, clips)
+        os.makedirs(os.path.join(out_dir, "scripts"), exist_ok=True)
+        for i, sc in enumerate(script_list, 1):
+            open(os.path.join(out_dir, "scripts", f"v{i}.txt"), "w", encoding="utf-8").write(sc + "\n")
+
+    if brand.COLOR_MATCH:
+        with ui.status("matching colour across clips…"):
+            ctx.color_gains = look.color_gains(clips, os.path.join(ROOT, ".cache"))
+    # intro first: its length offsets the music, so cuts can land on the beat
+    intro = None
+    if brand.INTRO != "off" and not args.plan:
+        try:
+            intro = finish.make_intro(brand, ctx)
+        except StudioError as e:
+            warn(f"intro failed — skipped ({str(e).splitlines()[0]})")
+    Di = probe(intro)["duration"] if intro else (brand.INTRO_SECONDS if brand.INTRO == "logo" else 0.0)
+    sfx_dir = os.path.join(ROOT, "brands", "assets", "sfx")
+    exclude = {brand.path("SFX_INTRO"), brand.path("SFX_CTA")}
+
+    results, previous = [], []
+    for v in range(1, args.count + 1):
+        rec = {"variation": f"v{v}"}
+        grid = []
+        try:
+            music = finish.pick_music(brand, seed=v)
+            if args.use_plan:
+                pd, shots = planfile.load(plan_files[v - 1], clips, brand)
+                ranking = {}
+                script, music = pd["script"], (pd.get("music") or music)
+                spoken, labels = titles.split_markup(script)
+                wav, total = pd["voice"]["wav"], pd["voice"]["total"]
+                words, lines = pd["voice"]["words"], pd["voice"]["lines"]
+                if (not music or not os.path.exists(music)) and brand.MUSIC_AUTO:
+                    music, bts_ = _auto_music(brand, Di, total, lines, v)
+                    grid = [b - Di for b in bts_]
+                rec.update(script=script, angle="from plan")
+                ui.step(f"v{v} plan", f"{os.path.basename(plan_files[v - 1])} · {len(shots)} shots · {total:.1f}s")
+            else:
+                script = script_list[v - 1]
+                spoken, labels = titles.split_markup(script)
+                rec.update(script=script, angle=None if args.script else
+                           (win_angles[v - 1][0] if win_angles else angles[(v - 1) % len(angles)]))
+                if win_angles:
+                    rec["hook_score"] = win_angles[v - 1][1]
+                with ctx.log.stage("voice"):
+                    vdir = os.path.join(out_dir, "voice")
+                    if args.voice:
+                        ui.step(f"v{v} voice", "aligning your voiceover")
+                        wav, words, lines, total = voice.own_voice(os.path.abspath(os.path.expanduser(args.voice)), spoken, vdir, v, brand, ctx)
+                    elif brand.VOICE_ENGINE == "kokoro":
+                        with ui.status(f"v{v} · voicing with Kokoro {brand.KOKORO_VOICE}…"):
+                            wav, words, lines, total = voice.kokoro(spoken, vdir, v, brand, ctx)
+                        main_target = _main_target(brand)
+                        if main_target and total > main_target * 1.1:
+                            saved = dict(brand.values)
+                            brand.values["LINE_PAUSE"] = min(brand.LINE_PAUSE, 0.25)
+                            brand.values["VOICE_SPEED"] = min(1.08, brand.VOICE_SPEED * 1.08)
+                            with ui.status(f"v{v} · {total:.0f}s is over the {main_target:.0f}s target — tightening the read…"):
+                                wav, words, lines, total = voice.kokoro(spoken, vdir, v, brand, ctx)
+                            brand.values.update({k: saved[k] for k in ("LINE_PAUSE", "VOICE_SPEED")})
+                        ui.step(f"v{v} voice", f"kokoro {brand.KOKORO_VOICE} · {total:.1f}s"
+                                + (f" (target {main_target:.0f}s)" if main_target else ""))
+                        if main_target and total > main_target * 1.1:
+                            longest = max(range(len(lines)), key=lambda k: lines[k]["end"] - lines[k]["start"])
+                            ui.warn(f"still {total - main_target:.0f}s over target — cut a line, e.g. line {longest + 1}: "
+                                    f"\"{lines[longest]['text'][:60]}\"")
+                    else:
+                        wav, words, lines, total = voice.no_voice(spoken, v, vdir, ctx)
+                bed_beats = None
+                if not music and brand.MUSIC_AUTO:
+                    music, bed_beats = _auto_music(brand, Di, total, lines, v)
+                gaps = coverage.check(lines, clips)
+                if gaps:
+                    ui.note(f"v{v} footage check", [f"line {i + 1} mentions {c} — none of your clips show it: \"{t[:60]}\""
+                                                    for i, c, t in gaps], style=ui.WARN)
+                rec["coverage"] = [f"line {i + 1} mentions {c}, not in footage" for i, c, _ in gaps]
+                with ctx.log.stage("plan"):
+                    shots = plan.segments(lines, words, total, brand.MAX_SHOT, brand.MIN_SHOT)
+                    on_beat, tempo, grid = 0, None, []
+                    if music and brand.BEAT_SYNC:
+                        bt = {"beats": bed_beats, "tempo": 60 / (bed_beats[1] - bed_beats[0])} if bed_beats else \
+                            beats.detect(music, os.path.join(ROOT, ".cache", "beats"))
+                        tempo = bt["tempo"]
+                        on_beat = beats.snap_cuts(shots, bt["beats"], Di, brand.BEAT_TOLERANCE, brand.MIN_SHOT * 0.8)
+                        grid = [b - Di for b in bt["beats"]]
+                    with ui.status(f"v{v} · matching {len(clips)} clips to {len(lines)} lines…"):
+                        ranking = plan.rank_lines(llm if any(c.description for c in clips) else None, lines, clips, v, ctx.log)
+                    shots = plan.assign(shots, clips, ranking, brand, v, previous, lines)
+                    previous.append([s.clip.id for s in shots])
+                matched = "matched to script" if ranking else "quality order"
+                extra = f" · {on_beat}/{len(shots) - 1} cuts on the beat ({tempo:.0f} BPM)" if tempo else ""
+                ramps_n = sum(1 for s in shots if s.ramp)
+                ui.step(f"v{v} edit", f"{len(shots)} shots · {matched}{extra} · {ramps_n} ramp(s)")
+
+            rec["shots"] = [{"start": round(s.start, 2), "end": round(s.end, 2), "clip": s.clip.name,
+                             "desc": s.clip.description, "src_in": s.src_in, "slow": s.slow, "ramp": bool(s.ramp)}
+                            for s in shots]
+            if args.plan:
+                pf = planfile.save(os.path.join(out_dir, f"plan-v{v}.json"), v, script, wav, words, lines, total,
+                                   shots, music, os.path.abspath(os.path.expanduser(args.clips)))
+                rows = []
+                for k, s in enumerate(shots, 1):
+                    tag = "ramp" if s.ramp else (("×%.1f" % s.slow) if abs(s.slow - 1) > 0.05 else "")
+                    rows.append([str(k), f"{s.start:.1f}–{s.end:.1f}s", ui.e(s.clip.name),
+                                 f"[{ui.GOLD}]{tag}[/]" if (ui.FANCY and tag) else tag, ui.e(s.clip.description[:56])])
+                ui.table([("#", "right", ui.DIM), ("time", "right", None), ("clip", "left", "bold"), ("", "left", None),
+                          ("what's in it", "left", ui.DIM)], rows, title=f"v{v} shot plan")
+                rec["plan"] = pf
+                results.append(rec)
+                continue
+
+            ar_spans = None
+            if brand.CAPTION_LANG != "en" and not args.no_finish and lines:
+                hand = arabic.load_text(os.path.join(os.path.dirname(plan_files[v - 1]), f"arabic-v{v}.txt"), len(lines)) \
+                    if args.use_plan else None
+                try:
+                    with ui.status(f"v{v} · Arabic captions…"):
+                        ar = hand or arabic.translate(llm, brand, [l["text"] for l in lines], os.path.join(ROOT, ".cache", "arabic"))
+                    arabic.save_text(os.path.join(out_dir, f"arabic-v{v}.txt"), ar)
+                    ar_spans, rec["arabic"] = arabic.spans(lines, ar), ar
+                    ui.step(f"v{v} arabic", f"{brand.CAPTION_LANG} · {len(ar)} line(s)" + (" · your edits" if hand else "")
+                            + f" · fix wording in arabic-v{v}.txt")
+                except (LLMUnavailable, ValueError) as e:
+                    warn(f"v{v} Arabic captions skipped — {e}")
+            sfx = sound.events(shots, brand, sfx_dir, os.path.join(ROOT, ".cache"), exclude) if not args.no_finish else []
+            title = titles.hook_title(llm, brand, spoken, os.path.join(ROOT, ".cache", "titles")) if not args.no_finish else ""
+            gfx = {"title": {"text": title, "start": 0.0, "dur": brand.TITLE_SECONDS} if title else None,
+                   "labels": titles.label_events(labels, lines, total) if brand.LABELS else []}
+            if title or gfx["labels"]:
+                ui.step(f"v{v} text", f"title \"{title or '-'}\" · {len(gfx['labels'])} label(s)")
+            rec["title"], rec["labels"] = title, [l["text"] for l in gfx["labels"]]
+            punches = _punch_times(shots, grid, gfx, brand)
+            if not args.no_finish:
+                sfx += sound.kit_events(shots, brand, os.path.join(ROOT, ".cache"), gfx, Di, total, outro=brand.OUTRO != "off")
+                n_all = len(sfx)
+                sfx = sound.thin(sfx, brand.SFX)
+                ctx.log.write(f"sfx {brand.SFX}: kept {len(sfx)} of {n_all} cues")
+            with ctx.log.stage("edit"):
+                frames = edit.shot_frames(shots, brand.FPS)
+                files = []
+                with ui.progress(f"v{v} · rendering shots", len(shots)) as advance:
+                    for i, (s, f) in enumerate(zip(shots, frames), 1):
+                        files.append(edit.render_shot(s, f, brand, ctx))
+                        advance(f"v{v} · shot {i}/{len(shots)} · {s.clip.name}" + (" (slow-mo)" if s.ramp or s.slow > 1.01 else ""))
+                main = edit.assemble(files, wav, total, brand, ctx, os.path.join(ctx.stage, f"main-v{v}.mov"))
+            final = os.path.join(out_dir, f"{brand.name}-{stamp}-v{v}.mp4")
+            with ctx.log.stage("finish"):
+                if args.no_finish:
+                    ffmpeg(["-i", main, "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", final], ctx.log, "export")
+                    timing = {"intro": 0, "total": total}
+                else:
+                    with ui.status(f"v{v} · finishing: grade, captions, text, sound mix…"):
+                        timing = finish.finish(main, final, v, words, brand, ctx, seed=v, music=music, intro=intro, sfx=sfx, gfx=gfx,
+                                               punches=punches, arabic=ar_spans)
+                    ui.step(f"v{v} finish", f"captions {brand.CAPTION_MODE} · {len(sfx)} sound cue(s) ({brand.SFX}) · intro {brand.INTRO} · outro {brand.OUTRO}")
+            # ── the director watches the cut and fixes what it can, once
+            if brand.DIRECTOR and not args.no_finish and not args.no_direct:
+                with ctx.log.stage("director"):
+                    vm = vision.pick_model(llm, brand.VISION_MODEL) if not args.no_vision else None
+                    with ui.status(f"v{v} · director watching the cut{' with ' + vm if vm else ''}…"):
+                        per, notes = director.review(main, final, shots, timing.get("intro", 0), brand, llm, vm, ctx.log)
+                    all_fixes = director.fix(shots, per, clips, ranking, brand) if notes else []
+                    fixes = [f for f in all_fixes if ": kept " not in f]
+                    ui.note(f"v{v} director's notes", notes + [f"✓ {f}" for f in fixes] + [f"· {f}" for f in all_fixes if f not in fixes])
+                    if fixes:
+                        ui.step(f"v{v} recut", f"{len(fixes)} fix(es) — re-rendering")
+                        frames = edit.shot_frames(shots, brand.FPS)
+                        files = [edit.render_shot(s_, f_, brand, ctx) for s_, f_ in zip(shots, frames)]
+                        main = edit.assemble(files, wav, total, brand, ctx, os.path.join(ctx.stage, f"main-v{v}.mov"))
+                        sfx = sound.events(shots, brand, sfx_dir, os.path.join(ROOT, ".cache"), exclude) + \
+                            sound.kit_events(shots, brand, os.path.join(ROOT, ".cache"), gfx, Di, total, outro=brand.OUTRO != "off")
+                        sfx = sound.thin(sfx, brand.SFX)
+                        timing = finish.finish(main, final, v, words, brand, ctx, seed=v, music=music, intro=intro, sfx=sfx, gfx=gfx,
+                                               punches=punches, arabic=ar_spans)
+                        rec["shots"] = [{"start": round(s_.start, 2), "end": round(s_.end, 2), "clip": s_.clip.name,
+                                         "desc": s_.clip.description, "src_in": s_.src_in, "slow": s_.slow,
+                                         "ramp": bool(s_.ramp)} for s_ in shots]
+                    elif not notes:
+                        ui.step(f"v{v} review", "director: no notes")
+                    rec["director"] = {"notes": notes, "fixes": fixes}
+            # ── other aspect ratios: reframe the master picture, then finish natively at that size
+            fmts = formats.parse(brand.FORMATS)[1:]
+            if fmts and not args.no_finish:
+                rec["formats"] = [{"fmt": "9:16", "file": os.path.basename(final), "use": formats.USE["9:16"]}]
+                with ctx.log.stage("formats"), ui.progress(f"v{v} · other formats", len(fmts)) as advance:
+                    for fmt in fmts:
+                        fctx = formats.ctx_for(ctx, fmt)
+                        fdst = final.replace(".mp4", f"{fctx.tag}.mp4")
+                        try:
+                            fmain = formats.reframe(main, fmt, fctx, brand.CROP_FOCUS)
+                            finish.finish(fmain, fdst, v, words, brand, fctx, seed=v, music=music, intro=None,
+                                          sfx=sfx, gfx=gfx, punches=punches, arabic=ar_spans)
+                            rec["formats"].append({"fmt": fmt, "file": os.path.basename(fdst), "use": formats.USE[fmt]})
+                        except StudioError as e:
+                            warn(f"v{v} {fmt} failed: {str(e).splitlines()[0]}")
+                        advance(f"v{v} · {fmt} ({formats.USE[fmt]})")
+                ui.step(f"v{v} formats", " · ".join(f["fmt"] for f in rec["formats"]))
+            cover = f"cover-v{v}.jpg"
+            ffmpeg(["-ss", f"{timing.get('intro', 0) + 1.0:.2f}", "-i", final, "-frames:v", "1", "-q:v", "2",
+                    os.path.join(out_dir, cover)], ctx.log, "cover")
+            rec.update(file=os.path.basename(final), cover=cover, duration=probe(final)["duration"], timing=timing)
+            # keep an editable plan next to every render, so a near-miss can be fixed by hand
+            planfile.save(os.path.join(out_dir, f"plan-v{v}.json"), v, script,
+                          _keep(wav, out_dir, v), words, lines, total, shots, music,
+                          os.path.abspath(os.path.expanduser(args.clips)))
+        except StudioError as e:
+            warn(f"v{v} failed: {str(e).splitlines()[0]}  (details: {ctx.log.f.name})")
+            ctx.log.write(f"v{v} FAILED: {e}")
+            rec["error"] = str(e).splitlines()[0]
+        results.append(rec)
+
+    if args.plan:
+        shutil.rmtree(ctx.stage, ignore_errors=True)
+        ui.note("next", [f"plans saved in {os.path.relpath(out_dir, ROOT)}",
+                         'edit any plan-v*.json (swap "clip", toggle "ramp", "src_in": "auto"), then:',
+                         f'./studio render {brand.name} "{args.clips}" --use-plan "{out_dir}"'])
+        return 0
+    ok = [r for r in results if r.get("file")]
+    caption = scripts.post_caption(llm, brand, subject, ok[0]["script"]) if ok and llm.up() else ""
+    if caption:
+        open(os.path.join(out_dir, "caption.txt"), "w", encoding="utf-8").write(caption + "\n")
+    manifest = {
+        "brand": brand.name, "subject": subject, "run": stamp, "draft": args.draft, "clips_dir": args.clips,
+        "captions": brand.CAPTION_MODE, "grade": brand.GRADE, "voice": args.voice or f"{brand.VOICE_ENGINE}:{brand.KOKORO_VOICE}",
+        "llm_model": llm.model, "vision_model": brand.VISION_MODEL if any(c.description for c in clips) else None,
+        "settings": {k: brand.values[k] for k in sorted(brand.values)},
+        "stage_seconds": ctx.log.stages, "elapsed_seconds": int(time.time() - t0),
+        "caption": caption, "variations": results,
+    }
+    json.dump(manifest, open(os.path.join(out_dir, "manifest.json"), "w"), indent=2)
+    logo = brand.path("LOGO")
+    if logo and os.path.exists(logo):                     # the review page shows the brand's logo
+        try:
+            from PIL import Image
+            im = Image.open(logo); im.thumbnail((600, 200)); im.save(os.path.join(out_dir, "logo.png"))
+        except Exception:
+            pass
+    page = review.run_page(out_dir, manifest)
+    review.brand_index(os.path.dirname(out_dir), brand.name)
+    shutil.rmtree(ctx.stage, ignore_errors=True)
+
+    rows = []
+    for r in results:
+        if r.get("file"):
+            d = r.get("director") or {}
+            rows.append([r["variation"], f"[{ui.OK}]✓[/]" if ui.FANCY else "ok", f"{r['duration']:.1f}s",
+                         ui.e(r.get("title") or "–"), f"{len(d.get('fixes', []))} fix" if d else "–", ui.e(r["file"])])
+        else:
+            rows.append([r["variation"], f"[{ui.BAD}]✗[/]" if ui.FANCY else "FAILED", "–", "–", "–", ui.e(r.get("error", ""))])
+    ui.table([("", "left", "bold"), ("", "left", None), ("length", "right", None), ("title card", "left", None),
+              ("director", "left", ui.DIM), ("file", "left", ui.DIM)], rows,
+             title=f"{len(ok)} of {len(results)} ready in {manifest['elapsed_seconds']}s")
+    ui.step("review", page)
+    if ok:
+        ui.step("tweak", f"edit {os.path.relpath(os.path.join(out_dir, 'plan-v1.json'), ROOT)} → --use-plan")
+    if caption:
+        ui.note("post caption", caption.splitlines())
+    if os.environ.get("STUDIO_RESULT_FILE"):             # for `studio watch`: where this run landed
+        json.dump({"out_dir": out_dir, "review": page, "ok": len(ok), "total": len(results)},
+                  open(os.environ["STUDIO_RESULT_FILE"], "w"))
+    if not ok:
+        notify(f"studio: {brand.name}", "all renders failed")
+        return 1
+    notify(f"studio: {brand.name}", f"{len(ok)} video(s) ready")
+    if not args.no_open:
+        open_path(page)
+    return 0
+
+
+def _punch_times(shots, grid, gfx, brand):
+    """Zoom punches on cuts that change line and land on a beat (or every line change if there's no beat grid),
+    skipping the title card, at most PUNCH_MAX, spread out."""
+    if not brand.BEAT_PUNCH:
+        return []
+    title_end = (gfx or {}).get("title", {}) and gfx["title"]["start"] + gfx["title"]["dur"] or 0.0
+    out = []
+    for a, b in zip(shots, shots[1:]):
+        t = b.start
+        if b.line == a.line or t < title_end:
+            continue
+        if grid and min(abs(g - t) for g in grid) > 0.02:
+            continue
+        if out and t - out[-1] < 3.0:
+            continue
+        out.append(round(t, 3))
+    return out[: int(brand.PUNCH_MAX)]
+
+
+def _auto_music(brand, Di, total, lines, v):
+    Do = brand.OUTRO_SECONDS if brand.OUTRO != "off" else 0.0
+    lift = Di + lines[-1]["start"] if lines else None
+    with ui.status("composing a music bed for this cut…"):
+        path, bts = musicbed.make(Di + total + Do, os.path.join(ROOT, ".cache"), brand.MUSIC_MOOD, seed=v, intro=Di, lift_at=lift)
+    ui.step("music", f"auto bed · {brand.MUSIC_MOOD} · {60 / (bts[1] - bts[0]):.0f} BPM  (add your own track to brands/assets/music/ to replace it)")
+    return path, bts
+
+
+def _main_target(brand):
+    if not brand.TARGET_SECONDS:
+        return 0.0
+    return max(8.0, brand.TARGET_SECONDS - (brand.INTRO_SECONDS if brand.INTRO != "off" else 0)
+               - (brand.OUTRO_SECONDS if brand.OUTRO != "off" else 0))
+
+
+def _keep(wav, out_dir, v):
+    """Voice files live in the run's voice/ folder already; plans point there."""
+    return wav
+
+
+# ───────────────────────────────────────────────────────── other commands
+def cmd_scripts(args):
+    brand = _brand(args.brand)
+    subject = args.subject or brand.SUBJECT
+    llm = Ollama(ROOT)
+    ui.banner(f"scripts · {brand.name}", f"{args.count} hook(s) · {subject}")
+    clips = None
+    if args.clips:
+        tmp = os.path.join(ROOT, ".cache", "tmp"); os.makedirs(tmp, exist_ok=True)
+        clips = prepare_clips(os.path.abspath(os.path.expanduser(args.clips)), brand, Log(os.path.join(tmp, "scripts.log")),
+                              tmp, True, llm)
+    try:
+        d = os.path.join(ROOT, "output", brand.name, "scripts-" + time.strftime("%Y%m%d-%H%M%S"))
+        if _candidates(args, brand) > args.count:
+            lst, _ = _tournament(llm, brand, subject, args.count, _candidates(args, brand), clips, d)
+        else:
+            with ui.status("writing hooks" + (" for your footage…" if clips else "…")):
+                lst = scripts.write_scripts(llm, brand, subject, args.count, clips)
+    except StudioError as e:
+        die(str(e))
+    if clips:
+        for i, sc in enumerate(lst, 1):
+            gaps = coverage.check([l for l in sc.splitlines() if l.strip()], clips)
+            if gaps:
+                ui.warn(f"v{i}: " + "; ".join(f"line {k + 1} mentions {c} (not filmed)" for k, c, _ in gaps))
+    os.makedirs(d, exist_ok=True)
+    for i, s in enumerate(lst, 1):
+        open(os.path.join(d, f"v{i}.txt"), "w", encoding="utf-8").write(s + "\n")
+        ui.note(f"v{i}", s.splitlines())
+        hits = scripts.cliche_hits(s, brand)
+        if hits:
+            ui.warn(f"v{i} still uses: {', '.join(hits)} — rewrite those words before rendering")
+    clips_arg = args.clips or "~/Desktop/your-clips-folder"
+    ui.note("next", ["edit them if you like, then:", f'./studio render {brand.name} {clips_arg} -n {args.count} -t "{d}"'])
+    return 0
+
+
+def cmd_update(args):
+    from . import update
+    return update.run(ROOT, check=args.check, rollback=args.rollback)
+
+
+def cmd_watch(args):
+    from . import watch
+    _brand(args.brand)                                   # validate before going quiet in the background
+    base = []
+    if args.draft:
+        base.append("--draft")
+    if args.count:
+        base += ["-n", str(args.count)]
+    for flag, val in (("--formats", args.formats), ("--lang", args.lang), ("--sfx", args.sfx)):
+        if val:
+            base += [flag, val]
+    inbox = os.path.abspath(os.path.expanduser(args.inbox))
+    if args.uninstall:
+        p = watch.uninstall(args.brand)
+        ui.step("watch", f"removed login item {p}" if p else "no login item was installed")
+        return 0
+    if args.install:
+        p = watch.install(ROOT, args.brand, inbox, base)
+        ui.note("watch installed", [f"runs at login and restarts if it crashes ({os.path.basename(p)})",
+                                    f"drop a folder of clips into {inbox}",
+                                    f"log: {os.path.join(inbox, 'watch.log')} · state: status.json",
+                                    f"remove: ./studio watch {args.brand} {args.inbox} --uninstall"])
+        return 0
+    return watch.run(ROOT, args.brand, inbox, base, settle=args.settle, once=args.once,
+                     open_review=not args.no_open)
+
+
+def cmd_analyze(args):
+    brand = _brand(args.brand) if args.brand else None
+    if brand is None:
+        from .config import DEFAULTS, Brand
+        brand = Brand("default", ROOT, dict(DEFAULTS, SUBJECT="-"))
+    tmp = os.path.join(ROOT, ".cache", "tmp"); os.makedirs(tmp, exist_ok=True)
+    log = Log(os.path.join(tmp, "analyze.log"))
+    ui.banner("analyze", args.clips)
+    clips, skipped = scan(os.path.abspath(os.path.expanduser(args.clips)), tmp, brand, log)
+    cdir = os.path.join(ROOT, ".cache", "analysis"); os.makedirs(cdir, exist_ok=True)
+    with ui.progress("scoring footage", len(clips)) as advance:
+        for c in clips:
+            A.analyze_clip(c, cdir); advance(f"scoring {c.name}")
+    usable, dropped = A.rank(clips, brand.DROP_WEAKEST)
+    if args.vision:
+        vdir = os.path.join(ROOT, ".cache", "vision"); os.makedirs(vdir, exist_ok=True)
+        vision.describe_all(clips, Ollama(ROOT), brand.VISION_MODEL, vdir, log)
+    dropped_ids = {c.id for c in dropped}
+    rows = []
+    for c in sorted(clips, key=lambda c: -c.quality):
+        a = c.analysis
+        st = "set aside" if c.id in dropped_ids else ("HERO" if c.hero else "")
+        if ui.FANCY:
+            st = f"[{ui.DIM}]set aside[/]" if st == "set aside" else (f"[bold {ui.GOLD}]HERO[/]" if st else "")
+            shake = a.get("shake", 0)
+            shake_s = f"[{ui.BAD}]{shake:.1f}[/]" if shake >= 15 else (f"[{ui.WARN}]{shake:.1f}[/]" if shake >= 8 else f"{shake:.1f}")
+        else:
+            shake_s = f"{a.get('shake', 0):.1f}"
+        rows.append([ui.e(c.name), ui.quality_bar(c.quality), f"{c.quality:.2f}", shake_s, f"{a.get('bright', 0):.0f}", st,
+                     ui.e(c.description[:70]) if c.description else ""])
+    ui.table([("clip", "left", "bold"), ("quality", "left", None), ("", "right", None), ("shake", "right", None),
+              ("light", "right", ui.DIM), ("", "left", None), ("what's in it", "left", ui.DIM)], rows,
+             title=f"{len(clips)} clips · {len(clips) - len(dropped)} usable",
+             caption="shake: green < 8 · amber 8–15 · red > 15 (stabilised automatically)" if ui.FANCY else None)
+    return 0
+
+
+def cmd_fonts(args):
+    from . import fonts as F
+    if args.install:
+        ui.banner("fonts", "free Google Fonts for brand video")
+        ui.say(F.install_hint().replace("brew install", f"[bold {ui.GOLD}]brew install[/]") if ui.FANCY else F.install_hint(),
+               F.install_hint())
+        ui.note("then", ['name them in brands/<brand>.env, e.g.  CAPTION_FONT="Playfair Display SemiBold"'])
+        return 0
+    if not args.brand:
+        die("usage: ./studio fonts <brand>   |   ./studio fonts --install")
+    brand = _brand(args.brand, args)
+    ui.banner(f"fonts · {brand.name}", "caption typography preview")
+    ui.step("captions", os.path.basename(brand.CAPTION_FONT) or "(default)")
+    ui.step("heavy", os.path.basename(brand.CAPTION_FONT_HEAVY) or "(default)")
+    ui.step("titles", os.path.basename(brand.TITLE_FONT) or "(default)")
+    ui.step("style", f"{brand.CAPTION_STYLE or 'per mode'} · tracking {brand.CAPTION_TRACKING} · gradient {brand.CAPTION_GRADIENT or 'none'}")
+    tmp = os.path.join(ROOT, ".cache", "fontpreview"); shutil.rmtree(tmp, ignore_errors=True); os.makedirs(tmp)
+    log = Log(os.path.join(tmp, "log"))
+    W, H = 540, 960
+    # clean warm background (covers already have captions burned in)
+    bg = os.path.join(tmp, "bg.png")
+    ffmpeg(["-f", "lavfi", "-i", f"gradients=s={W}x{H}:c0=0x1a1008:c1=0x9c6a22:x0=0:y0=0:x1={W}:y1={H}:d=1",
+            "-vf", "vignette=angle=PI/4", "-frames:v", "1", bg], log)
+    words, t = [], 0.3
+    for w in "Most honey in UK shops isn't what you think it is.".split():
+        words.append({"text": w, "start": round(t, 2), "end": round(t + 0.32, 2)}); t += 0.38
+    wj = os.path.join(tmp, "w.json"); json.dump(words, open(wj, "w"))
+    panels = []
+    for mode in ("min", "clean", "karaoke", "bold", "max"):
+        d = os.path.join(tmp, mode)
+        run([sys.executable, os.path.join(ROOT, "tools", "captions.py"), "--timings", wj, "--duration", "5",
+             "--out-dir", d, "--mode", mode, "--w", str(W), "--h", str(H), "--font", brand.CAPTION_FONT,
+             "--font-heavy", brand.CAPTION_FONT_HEAVY, "--color", brand.CAPTION_COLOR, "--highlight", brand.CAPTION_HIGHLIGHT,
+             "--scale", str(brand.CAPTION_SCALE), "--tracking", str(brand.CAPTION_TRACKING),
+             *(["--style", brand.CAPTION_STYLE] if brand.CAPTION_STYLE else []),
+             *(["--gradient", brand.CAPTION_GRADIENT] if brand.CAPTION_GRADIENT else [])], log)
+        imgs = sorted(f for f in os.listdir(d) if f.startswith("c"))
+        pick = imgs[min(len(imgs) - 1, max(0, len(imgs) // 3))]
+        out = os.path.join(tmp, f"p-{mode}.png")
+        ffmpeg(["-i", bg, "-i", os.path.join(d, pick), "-filter_complex", "overlay", "-frames:v", "1", out], log)
+        panels.append(out)
+    sheet = os.path.join(ROOT, "output", brand.name, "font-preview.png")
+    os.makedirs(os.path.dirname(sheet), exist_ok=True)
+    ffmpeg([*sum((["-i", p] for p in panels), []), "-filter_complex", f"hstack=inputs={len(panels)}", "-frames:v", "1", sheet], log)
+    info(f"preview (min · clean · karaoke · bold · max): {sheet}")
+    open_path(sheet)
+    return 0
+
+
+def cmd_review(args):
+    d = os.path.join(ROOT, "output", args.brand)
+    if not os.path.isdir(d):
+        die(f"no runs for {args.brand} yet")
+    p = review.brand_index(d, args.brand)
+    info(p); open_path(p)
+    return 0
+
+
+def cmd_brands(args):
+    bd = os.path.join(ROOT, "brands")
+    rows, warns = [], []
+    for f in sorted(os.listdir(bd)):
+        if f.endswith(".env"):
+            name = f[:-4]
+            try:
+                b = load_brand(ROOT, name)
+                st = (f"[{ui.OK}]ok[/]" if ui.FANCY else "ok") if not b.warnings else \
+                    (f"[{ui.WARN}]{len(b.warnings)} warning(s)[/]" if ui.FANCY else f"{len(b.warnings)} warning(s)")
+                rows.append([name, st, b.KOKORO_VOICE, b.CAPTION_MODE, b.GRADE, b.INTRO, b.OUTRO])
+                warns += [f"{name}: {w}" for w in b.warnings]
+            except ConfigError as e:
+                rows.append([name, f"[{ui.BAD}]error[/]" if ui.FANCY else "ERROR", ui.e(str(e)), "", "", "", ""])
+    ui.table([("brand", "left", "bold"), ("status", "left", None), ("voice", "left", ui.DIM), ("captions", "left", None),
+              ("grade", "left", None), ("intro", "left", ui.DIM), ("outro", "left", ui.DIM)], rows, title="brands")
+    ui.note("warnings", warns, style=ui.WARN)
+    return 0
+
+
+def cmd_doctor(args):
+    ok = True
+    ui.banner("doctor", "checking your setup")
+    def check(label, good, fix=""):
+        nonlocal ok
+        if good:
+            ui.say(f"  [{ui.OK}]✓[/] {ui.e(label)}", f"  ✓ {label}")
+        else:
+            ui.say(f"  [{ui.BAD}]✗[/] {ui.e(label)}  [{ui.DIM}]→ {ui.e(fix)}[/]", f"  ✗ {label}   → {fix}")
+        ok &= bool(good)
+    check("ffmpeg", shutil.which("ffmpeg"), "brew install ffmpeg")
+    if shutil.which("ffmpeg"):
+        from .edit import _has_filter
+        good = _has_filter("vidstabdetect")
+        if good:
+            ui.say(f"  [{ui.OK}]✓[/] ffmpeg with vidstab (best stabilisation)", "  ✓ ffmpeg with vidstab")
+        else:
+            ui.say(f"  [{ui.DIM}]· ffmpeg without vidstab — built-in deshake is used (fine)[/]",
+                   "  · ffmpeg without vidstab — built-in deshake is used")
+    check("python " + sys.version.split()[0], sys.version_info >= (3, 10), "use python 3.11+")
+    try:
+        import numpy, PIL  # noqa
+        check("numpy + Pillow", True)
+    except ImportError:
+        check("numpy + Pillow", False, f"{sys.executable} -m pip install numpy pillow")
+    tts = os.path.join(ROOT, ".venv-tts", "bin", "python")
+    check("Kokoro voice (.venv-tts)", os.path.exists(tts), "./setup-voice.sh")
+    try:
+        import faster_whisper  # noqa
+        check("faster-whisper (for -v alignment)", True)
+    except ImportError:
+        check("faster-whisper (for -v alignment)", False, f"{sys.executable} -m pip install faster-whisper")
+    try:                                                   # Arabic captions (optional)
+        sys.path.insert(0, os.path.join(ROOT, "tools"))
+        import arabic_text
+        f, raqm = arabic_text.load("", 40)
+        ui.say(f"  [{ui.OK}]✓[/] Arabic captions · {os.path.basename(f.spec)} · "
+               + ("full shaping (raqm)" if raqm else "built-in shaping") +
+               ("" if raqm else f"  [{ui.DIM}](optional: brew install fribidi)[/]"),
+               f"  ✓ Arabic captions · {os.path.basename(f.spec)} · " + ("raqm" if raqm else "built-in shaping"))
+    except Exception as e:
+        ui.say(f"  [{ui.DIM}]· Arabic captions unavailable: {ui.e(str(e))}[/]", f"  · Arabic captions unavailable: {e}")
+    llm = Ollama(ROOT)
+    up = llm.up()
+    check(f"Ollama at {llm.base}", up, "open the Ollama app or run: ollama serve")
+    if up:
+        check(f"script model {llm.model}", llm.has(llm.model), f"ollama pull {llm.model}")
+        try:
+            vm = load_brand(ROOT, next(f[:-4] for f in sorted(os.listdir(os.path.join(ROOT, 'brands'))) if f.endswith('.env'))).VISION_MODEL
+        except Exception:
+            vm = "qwen2.5vl:7b"
+        check(f"vision model {vm} (shot matching)", llm.has(vm), f"ollama pull {vm}")
+    for f in ("Arial Bold.ttf", "Arial Black.ttf", "Georgia Bold.ttf"):
+        p = f"/System/Library/Fonts/Supplemental/{f}"
+        if sys.platform == "darwin":
+            check(f"font {f}", os.path.exists(p), "set CAPTION_FONT to a .ttf in brands/assets/fonts/")
+    ui.say(f"\n  [bold {ui.OK}]all good[/]" if ok else f"\n  [bold {ui.BAD}]fix the ✗ items above[/]",
+           "\n  all good" if ok else "\n  fix the ✗ items above")
+    return 0 if ok else 1
+
+
+COMMANDS = [
+    ("render", "make videos", "./studio render honey ~/Desktop/honey-clips -t hook.txt --draft"),
+    ("scripts", "write hook scripts to review", "./studio scripts honey -n 3 --clips ~/Desktop/honey-clips"),
+    ("watch", "auto-render folders dropped in an inbox", "./studio watch honey ~/Movies/studio-inbox --install"),
+    ("analyze", "score + describe your footage", "./studio analyze ~/Desktop/honey-clips --brand honey --vision"),
+    ("review", "open the gallery of every run", "./studio review honey"),
+    ("fonts", "preview caption styles · install fonts", "./studio fonts honey"),
+    ("brands", "check brand settings", "./studio brands"),
+    ("doctor", "check your setup", "./studio doctor"),
+    ("update", "get the latest version safely", "./studio update"),
+]
+RENDER_FLAGS = [
+    ("-n 3", "three variations, each a different hook and cut"),
+    ("-t file|folder", "your script(s); omit to let the AI write them"),
+    ("-v vo.m4a", "your own voiceover"),
+    ("-c max", "caption style: min · clean · karaoke · bold · max"),
+    ("--draft", "fast 540p preview"),
+    ("--plan / --use-plan", "save an editable shot plan / render one"),
+    ("--formats all", "also 4:5, 1:1 and 16:9 — reframed, captions in each app's safe zone"),
+    ("--lang en+ar", "Arabic captions under the English (or ar for Arabic only)"),
+    ("--sfx subtle", "sound design: off · subtle · balanced · full"),
+    ("--candidates 8", "hook tournament: write 8 scripts, keep the best -n (0 = off)"),
+    ("--no-intro --no-outro --no-direct", "skip logo intro, end card, director"),
+]
+
+
+def home():
+    from . import __version__
+    ui.banner(f"v{__version__}", "brand videos from a folder of clips")
+    ui.table([("command", "left", f"bold {ui.GOLD}"), ("what it does", "left", None), ("example", "left", ui.DIM)],
+             [[c, ui.e(d), ui.e(x)] for c, d, x in COMMANDS], title="commands")
+    ui.table([("render flag", "left", "bold"), ("", "left", ui.DIM)], [[ui.e(f), ui.e(d)] for f, d in RENDER_FLAGS])
+    bd = os.path.join(ROOT, "brands")
+    names = sorted(f[:-4] for f in os.listdir(bd) if f.endswith(".env")) if os.path.isdir(bd) else []
+    if names:
+        ui.step("brands", " · ".join(names))
+    runs = os.path.join(ROOT, "output")
+    if os.path.isdir(runs):
+        recent = sorted((os.path.getmtime(os.path.join(runs, b)), b) for b in os.listdir(runs)
+                        if os.path.isdir(os.path.join(runs, b)))
+        if recent:
+            ui.step("last used", recent[-1][1])
+    ui.step("help", "./studio <command> --help   for every option")
+    return 0
+
+
+def main(argv=None):
+    if hasattr(signal, "SIGPIPE"):
+        signal.signal(signal.SIGPIPE, signal.SIG_DFL)      # `./studio … | head` exits quietly
+    argv = sys.argv[1:] if argv is None else argv
+    if not argv or argv in (["-h"], ["--help"], ["help"]):
+        return home()
+    ap = argparse.ArgumentParser(prog="studio", description="Brand video pipeline", formatter_class=argparse.RawDescriptionHelpFormatter,
+                                 epilog=__doc__)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("render", help="make videos")
+    r.add_argument("brand"); r.add_argument("clips")
+    r.add_argument("-n", "--count", type=int, default=1)
+    r.add_argument("-t", "--script", help="script .txt or a folder of them (one per variation)")
+    r.add_argument("-v", "--voice", help="your own voiceover file")
+    r.add_argument("-s", "--subject")
+    r.add_argument("-c", "--captions", choices=["off", "min", "clean", "karaoke", "bold", "max"])
+    r.add_argument("--voice-engine", choices=["kokoro", "none"])
+    r.add_argument("--draft", action="store_true", help="fast 540p preview")
+    r.add_argument("--candidates", type=int, metavar="N", help="hook tournament: write N scripts, keep the best -n (0 = off)")
+    r.add_argument("--lang", choices=["en", "en+ar", "ar"], help="caption language: English, English + Arabic, Arabic")
+    r.add_argument("--sfx", choices=["off", "subtle", "balanced", "full"], help="how much sound design (default: brand SFX, balanced)")
+    r.add_argument("--formats", metavar="LIST", help="extra aspect ratios, e.g. 4:5,1:1,16:9 or all (9:16 is always made)")
+    r.add_argument("--hq", action="store_true", help="slower, higher-quality final encode")
+    r.add_argument("--plan", action="store_true", help="make editable shot plans (plan-v*.json) and stop")
+    r.add_argument("--use-plan", help="render from a plan-v*.json file or a folder of them")
+    r.add_argument("--no-vision", action="store_true", help="skip clip descriptions / script matching")
+    r.add_argument("--no-intro", action="store_true"); r.add_argument("--no-outro", action="store_true")
+    r.add_argument("--no-finish", action="store_true"); r.add_argument("--no-open", action="store_true")
+    r.add_argument("--no-direct", action="store_true", help="skip the AI director's review/fix pass")
+    s = sub.add_parser("scripts", help="write hook scripts for review")
+    s.add_argument("brand"); s.add_argument("-n", "--count", type=int, default=3); s.add_argument("-s", "--subject")
+    s.add_argument("--clips", help="footage folder: write scripts around what you actually filmed")
+    s.add_argument("--candidates", type=int, metavar="N", help="hook tournament: write N, keep the best -n (0 = off)")
+    u = sub.add_parser("update", help="get the latest version (rolls back if it fails its checks)")
+    u.add_argument("--check", action="store_true", help="show what's new, change nothing")
+    u.add_argument("--rollback", action="store_true", help="go back to the version before the last update")
+    w = sub.add_parser("watch", help="render every folder dropped into an inbox")
+    w.add_argument("brand"); w.add_argument("inbox", nargs="?", default="~/Movies/studio-inbox")
+    w.add_argument("-n", "--count", type=int, help="variations per job (default: render's default)")
+    w.add_argument("--draft", action="store_true", help="fast 540p drafts")
+    w.add_argument("--formats"); w.add_argument("--lang", choices=["en", "en+ar", "ar"])
+    w.add_argument("--sfx", choices=["off", "subtle", "balanced", "full"])
+    w.add_argument("--settle", type=float, default=20.0, help="seconds a folder must stay unchanged before rendering")
+    w.add_argument("--once", action="store_true", help="render what's there, then exit")
+    w.add_argument("--no-open", action="store_true", help="don't open the review page after each job")
+    w.add_argument("--install", action="store_true", help="macOS: start the watcher at login (launchd)")
+    w.add_argument("--uninstall", action="store_true", help="remove the login item")
+    a = sub.add_parser("analyze", help="score footage")
+    a.add_argument("clips"); a.add_argument("--brand"); a.add_argument("--vision", action="store_true")
+    v = sub.add_parser("review", help="open the run gallery"); v.add_argument("brand")
+    fo = sub.add_parser("fonts", help="preview caption typography, or list fonts to install")
+    fo.add_argument("brand", nargs="?"); fo.add_argument("--install", action="store_true")
+    fo.add_argument("-c", "--captions", help=argparse.SUPPRESS)
+    sub.add_parser("brands", help="list brands + validate settings")
+    sub.add_parser("doctor", help="check dependencies")
+    args = ap.parse_args(argv)
+    if (getattr(args, "count", 1) or 1) < 1 or (getattr(args, "count", 1) or 1) > 20:
+        die("--count must be 1–20")
+    try:
+        return {"render": cmd_render, "scripts": cmd_scripts, "watch": cmd_watch, "update": cmd_update, "analyze": cmd_analyze, "review": cmd_review,
+                "brands": cmd_brands, "doctor": cmd_doctor, "fonts": cmd_fonts}[args.cmd](args)
+    except KeyboardInterrupt:
+        ui.error("stopped"); return 130

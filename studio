@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# ./studio … — runs the vstudio package with the repo venv (.venv, made by ./install.sh)
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+PY="$ROOT/.venv/bin/python"; [[ -x "$PY" ]] || PY="$(command -v python3)"
+PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}" STUDIO_ROOT="$ROOT" exec "$PY" -m vstudio "$@"

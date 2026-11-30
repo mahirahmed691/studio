@@ -1,0 +1,26 @@
+.PHONY: install test test-fast lint fix check release
+PY ?= .venv/bin/python
+
+install:            ## set up / refresh this machine
+	./install.sh
+
+test:               ## everything, including the end-to-end render (~1 min)
+	$(PY) -W ignore -m unittest discover -s tests
+
+test-fast:          ## unit tests only
+	$(PY) -W ignore -m unittest tests.test_v13 tests.test_studio.ConfigTests tests.test_studio.CaptionTests
+
+lint:
+	ruff check .
+
+fix:
+	ruff check --fix .
+
+check: lint test    ## what CI runs
+
+release:            ## make release V=1.4.0 — bump, tag, push (CI publishes the release)
+	@test -n "$(V)" || (echo "usage: make release V=1.4.0"; exit 1)
+	@grep -q "^## $(V)" CHANGELOG.md || (echo "add a '## $(V)' section to CHANGELOG.md first"; exit 1)
+	sed -i.bak 's/^__version__ = .*/__version__ = "$(V)"/' vstudio/__init__.py && rm -f vstudio/__init__.py.bak
+	$(MAKE) check
+	git commit -am "release v$(V)" && git tag -a "v$(V)" -m "v$(V)" && git push --follow-tags

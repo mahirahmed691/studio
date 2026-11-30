@@ -1,0 +1,80 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install "ruff>=0.6"
+      - run: ruff check .
+      - name: shell scripts parse
+        run: for f in studio install.sh setup-voice.sh make-video.sh; do bash -n "$f"; done
+
+  test:
+    needs: lint
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, python: "3.11" }
+          - { os: ubuntu-latest, python: "3.13" }
+          - { os: macos-latest,  python: "3.12" }     # what runs on the Mac
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: system deps (linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -yq ffmpeg fonts-dejavu-core
+      - name: system deps (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ffmpeg fribidi
+      - name: install
+        run: python -m pip install -e .
+      - name: unit + end-to-end tests
+        run: python -W ignore -m unittest discover -s tests -v
+      - name: every brand file is valid
+        run: |
+          python - <<'PY'
+          import os, sys
+          from vstudio.config import load_brand, ConfigError
+          bad = 0
+          for f in sorted(os.listdir("brands")):
+              if f.endswith(".env"):
+                  try:
+                      load_brand(".", f[:-4]); print("ok  ", f)
+                  except ConfigError as e:
+                      bad += 1; print("FAIL", f, e)
+          sys.exit(bad)
+          PY
+      - name: CLI smoke
+        env: { STUDIO_PLAIN: "1" }
+        run: ./studio --help >/dev/null && ./studio brands && ./studio doctor || true
+      - name: dependency snapshot
+        if: always()
+        run: python -m pip freeze > pip-freeze-${{ matrix.os }}-${{ matrix.python }}.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pip-freeze-${{ matrix.os }}-${{ matrix.python }}
+          path: pip-freeze-*.txt

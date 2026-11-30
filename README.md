@@ -1,0 +1,222 @@
+# studio
+
+Brand videos from a folder of clips: footage scoring, shots matched to the script, Kokoro voice,
+word-synced captions, cinematic finish, logo intro and end card. Everything runs locally.
+
+```
+clips ─▶ scan + score (sharpness · shake · exposure · duplicates)
+      ─▶ describe each clip (local vision model, cached)
+script ─▶ voice (Kokoro, line timings) ─▶ shot plan: cut in the pauses, right clip on each line
+      ─▶ edit (frame-accurate shots, hard cuts, push-ins, hero slow-mo)
+      ─▶ finish (grade · captions · logo · intro/outro · ducked music · −14 LUFS)
+      ─▶ review.html (variations side by side) + manifest.json
+```
+
+## Install
+
+```bash
+git clone git@github.com:mahirahmed691/studio.git ~/studio && cd ~/studio
+./install.sh --from ~/MoneyPrinterTurbo     # first time: brings your brands, logo, caches and voice over
+# or a clean machine:  ./install.sh --voice
+ollama pull qwen2.5:7b && ollama pull qwen2.5vl:3b
+```
+
+`install.sh` is safe to re-run. It installs ffmpeg, ollama and fribidi with Homebrew, makes `.venv` and installs studio in editable mode.
+With `--from`, it copies your brand files and assets, links the Kokoro voice (no extra disk) and turns the old Ollama settings into `studio.toml`.
+
+### Updating and rolling back
+
+```bash
+./studio update --check      # what's new
+./studio update              # pull, reinstall, run checks; rolls itself back if the checks fail
+./studio update --rollback   # back to the version before the last update
+```
+
+Your brand files (`brands/*.env`) are in git, so changes to them are versioned too. Commit them when you're happy with them.
+Media in `brands/assets/` stays local and is git-ignored.
+
+## Daily use
+
+```bash
+./studio scripts honey -n 3                                  # write hooks, edit them
+./studio render honey ~/Desktop/honey-clips -n 3 -t output/honey/scripts-…/ --draft   # 20-second previews
+./studio render honey ~/Desktop/honey-clips -n 3 -t output/honey/scripts-…/           # final
+./studio review honey                                        # every run, side by side
+```
+
+| Command | |
+|---|---|
+| `render <brand> <clips>` | `-n` variations · `-t` script file/folder · `-v` your voiceover · `-c` caption mode · `--draft` 540p preview · `--hq` slower, finer encode · `--plan` editable shot plans only · `--use-plan` render a plan · `--no-vision` · `--no-intro` `--no-outro` |
+| `scripts <brand>` | hook scripts in the brand voice, one angle each |
+| `analyze <clips> [--vision]` | footage report: quality bar, sharpness, shake, brightness, what gets set aside |
+| `review <brand>` | gallery of all runs |
+| `brands` | validate every brand file (typos and bad values are caught before rendering) |
+| `doctor` | check ffmpeg, Kokoro, Ollama, models, fonts |
+
+`./make-video.sh` still works and forwards to `./studio`.
+
+## How the smart edit decides
+
+- **Footage:** each clip is sampled at 6 fps. Sharpness, exposure (crushed/blown) and shake give a score per moment.
+  Duplicates (the same shot filmed twice) and the weakest 15% (`DROP_WEAKEST`) are set aside; heroes never are.
+  Every shot uses the best-scoring stretch of its clip.
+- **Matching:** a vision model (`VISION_MODEL`, default `qwen2.5vl:7b`) describes each clip once. The script LLM then
+  ranks clips per voiceover line, so "watch this pour" gets the pour. Without the model, clips go in quality order.
+- **Cuts:** in the pauses between lines; lines longer than `MAX_SHOT` are cut on a word; then each cut snaps onto
+  the music's beat if one is within `BEAT_TOLERANCE` (0.22 s). Only files named `hero-…` are heroes: they open the video.
+- **Speed ramps:** up to `RAMP_MAX` (3) shots per video ease from normal speed into `RAMP_SLOW` (3×; 5× for 120/240 fps
+  footage) slow motion at the moment of most action, then back. Heroes and shots described as pours, drips, ribbons
+  or stirs qualify.
+- **Smooth slow-mo:** when slowing would drop below 24 fps, in-between frames are synthesised (motion interpolation).
+  Shoot hero shots in Slo-mo and this barely has to work.
+- **Sound design:** foley from `brands/assets/sfx/` is matched to each shot by name prefix: `pour-`, `pop-`, `clink-`,
+  `crunch-`, `stir-`. A soft whoosh swells into every speed ramp (yours if you add `whoosh-…`, else a built-in one).
+- **Variations:** each one reorders the shots so the cuts aren't repeated shot for shot. The hero still opens every one.
+
+## Richer picture and sound
+
+**Sound design kit** (synthesised locally, nothing to license): a sub-bass impact when the title lands plus a shimmer on
+the gold word, a tick for every label, a glossy drip at the peak of each pour ramp, a riser into the end card with a
+landing hit, a stereo whoosh into ramps, and quiet room tone under everything. `SFX_KIT_LEVEL` scales it.
+
+**Auto music bed:** with no `MUSIC` set, studio composes a warm/bright/dark ambient bed (`MUSIC_MOOD`) sized to the
+video: pad alone under the intro, a soft pulse joins with the voice, a lift on the last line, a swell into the end
+card. It's a tasteful placeholder rather than a composed track; drop a real one in `brands/assets/music/` to replace it.
+Cuts land exactly on its beat.
+
+**Mix:** music widened, voice ducking, glue compression, then loudness to −14 LUFS with a −1.5 dB ceiling.
+
+**Picture:** halation glow on highlights (`GLOW`), warm light leaks into the first line and the end card, sub-pixel zoom
+punches on line-change cuts that land on the beat (`BEAT_PUNCH`), and per-clip colour matched to the hero (`COLOR_MATCH`).
+
+## Review page
+
+Opens after every render: your logo, run stats, the post caption with a copy button, each variation in a phone frame with
+its title/labels/director chips, a clickable timeline of the cut (speed ramps in gold), the script, and buttons to download,
+copy the re-render command or open the plan. **Play all side by side** compares them in sync; ☆ picks are remembered;
+keys: 1–3 play, space pause, P pick. `./studio review <brand>` lists every run.
+
+## Animated text
+
+- **Hook title card:** a 2–4 word title (`REAL. RAW. LIBYAN.`) rises in word by word over the opening shot, sharpening
+  from a blur, with the last word in the gold gradient. `TITLE_MODE="auto"` lets the AI write it; `fixed` uses `HOOK_TITLE`.
+  Captions wait until the title has finished.
+- **Labels:** end a script line with `[[100% RAW]]` and that label springs onto the screen as the line is spoken.
+  The voice never reads it out. AI-written scripts may add one themselves (`LABELS="1"`).
+
+## Smarter scripts and length
+
+- `./studio scripts honey -n 3 --clips ~/Desktop/honey-clips` writes hooks around what you actually filmed: the AI sees
+  the clip descriptions and is told what isn't in the footage (no toast lines when there's no toast shot).
+- **Footage check:** before cutting, every script line is checked against your clips; a line that names something
+  nobody filmed (tea, toast, bees, family…) is flagged with what to film or rewrite.
+- **Length:** `TARGET_SECONDS="24"` (whole video incl. intro and end card). AI scripts are sized to it; a read that runs
+  long is tightened once (shorter pauses, slightly quicker), and if it's still long you're told which line to cut.
+- **Speed ramps** go where they mean most: lines about slowness or pouring first, then action clips, then heroes,
+  never within two shots of each other.
+
+## AI director
+
+After each video renders, the director reviews it shot by shot: too dark, blown out, soft focus, the same-looking
+shot twice in a row (measured), and, with a vision model, whether the product is visible, whether text covers it,
+and a 1–5 grade. It swaps weak shots for the next best clip for that line (a measured defect always; the vision model's opinion
+never overrides a hero and never forces a repeat), moves captions if they keep covering
+the product, and re-cuts once. Its notes and fixes appear on the review page and in `manifest.json`. Skip it with
+`--no-direct`.
+
+## Typography
+
+```bash
+./studio fonts --install     # free Google Fonts via Homebrew (Playfair, Cormorant, Montserrat, Bebas Neue…)
+./studio fonts honey         # preview all five caption modes with the brand's fonts and style
+```
+
+Name fonts in the brand file (`CAPTION_FONT="Playfair Display SemiBold"`); variable fonts and weights are handled.
+`CAPTION_STYLE`: `outline` (bold social), `shadow` (soft, editorial), `glow` (luxe). `CAPTION_TRACKING` adds
+letter-spacing; `CAPTION_GRADIENT="#FFF1C2,#D9952A"` paints the spoken word in a honey-gold gradient.
+A font that isn't installed falls back to the default with a warning; `./studio brands` lists it.
+
+## Directing a cut by hand
+
+Every render saves `plan-v1.json` (and `--plan` makes them without rendering). Each shot lists its time, the script
+line, the clip, the in-point and whether it ramps:
+
+```json
+{ "start": 2.9, "end": 4.4, "line_text": "That slow heavy drip…", "clip": "IMG_0403.mp4", "src_in": 1.2, "ramp": false }
+```
+
+Change `"clip"` to any file in the folder (set `"src_in": "auto"` to let studio pick the best moment), flip `"ramp"`,
+then `./studio render honey <clips> --use-plan <plan file or folder>`. The voice is reused, so only your change moves.
+
+## Every format from one render
+
+`--formats all` (or `FORMATS="all"`) makes 4:5, 1:1 and 16:9 next to the 9:16 master: `…-v1-4x5.mp4`, `…-v1-1x1.mp4`, `…-v1-16x9.mp4`.
+The master picture is reframed (crop for 4:5/1:1, a blurred pillarbox for 16:9), then captions, title, labels, watermark, intro and end card are laid out natively at that size, not squashed.
+Captions sit in each platform's safe zone (9:16 clears the TikTok/Reels caption and button area). `CROP_FOCUS` moves the 4:5/1:1 crop up or down.
+The review page has format pills: click to preview, ⤓ to download.
+
+## Arabic captions
+
+`--lang en+ar` puts an Arabic line under the English; `--lang ar` is Arabic only (the hook title stays English).
+Your local model translates each spoken line (cached). `ARABIC_GLOSSARY` pins words such as the brand name.
+To fix wording, edit `arabic-v1.txt` in the run folder and re-render with `--use-plan`. Your lines win as long as the count still matches.
+The font defaults to Geeza Pro on a Mac; for Amiri, run `brew install --cask font-amiri` and set `ARABIC_FONT="Amiri Bold"`.
+Shaping works out of the box. `brew install fribidi` switches Pillow to full text shaping, and `./studio doctor` shows which one is in use.
+
+## Sound design level
+
+`--sfx off | subtle | balanced | full` (or `SFX=`). The default is `balanced`: action sounds and structural hits at least 1.2 s apart, without sparkles or ticks.
+`subtle` keeps only the big moments (title hit, end card). `full` is everything.
+Room tone stays unless the level is `off`. Loudness is set by `SFX_VOLUME` (library sounds) and `SFX_KIT_LEVEL` (built-in kit).
+The run log shows `sfx balanced: kept 5 of 13 cues`.
+
+## Hook tournament
+
+When the AI writes the scripts, it writes `HOOK_CANDIDATES` (8) and keeps the best `-n`. A judge scores each one on hook (40%), specificity (25%), brand fit (20%) and claim safety (15%).
+Penalties the judge can't argue with:
+
+- banned or cliché words
+- lines about things you didn't film
+- a first line over 10 words
+- missing the word budget
+
+Winners must open differently. The scoreboard prints in the terminal and is saved as `tournament.json`, and each card shows its score. `--candidates 0` turns this off.
+
+## Drop-folder automation
+
+```
+./studio watch honey ~/Movies/studio-inbox --install     # starts at login, restarts if it crashes
+./studio watch honey ~/Movies/studio-inbox --uninstall
+./studio watch honey ~/Movies/studio-inbox --once        # render what's there and stop
+```
+
+Drop a folder of clips into the inbox. Optional files:
+
+- `script.txt` or a `scripts/` folder
+- `job.txt` with extra flags, e.g. `-n 2 --formats all --lang en+ar`, or `--brand kiano` to switch brand
+
+Once the folder has stopped changing for 20 s, it renders and moves to `done/` (or `failed/` with `error.txt`). Its `render.log` goes with it, you get a notification, and the review page opens.
+Safety rails:
+
+- one watcher per inbox
+- jobs are claimed atomically
+- a crash mid-render retries once, then gives up
+- nothing starts with under 3 GB free
+
+`watch.log` and `status.json` in the inbox show what it's doing.
+
+## Engineering
+
+- **Releases:** add a `## x.y.z` section to `CHANGELOG.md`, then run `make release V=x.y.z`. This bumps the version, runs lint and tests, then tags and pushes. CI tests the tag and publishes a GitHub release with the zip and notes.
+- **CI** (`.github/workflows/ci.yml`):
+  - ruff (real-bug rules only) and shell syntax
+  - the unit and end-to-end suite on Ubuntu (Python 3.11 and 3.13) and macOS (3.12, Homebrew ffmpeg)
+  - brand-file validation and a CLI smoke test
+  - a `pip freeze` artifact for each runner, so you can see which versions passed
+
+  Dependabot proposes monthly action and dependency bumps.
+- **Local:** `make check` (what CI runs), `make test-fast`, `make fix`.
+- Brand files are validated against typed defaults (`vstudio/config.py`), and unknown keys are flagged.
+- Everything expensive is cached by content and settings in `.cache/`: analysis, vision, shots, intro cards, translations and judge scores.
+- `manifest.json` records settings, scripts, shot lists, models and per-stage timings. `watch.log` and `status.json` cover the inbox.
+- Settings for the local AI: `studio.toml` (copy `studio.toml.example`; git-ignored).

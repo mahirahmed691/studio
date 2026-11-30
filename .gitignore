@@ -1,0 +1,35 @@
+# environments
+.venv
+.venv-tts
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+
+# local settings and secrets
+studio.toml
+config.toml
+.env
+*.local.env
+
+# generated
+output/
+.cache/
+.studio/
+
+# media stays out of git (brand assets are local; keep the folders)
+brands/assets/*
+!brands/assets/*/
+!brands/assets/README.md
+!brands/assets/.gitkeep
+brands/assets/*/*
+!brands/assets/*/.gitkeep
+*.mov
+*.mp4
+*.m4a
+*.wav
+*.heic
+
+.DS_Store
+brands/*.repo-template

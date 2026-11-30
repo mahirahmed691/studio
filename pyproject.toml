@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vstudio"
+dynamic = ["version"]
+description = "Local, free brand-video studio: a folder of clips in, cinematic short videos out"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.26,<3",
+    "Pillow>=10.1,<13",
+    "rich>=13.7,<16",
+]
+
+[project.optional-dependencies]
+align = ["faster-whisper>=1.0,<2"]      # word timing for your own voiceover (-v)
+dev = ["ruff>=0.6"]
+
+[project.scripts]
+studio = "vstudio.cli:main"
+
+[tool.setuptools]
+packages = ["vstudio"]
+
+[tool.setuptools.dynamic]
+version = { attr = "vstudio.__version__" }
+
+[tool.ruff]
+line-length = 130
+target-version = "py310"
+extend-exclude = [".venv", ".venv-tts", "output", ".cache"]
+
+[tool.ruff.lint]
+select = ["F", "E9", "B006", "B008"]   # real bugs only: undefined names, unused code, mutable defaults

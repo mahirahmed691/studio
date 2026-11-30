@@ -1,0 +1,30 @@
+# Changelog
+
+## 1.3.0
+
+The first release from git, the same code as the v13 zip plus repo tooling.
+
+- **Every format from one render:** `--formats all` adds 4:5, 1:1 and 16:9. Each is reframed, its text is laid out natively and its captions sit in that platform's safe zone. The review page has format pills.
+- **Arabic captions:** `--lang en+ar` (Arabic under the English) or `--lang ar`. The local model translates each line (cached), with a brand glossary and hand edits via `arabic-vN.txt`. Shaping works with or without libraqm.
+- **Sound design level:** `--sfx off|subtle|balanced|full`. The new default is `balanced` (fewer cues than before; `full` matches 1.2).
+- **Hook tournament:** writes `HOOK_CANDIDATES` scripts, judges them on a rubric plus measured penalties and keeps the best `-n`, each opening differently. It saves `tournament.json`.
+- **Drop-folder automation:** `studio watch` renders folders dropped into an inbox. It can run at login (launchd) and has crash recovery, a disk guard, `watch.log` and `status.json`.
+- **Repo:**
+  - `pyproject.toml` and `install.sh`, with migration from a MoneyPrinterTurbo install
+  - `studio update` with checks and automatic rollback
+  - CI on macOS and Linux, a tagged release workflow, Dependabot
+  - `studio.toml` for Ollama settings (MoneyPrinterTurbo's `config.toml` is still read)
+- Removed `make-video-legacy.sh`, which depended on MoneyPrinterTurbo.
+- 9:16 captions sit slightly higher to clear TikTok and Reels buttons; `SAFE_ZONES="0"` restores the old position.
+
+## 1.2 and earlier (zips v1–v12)
+
+- **Script templates and a smarter script writer:** footage-aware scripts, a coverage check, a target length and a cliché filter.
+- **The edit:** clean, cinematic hard cuts, smart clip picking, vision-based shot matching, beat-synced cuts, eased speed ramps, smooth slow-mo and stabilisation.
+- **Kokoro voice and captions:** the Kokoro voice, caption modes (min/clean/karaoke/bold/max), typography and animated titles and labels.
+- **Sound and picture:**
+  - procedural sound design and a music bed
+  - ducking, with loudness normalised to −14 LUFS
+  - colour matching, glow, light leaks and beat punches
+- **Branding:** logo intro, end card and CTA.
+- **Planning and review:** an AI director review pass, editable shot plans, a polished review page and a Rich CLI.

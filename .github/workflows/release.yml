@@ -1,0 +1,31 @@
+name: release
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: sudo apt-get update -q && sudo apt-get install -yq ffmpeg fonts-dejavu-core
+      - run: python -m pip install -e .
+      - name: tag matches the package version
+        run: |
+          v=$(python -c 'import vstudio; print(vstudio.__version__)')
+          [ "v$v" = "${GITHUB_REF_NAME}" ] || { echo "tag ${GITHUB_REF_NAME} != package v$v"; exit 1; }
+      - run: python -W ignore -m unittest discover -s tests
+      - name: source archive
+        run: git archive --format=zip --prefix=studio/ -o "studio-${GITHUB_REF_NAME}.zip" "${GITHUB_REF_NAME}"
+      - name: notes from CHANGELOG
+        run: |
+          awk -v t="## ${GITHUB_REF_NAME#v}" '$0 ~ "^## " {p = (index($0, t) == 1)} p' CHANGELOG.md > notes.md
+          [ -s notes.md ] || echo "See CHANGELOG.md" > notes.md
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release create "${GITHUB_REF_NAME}" "studio-${GITHUB_REF_NAME}.zip" --title "studio ${GITHUB_REF_NAME}" --notes-file notes.md

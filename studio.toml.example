@@ -1,0 +1,4 @@
+# Copy to studio.toml (git-ignored) to change where the local AI runs.
+[ollama]
+base_url = "http://localhost:11434/v1"
+model = "qwen2.5:7b"          # script writing, translation, judging

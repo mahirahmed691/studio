@@ -1,0 +1,126 @@
+"""Local LLM + vision via Ollama. Settings: studio.toml [ollama], else a MoneyPrinterTurbo config.toml, else defaults."""
+import base64
+import json
+import os
+import re
+import subprocess
+import urllib.error
+import urllib.request
+
+try:
+    import tomllib
+except ImportError:          # Python < 3.11
+    tomllib = None
+
+
+class LLMUnavailable(Exception):
+    pass
+
+
+def settings(root):
+    """{'base_url', 'model', 'vision_model'} from studio.toml [ollama] — or, for old installs,
+    MoneyPrinterTurbo's config.toml [app] ollama_* keys. Missing file → {} (defaults apply)."""
+    if not tomllib:
+        return {}
+    st = os.path.join(root, "studio.toml")
+    if os.path.exists(st):
+        try:
+            with open(st, "rb") as f:
+                return dict(tomllib.load(f).get("ollama", {}))
+        except Exception:
+            return {}
+    cfg = os.path.join(root, "config.toml")
+    if os.path.exists(cfg):
+        try:
+            with open(cfg, "rb") as f:
+                app = tomllib.load(f).get("app", {})
+            return {"base_url": app.get("ollama_base_url"), "model": app.get("ollama_model_name")}
+        except Exception:
+            return {}
+    return {}
+
+
+class Ollama:
+    def __init__(self, root):
+        self.base, self.model = "http://localhost:11434/v1", ""
+        self.settings = settings(root)
+        self.base = (self.settings.get("base_url") or self.base).rstrip("/")
+        self.model = self.settings.get("model") or ""
+        self.base = os.environ.get("STUDIO_OLLAMA_URL", self.base).rstrip("/")
+        self.model = os.environ.get("STUDIO_LLM_MODEL", self.model or "qwen2.5:7b")
+        self.native = re.sub(r"/v1$", "", self.base)
+        self._tags = None
+
+    # ---- availability
+    def models(self):
+        if self._tags is None:
+            try:
+                d = json.load(urllib.request.urlopen(self.native + "/api/tags", timeout=5))
+                self._tags = [m.get("name", "") for m in d.get("models", [])]
+            except Exception:
+                self._tags = []
+        return self._tags
+
+    def up(self):
+        try:
+            urllib.request.urlopen(self.base + "/models", timeout=5)
+            return True
+        except Exception:
+            return False
+
+    def has(self, model):
+        names = self.models()
+        return any(n == model or n == model + ":latest" or n.split(":")[0] == model for n in names)
+
+    # ---- text
+    def chat(self, system, user, temperature=0.8, timeout=240):
+        body = {"model": self.model, "temperature": temperature,
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
+        req = urllib.request.Request(self.base + "/chat/completions", data=json.dumps(body).encode(),
+                                     headers={"Content-Type": "application/json"})
+        try:
+            txt = json.load(urllib.request.urlopen(req, timeout=timeout))["choices"][0]["message"]["content"]
+        except (urllib.error.URLError, KeyError, TimeoutError) as e:
+            raise LLMUnavailable(f"LLM call failed ({self.model} at {self.base}): {e}")
+        return re.sub(r"(?is)<think>.*?</think>", "", txt).strip()
+
+    def chat_json(self, system, user, temperature=0.3):
+        txt = self.chat(system + "\nRespond with a single JSON object and nothing else.", user, temperature)
+        m = re.search(r"\{.*\}", txt, re.S)
+        if not m:
+            raise LLMUnavailable("LLM didn't return JSON")
+        try:
+            return json.loads(m.group(0))
+        except json.JSONDecodeError as e:
+            raise LLMUnavailable(f"bad JSON from LLM: {e}")
+
+    # ---- vision
+    def describe_image(self, model, jpeg_bytes, prompt, timeout=180):
+        body = {"model": model, "prompt": prompt, "stream": False, "options": {"temperature": 0.2},
+                "images": [base64.b64encode(jpeg_bytes).decode()]}
+        req = urllib.request.Request(self.native + "/api/generate", data=json.dumps(body).encode(),
+                                     headers={"Content-Type": "application/json"})
+        try:
+            return json.load(urllib.request.urlopen(req, timeout=timeout)).get("response", "").strip()
+        except Exception as e:
+            raise LLMUnavailable(f"vision call failed ({model}): {e}")
+
+
+def clean_script(txt):
+    txt = re.sub(r"(?im)^\s*(voiceover|script|hook|cta|line \d+)\s*[:\-]\s*", "", txt)
+    txt = re.sub(r"[*#_`\"“”]", "", txt)          # [[labels]] survive
+    lines = [l.strip() for l in txt.splitlines() if l.strip()]
+    return "\n".join(lines)
+
+
+VISION_PROMPT = ("You are helping a video editor. Describe this frame from a product video in ONE short line "
+                 "(max 18 words): the subject, the action, the framing (macro / close-up / medium / wide) "
+                 "and the light. No preamble.")
+
+
+def frame_jpeg(path, t, kind):
+    args = ["ffmpeg", "-nostdin", "-loglevel", "error"]
+    if kind == "video":
+        args += ["-ss", f"{max(0.0, t):.3f}"]
+    args += ["-i", path, "-frames:v", "1", "-vf", "scale=512:-2", "-f", "image2", "-c:v", "mjpeg", "-q:v", "4", "-"]
+    return subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True).stdout
