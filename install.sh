@@ -100,7 +100,13 @@ url, model = app.get("ollama_base_url") or "http://localhost:11434/v1", app.get(
 open("studio.toml", "w").write(f'[ollama]\nbase_url = "{url}"\nmodel = "{model}"\n')
 PY
   fi
-  [[ -d "$FROM/output" ]] && warn "old renders stay in $FROM/output (not copied — they're big)"
+  if [[ -d "$FROM/output" ]]; then
+    touch studio.toml
+    if ! grep -q '^\[library\]' studio.toml; then
+      printf '\n[library]\nextra = ["%s"]\n' "$FROM/output" >> studio.toml
+    fi
+    ok "old renders stay in $FROM/output (not copied) and show in the dashboard via studio.toml [library]"
+  fi
 fi
 
 # ── 4. voice

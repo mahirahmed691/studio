@@ -141,6 +141,44 @@ class DashboardAPI(unittest.TestCase):
         self.assertTrue(25 < p["pct"] < 40, p)                   # 12 setup + (10+30)% of one of two videos
 
 
+class ExtraLibraries(unittest.TestCase):
+    """Runs from an old install's output folder show up, including pre-manifest runs; nothing escapes a library."""
+
+    def test_extra_and_legacy_runs(self):
+        root = make_root()
+        old = tempfile.mkdtemp()
+        legacy = os.path.join(old, "honey", "20260101-090000")
+        os.makedirs(legacy)
+        with open(os.path.join(legacy, "honey-1.mp4"), "wb") as f:
+            f.write(b"\0" * 64)
+        with open(os.path.join(legacy, "honey-1.txt"), "w") as f:
+            f.write("An old hook.\nSecond line.")
+        with open(os.path.join(root, "studio.toml"), "w") as f:
+            f.write(f'[library]\nextra = ["{old}"]\n')
+        st = server.Studio(root, inbox=os.path.join(root, "inbox"))
+        self.assertEqual(st.libraries, [os.path.join(root, "output"), old])
+        runs = {r["run"]: r for r in st.runs()}
+        self.assertIn("20260101-090000", runs)
+        r = runs["20260101-090000"]
+        self.assertTrue(r["legacy"])
+        self.assertEqual(r["first"], "An old hook.")
+        self.assertTrue(r["cover"].startswith("/thumb/honey/20260101-090000/"))
+        m = st.run("honey", "20260101-090000")
+        self.assertEqual(m["variations"][0]["file"], "honey-1.mp4")
+        for bad in (("..", "x"), ("honey", ".."), ("honey/..", "x"), (".studio", "jobs")):
+            with self.assertRaises(KeyError):
+                st.locate(*bad)
+
+    def test_broken_manifest_does_not_blank_library(self):
+        root = make_root()
+        bad = os.path.join(root, "output", "honey", "20261130-140000")
+        os.makedirs(bad)
+        with open(os.path.join(bad, "manifest.json"), "w") as f:
+            f.write('{"variations": [{"file": 5, "hook_score": "x"}]}')
+        st = server.Studio(root, inbox=os.path.join(root, "inbox"))
+        self.assertEqual([r["run"] for r in st.runs()], ["20261130-120000"])
+
+
 class ResultsMath(unittest.TestCase):
     def test_latest_entry_wins_and_deletes(self):
         d = tempfile.mkdtemp()
