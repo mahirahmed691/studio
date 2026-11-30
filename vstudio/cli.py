@@ -554,7 +554,50 @@ def cmd_scripts(args):
 
 def cmd_serve(args):
     from . import server
-    return server.serve(ROOT, port=args.port, inbox=args.inbox, open_browser=not args.no_open, libraries=args.library)
+    return server.serve(ROOT, port=args.port, inbox=args.inbox, open_browser=not args.no_open, libraries=args.library,
+                        lan=args.lan, login=args.login)
+
+
+def cmd_users(args):
+    """Dashboard accounts: ./studio users [list|add|remove|passwd|admin] <name>."""
+    import getpass
+    from . import auth
+    A = auth.Auth(ROOT)
+
+    def ask():
+        pw = getpass.getpass(f"password for {args.name}: ")
+        if pw != getpass.getpass("again: "):
+            die("the passwords don't match")
+        return pw
+    try:
+        if args.action == "list" or not args.action:
+            us = A.public()
+            ui.banner("users", f"{len(us)} account(s) · .studio/users.json")
+            for u in us:
+                last = time.strftime("%d %b %H:%M", time.localtime(u["last_login"])) if u["last_login"] else "never"
+                ui.step(u["name"], ("admin" if u["admin"] else "member") + f" · last sign-in {last}")
+            if not us:
+                ui.say("No accounts yet. ./studio users add <name> --admin, then ./studio serve --lan")
+            return 0
+        if not args.name:
+            die(f"usage: ./studio users {args.action} <name>")
+        if args.action == "add":
+            admin = A.add(args.name, ask(), args.admin)
+            info(f"added {args.name.lower()}" + (" (admin)" if admin else ""))
+        elif args.action == "passwd":
+            A.set_password(args.name, ask())
+            info(f"password changed for {args.name} — signed out everywhere")
+        elif args.action == "remove":
+            A.remove(args.name)
+            info(f"removed {args.name}")
+        elif args.action == "admin":
+            A.set_admin(args.name, not args.revoke)
+            info(f"{args.name} is {'no longer ' if args.revoke else ''}an admin")
+    except KeyError:
+        die(f"no account called {args.name!r}")
+    except auth.AuthError as e:
+        die(str(e))
+    return 0
 
 
 def cmd_update(args):
@@ -988,10 +1031,17 @@ def main(argv=None):
     s.add_argument("brand"); s.add_argument("-n", "--count", type=int, default=3); s.add_argument("-s", "--subject")
     s.add_argument("--clips", help="footage folder: write scripts around what you actually filmed")
     s.add_argument("--candidates", type=int, metavar="N", help="hook tournament: write N, keep the best -n (0 = off)")
+    us = sub.add_parser("users", help="dashboard accounts (for serve --lan): list | add | remove | passwd | admin")
+    us.add_argument("action", nargs="?", choices=["list", "add", "remove", "passwd", "admin"], default="list")
+    us.add_argument("name", nargs="?")
+    us.add_argument("--admin", action="store_true", help="with add: can manage accounts and update studio")
+    us.add_argument("--revoke", action="store_true", help="with admin: take admin away")
     sv = sub.add_parser("serve", help="open the dashboard in your browser")
     sv.add_argument("--port", type=int, default=7860)
     sv.add_argument("--inbox", default="~/Movies/studio-inbox", help="drop-folder inbox to show (studio watch)")
     sv.add_argument("--no-open", action="store_true", help="don't open the browser")
+    sv.add_argument("--lan", action="store_true", help="open it to other devices (home Wi-Fi, Tailscale): sign-in required")
+    sv.add_argument("--login", action="store_true", help="require sign-in even on this Mac")
     sv.add_argument("--library", action="append", default=[], metavar="FOLDER",
                     help="also show runs from this output folder (repeatable), e.g. ~/MoneyPrinterTurbo/output")
     u = sub.add_parser("update", help="get the latest version (rolls back if it fails its checks)")
@@ -1037,6 +1087,6 @@ def main(argv=None):
     try:
         return {"render": cmd_render, "scripts": cmd_scripts, "watch": cmd_watch, "update": cmd_update, "serve": cmd_serve, "analyze": cmd_analyze, "review": cmd_review,
                 "brands": cmd_brands, "doctor": cmd_doctor, "fonts": cmd_fonts, "looks": cmd_looks,
-                "init": cmd_init, "extras": cmd_extras}[args.cmd](args)
+                "init": cmd_init, "extras": cmd_extras, "users": cmd_users}[args.cmd](args)
     except KeyboardInterrupt:
         ui.error("stopped"); return 130

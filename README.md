@@ -70,6 +70,20 @@ Media in `brands/assets/` stays local and is git-ignored.
 Dark, light or "match my Mac" sits at the bottom of the sidebar. `[` collapses the sidebar, and N, L, A, R, B and S jump between pages.
 The dashboard only listens on this Mac. Renders run one at a time as separate processes, with logs in `.studio/jobs/`.
 
+### From your phone or another computer
+
+```bash
+./studio users add mahir --admin     # an account (or create it on the sign-in page, on this Mac)
+./studio serve --lan                 # prints the addresses to open, e.g. http://my-mac.local:7860
+```
+
+With `--lan`, every page, video and action needs a sign-in. Admins add more people in System → Accounts (or with
+`./studio users add`). Members can render and post, while only admins manage accounts and update studio. There's no public
+sign-up. Passwords are stored as scrypt hashes, sessions are HttpOnly cookies that expire after 30 days, and five
+wrong passwords lock that device out for 15 minutes. It's plain http, so use it on your home Wi-Fi, or anywhere
+through [Tailscale](https://tailscale.com) (encrypted, free for personal use). Don't port-forward it to the internet.
+On a phone, the dashboard switches to a bottom tab bar.
+
 ## Cinematic effects
 
 ```bash

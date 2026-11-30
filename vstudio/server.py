@@ -19,10 +19,11 @@ import threading
 import time
 import uuid
 from http import HTTPStatus
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from . import __version__, config, extras, results, trash
+from . import __version__, auth, config, extras, results, trash
 
 MEDIA = {".mp4", ".mov", ".m4v", ".jpg", ".jpeg", ".png", ".heic", ".webp", ".gif"}
 VIDEO = {".mp4", ".mov", ".m4v"}
@@ -719,9 +720,16 @@ class Studio:
 
 
 # ───────────────────────────────────────────────────────── http
+LOOPBACK = ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+LOCAL_OWNER = {"name": "this mac", "admin": True, "local": True}
+
+
 class Handler(BaseHTTPRequestHandler):
     studio: Studio = None
     server_version = "studio"
+    lan = False                  # bound beyond this Mac: any Host header, and a login on every request
+    require_login = False        # also set by --login for a localhost-only dashboard
+    auth = None                  # auth.Auth: accounts + sessions
 
     def log_message(self, fmt, *a):                           # quiet; errors still surface in responses
         if os.environ.get("STUDIO_HTTP_LOG"):
@@ -729,8 +737,25 @@ class Handler(BaseHTTPRequestHandler):
 
     # helpers
     def _host_ok(self):
+        if self.lan:                                             # reached by IP / name / Tailscale: the login protects it
+            return True
         host = (self.headers.get("Host") or "").split(":")[0]
         return host in ("127.0.0.1", "localhost", "[::1]")
+
+    def _local(self):
+        host = (self.headers.get("Host") or "").split(":")[0]
+        return self.client_address[0] in LOOPBACK and host in ("127.0.0.1", "localhost", "[::1]")
+
+    def _token(self):
+        try:
+            c = SimpleCookie(self.headers.get("Cookie") or "")
+        except Exception:                                       # noqa: BLE001 — a malformed cookie is just no cookie
+            return None
+        return c[auth.COOKIE].value if auth.COOKIE in c else None
+
+    def _cookie(self, token, max_age):
+        secure = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""
+        return {"Set-Cookie": f"{auth.COOKIE}={token}; HttpOnly; SameSite=Lax; Path=/; Max-Age={max_age}{secure}"}
 
     def _send(self, code, body=b"", ctype="application/json", headers=None):
         if isinstance(body, (dict, list)):
@@ -742,6 +767,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "same-origin")
         for k, v in (headers or {}).items():
             self.send_header(k, v)
         self.end_headers()
@@ -785,6 +812,17 @@ class Handler(BaseHTTPRequestHandler):
         if method != "GET" and not self._guard_write():
             return
         try:
+            self.user = self.auth.session(self._token()) if self.auth else None
+            if not (self.require_login or self.lan) and not self.user:
+                self.user = LOCAL_OWNER                           # localhost-only dashboard: you are the owner
+            if self._auth_route(method, parts):
+                return
+            if self.user is None:                               # signed out: pages go to the login, the rest is refused
+                if method == "GET" and (not parts or parts[0] not in ("api", "files", "thumb", "clip", "assets")):
+                    return self._send(303, b"", "text/plain", {"Location": "/login?next=" + quote(self.path, safe="")})
+                return self._err(401, "sign in first")
+            if (parts[:2] == ["api", "update"] or parts[:2] == ["api", "users"]) and not self.user.get("admin"):
+                return self._err(403, "only an admin can do that")
             return self._route(method, parts, q)
         except KeyError as e:
             return self._err(404, f"not found: {e}")
@@ -794,6 +832,90 @@ class Handler(BaseHTTPRequestHandler):
             return
         except Exception as e:                                   # noqa: BLE001 — never kill the server
             return self._err(500, f"{type(e).__name__}: {e}")
+
+    def _auth_route(self, method, parts):
+        """Login, logout, accounts. Returns True when it handled the request."""
+        A = self.auth
+        if method == "GET" and parts == ["login"]:
+            with open(os.path.join(os.path.dirname(__file__), "web", "login.html"), "rb") as f:
+                self._send(200, f.read(), "text/html")
+            return True
+        if parts[:1] != ["api"] or A is None:
+            return False
+        a = parts[1:]
+        if a == ["ping"] and method == "GET":                   # public: lets a second `serve` recognise this one
+            self._send(200, {"studio": True, "version": __version__, "build": BUILD})
+            return True
+        if a == ["me"] and method == "GET":
+            u = self.user
+            self._send(200, {"user": None if u is None else u["name"], "admin": bool(u and u.get("admin")),
+                             "local": bool(u and u.get("local")), "lan": self.lan, "login": bool(self.require_login or self.lan),
+                             "setup": not A.has_users() and self._local(), "accounts": len(A.users())})
+            return True
+        if a == ["login"] and method == "POST":
+            b = self._body()
+            try:
+                token = A.login(b.get("name", ""), b.get("password", ""), self.client_address[0], self.headers.get("User-Agent", ""))
+            except auth.Locked as e:
+                self._err(429, str(e))
+                return True
+            except auth.AuthError as e:
+                time.sleep(0.4)                                   # slow down guessing, a little
+                self._err(401, str(e))
+                return True
+            self._send(200, {"ok": True}, headers=self._cookie(token, auth.SESSION_DAYS * 86400))
+            return True
+        if a == ["setup"] and method == "POST":                 # first account: only from this Mac, only when none exist
+            if A.has_users() or not self._local():
+                self._err(403, "accounts already exist — ask an admin, or use ./studio users add on the studio Mac")
+                return True
+            b = self._body()
+            A.add(b.get("name", ""), b.get("password", ""), admin=True)
+            token = A.login(b.get("name", ""), b.get("password", ""), self.client_address[0], self.headers.get("User-Agent", ""))
+            self._send(200, {"ok": True}, headers=self._cookie(token, auth.SESSION_DAYS * 86400))
+            return True
+        if a == ["logout"] and method == "POST":
+            A.logout(self._token())
+            self._send(200, {"ok": True}, headers=self._cookie("", 0))
+            return True
+        if self.user is None:
+            return False                                        # everything below needs a signed-in user
+        me = self.user
+        if a == ["logout-all"] and method == "POST" and not me.get("local"):
+            A.logout_all(me["name"])
+            self._send(200, {"ok": True}, headers=self._cookie("", 0))
+            return True
+        if a == ["me", "password"] and method == "POST" and not me.get("local"):
+            b = self._body()
+            if not A.verify(me["name"], b.get("old", "")):
+                self._err(403, "your current password isn't right")
+                return True
+            A.set_password(me["name"], b.get("new", ""))
+            token = A.login(me["name"], b.get("new", ""), self.client_address[0], self.headers.get("User-Agent", ""))
+            self._send(200, {"ok": True}, headers=self._cookie(token, auth.SESSION_DAYS * 86400))
+            return True
+        if a[:1] == ["users"]:
+            if not me.get("admin"):
+                self._err(403, "only an admin can manage accounts")
+                return True
+            if a == ["users"] and method == "GET":
+                self._send(200, {"users": A.public()})
+            elif a == ["users"] and method == "POST":
+                b = self._body()
+                self._send(200, {"name": b.get("name", "").strip().lower(), "admin": A.add(b.get("name", ""), b.get("password", ""), bool(b.get("admin")))})
+            elif len(a) == 3 and method == "POST" and a[2] == "password":
+                A.set_password(a[1], self._body().get("password", ""))
+                self._send(200, {"ok": True})
+            elif len(a) == 3 and method == "POST" and a[2] == "admin":
+                A.set_admin(a[1], bool(self._body().get("admin")))
+                self._send(200, {"ok": True})
+            elif len(a) == 3 and method == "POST" and a[2] == "remove":
+                A.remove(a[1])
+                self._send(200, {"ok": True})
+            else:
+                raise KeyError("/".join(parts))
+            return True
+        return False
 
     def _route(self, method, parts, q):
         S = self.studio
@@ -951,20 +1073,59 @@ def _page():
 
 def _already_running(port):
     """The /api/state of whatever answers on this port, or None."""
+    import urllib.error
     import urllib.request
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/state", timeout=2) as r:
-            return json.load(r)
+        for path in ("/api/ping", "/api/state"):                # ping first: it answers even when a login is required
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=2) as r:
+                    return json.load(r)
+            except urllib.error.HTTPError:
+                continue
+        return None
     except Exception:                                          # noqa: BLE001
         return None
 
 
-def serve(root, port=7860, inbox=None, open_browser=True, libraries=()):
+def lan_addresses(port):
+    """Ways to reach this Mac from another device: Bonjour name, LAN IP, Tailscale IP (when installed)."""
+    import socket
+    out = []
+    try:
+        host = socket.gethostname().split(".")[0]
+        if host:
+            out.append(f"http://{host}.local:{port}/")
+    except OSError:
+        pass
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("192.0.2.1", 9))                               # no packet is sent; this just picks the LAN interface
+        ip = s.getsockname()[0]
+        s.close()
+        if not ip.startswith("127."):
+            out.append(f"http://{ip}:{port}/")
+    except OSError:
+        pass
+    ts = shutil.which("tailscale") or ("/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+                                         if os.path.exists("/Applications/Tailscale.app/Contents/MacOS/Tailscale") else None)
+    if ts:
+        try:
+            ip = subprocess.run([ts, "ip", "-4"], capture_output=True, text=True, timeout=3).stdout.strip().splitlines()
+            if ip:
+                out.append(f"http://{ip[0]}:{port}/  (Tailscale)")
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return out
+
+
+def serve(root, port=7860, inbox=None, open_browser=True, libraries=(), lan=False, login=False):
     import errno
     from . import ui
     url = f"http://127.0.0.1:{port}/"
+    Handler.lan, Handler.require_login = bool(lan), bool(lan or login)
+    Handler.auth = auth.Auth(root)
     try:                                                       # bind before touching the job queue
-        httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        httpd = ThreadingHTTPServer(("0.0.0.0" if lan else "127.0.0.1", port), Handler)
     except OSError as e:
         if e.errno not in (errno.EADDRINUSE, 48, 98):
             raise
@@ -990,6 +1151,14 @@ def serve(root, port=7860, inbox=None, open_browser=True, libraries=()):
         return 1
     httpd.daemon_threads = True
     ui.banner("dashboard", url)
+    if lan:
+        for a in lan_addresses(port):
+            ui.step("other devices", a)
+        n = len(Handler.auth.users())
+        ui.step("sign-in", f"required · {n} account(s)" + ("" if n else " — create the first one: open the link above on this Mac, or ./studio users add <name>"))
+        ui.info("only open it on networks you trust (home Wi-Fi, Tailscale): it's plain http, so use Tailscale away from home")
+    elif login:
+        ui.step("sign-in", f"required · {len(Handler.auth.users())} account(s)")
     ui.info("Ctrl-C to stop · renders started here keep their logs in .studio/jobs/")
     st = Handler.studio
     runs = st.runs()

@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>studio · sign in</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='4' fill='%23ffd60a'/><path d='M8 10l6 6-6 6M16 22h9' stroke='%23000' stroke-width='3' fill='none'/></svg>">
+<style>
+:root{--bg:#0a0a0a;--panel:#101010;--line:#2f2f2f;--ink:#ecece6;--mute:#8c8c86;--y:#ffd60a;--bad:#ff5f56;
+  --mono:"JetBrains Mono","SF Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:13px/1.6 var(--mono);display:grid;place-items:center;padding:20px;
+  background-image:radial-gradient(#ecece612 1px,transparent 1px);background-size:22px 22px}
+.box{width:100%;max-width:380px;background:var(--panel);border:1px solid var(--line);border-top:2px solid var(--y);border-radius:4px;padding:28px}
+.mark{display:flex;align-items:center;gap:10px;margin-bottom:22px}
+.mark i{width:30px;height:30px;background:var(--y);border-radius:3px;display:grid;place-items:center;color:#000;font:700 13px var(--mono);font-style:normal}
+.mark b{font-size:16px}.mark b:after{content:"~";color:var(--y);margin-left:2px}
+h1{font-size:20px;margin:0 0 4px;letter-spacing:-.4px}h1:before{content:"> ";color:var(--y)}
+h1:after{content:"";display:inline-block;width:.55em;height:1em;background:var(--y);margin-left:6px;vertical-align:-2px;animation:b 1.1s steps(1) infinite}
+@keyframes b{50%{opacity:0}}@media(prefers-reduced-motion:reduce){h1:after{animation:none}}
+p{color:var(--mute);margin:0 0 20px;font-size:12px}p:before{content:"// "}
+label{display:block;font-size:11px;text-transform:uppercase;letter-spacing:1.2px;color:var(--mute);margin:14px 0 6px}
+input{width:100%;background:#050505;border:1px solid var(--line);border-radius:3px;color:var(--ink);font:14px var(--mono);padding:11px 12px;outline:none}
+input:focus{border-color:var(--y);box-shadow:0 0 0 2px #ffd60a26}
+button{margin-top:22px;width:100%;background:var(--y);border:0;border-radius:3px;color:#000;font:700 13px var(--mono);padding:12px;cursor:pointer;text-transform:lowercase}
+button:before{content:"$ ";opacity:.55}button:hover{background:#ffe14d}button:disabled{opacity:.5;cursor:wait}
+.err{display:none;margin-top:16px;border-left:3px solid var(--bad);background:#1f0b0a;padding:9px 12px;color:#ffb4ae;font-size:12px}
+.hint{margin-top:18px;color:#5a5a55;font-size:11px}
+</style>
+</head>
+<body>
+<form class="box" id="f" autocomplete="on">
+  <div class="mark"><i>&gt;_</i><b>studio</b></div>
+  <h1 id="title">sign in</h1>
+  <p id="sub">your brand video studio</p>
+  <label for="u">username</label>
+  <input id="u" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+  <label for="pw">password</label>
+  <input id="pw" name="password" type="password" autocomplete="current-password" required>
+  <div id="confirm" hidden><label for="pw2">password again</label>
+    <input id="pw2" type="password" autocomplete="new-password"></div>
+  <button id="go">sign in</button>
+  <div class="err" id="err"></div>
+  <div class="hint" id="hint">forgot it? on the studio Mac: ./studio users passwd &lt;name&gt;</div>
+</form>
+<script>
+const $ = s => document.querySelector(s);
+const next = (() => { const n = new URLSearchParams(location.search).get("next") || "/";
+  const safe = n.startsWith("/") && !n.startsWith("//") && !n.startsWith("/\\") ? n : "/";   // same-site paths only
+  return safe.includes("#") ? safe : safe + location.hash; })();          // a redirect keeps #/page on this URL
+let setup = false;
+fetch("/api/me").then(r => r.json()).then(me => {
+  if (me.user) return location.replace(next);
+  if (me.setup) {                                   // no accounts yet, and this is the studio Mac itself
+    setup = true;
+    $("#title").textContent = "create your account"; $("#sub").textContent = "the first account is the admin";
+    $("#confirm").hidden = false; $("#pw").autocomplete = "new-password"; $("#go").textContent = "create account";
+    $("#hint").textContent = "at least 10 characters · you can add more people later in System → Accounts";
+  }
+}).catch(() => {});
+$("#f").onsubmit = async e => {
+  e.preventDefault();
+  const err = $("#err"); err.style.display = "none";
+  if (setup && $("#pw").value !== $("#pw2").value) { err.textContent = "the passwords don't match"; err.style.display = "block"; return; }
+  $("#go").disabled = true;
+  try {
+    const r = await fetch(setup ? "/api/setup" : "/api/login", {method: "POST", headers: {"Content-Type": "application/json", "X-Studio": "1"},
+      body: JSON.stringify({name: $("#u").value, password: $("#pw").value})});
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || `error ${r.status}`);
+    location.replace(next);
+  } catch (x) { err.textContent = x.message; err.style.display = "block"; $("#pw").select(); }
+  finally { $("#go").disabled = false; }
+};
+</script>
+</body>
+</html>

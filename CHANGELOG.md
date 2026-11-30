@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.0
+
+- **Accounts, and the dashboard on your phone:** `./studio serve --lan` opens the dashboard to your home Wi-Fi or Tailscale, and every page, video and API call then needs a sign-in. `./studio users add|list|passwd|remove|admin` manages accounts. Admins can also add people, reset passwords and remove accounts in System → Accounts, and anyone can change their own password or sign out everywhere. The first account can be created on the sign-in page, but only from the studio Mac itself and only while no account exists. Members can't manage accounts or update studio.
+- **Security:** passwords are stored as scrypt hashes, never as text. Session tokens are stored only as a SHA-256 (the files are mode 600). Cookies are HttpOnly and SameSite=Lax, and expire after 30 days. Writes still need the X-Studio header, so other sites can't make requests as you. Five wrong passwords in 15 minutes lock that address out for 15 minutes. The lock is per address, so nobody can lock you out of your own account. A new password, or a removed account, signs those sessions out at once. Pages can't be framed. `serve` without `--lan` is unchanged: this Mac only, no sign-in (`--login` adds one anyway).
+- **Phone layout:** a bottom tab bar, two-column library, and no sideways scrolling on any page.
+
 ## 1.8.0
 
 Ready for the public: open source (MIT) with paid extras.
