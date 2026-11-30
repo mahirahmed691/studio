@@ -449,7 +449,7 @@ function newVideo() {
     <div class="form">
       <div class="sect"><h3>1 · Brand</h3><div class="opts" id="brands">${STATE.brands.map(b => opt("brand", b, cap(b), "")).join("")}</div></div>
       <div class="sect"><h3>2 · Footage</h3>
-        <div class="field"><label>Clips folder on this Mac</label><input class="in" id="clips" placeholder="~/Desktop/honey-clips" value="${esc(F.clips)}"><div class="hint">Or drop files below to upload them (copied into studio, original untouched).</div></div>
+        <div class="field"><label>Clips folder on this Mac</label><input class="in" id="clips" placeholder="~/Desktop/clips" value="${esc(F.clips)}"><div class="hint">Or drop files below to upload them (copied into studio, original untouched).</div></div>
         <div class="drop" id="drop">Drop videos or photos here<div class="files" id="files"></div></div>
       </div>
       <div class="sect"><h3>3 · Script</h3>
@@ -570,7 +570,7 @@ async function activity() {
             <span class="small muted">${ws.done || 0} done · updated ${esc((ws.updated || "").replace("T", " "))}</span>` : `<span class="chip">not running</span>`}
             ${w.installed.length ? `<span class="chip ok">starts at login</span>` : ""}</div>
           ${ws && ws.queued && ws.queued.length ? `<div class="small">Waiting: ${ws.queued.map(esc).join(", ")}</div>` : ""}
-          ${w.log ? `<pre class="log">${esc(w.log)}</pre>` : `<div class="small faint">Start it with <span class="kbd">./studio watch honey --install</span></div>`}` : ""}
+          ${w.log ? `<pre class="log">${esc(w.log)}</pre>` : `<div class="small faint">Start it with <span class="kbd">./studio watch my-brand --install</span></div>`}` : ""}
         </div>
         <div class="card"><h2>Machine</h2>${sys ? `
           <div class="small muted">Disk free</div><div class="row"><div class="meter" style="flex:1"><i style="width:${100 - 100 * sys.disk.free_gb / sys.disk.total_gb}%;background:${sys.disk.free_gb < 5 ? "var(--bad)" : "var(--gold2)"}"></i></div><b>${sys.disk.free_gb} GB</b></div>
@@ -798,7 +798,7 @@ async function system() {
         ${chk(s.ffmpeg, "ffmpeg", "brew install ffmpeg")}
         ${chk(s.ollama.up, `Ollama · ${esc(s.ollama.base)}`, "Open the Ollama app, or run: ollama serve")}
         ${chk(s.ollama.has_model, `Script model · ${esc(s.ollama.model)}`, "ollama pull " + esc(s.ollama.model))}
-        ${chk(s.ollama.models.some(m => /vl|vision|llava/.test(m)), "Vision model (shot matching)", "ollama pull qwen2.5vl:3b", true)}
+        ${chk(s.ollama.models.some(m => /vl|vision|llava/.test(m)), "Vision model (shot matching)", "ollama pull qwen3-vl:4b-instruct", true)}
         ${chk(s.voice, "Kokoro voice", "./install.sh --voice")}
         ${chk(s.vfx && s.vfx.depth_model && s.vfx.onnxruntime && s.vfx.opencv, "Cinematic effects · depth model", "./install.sh --vfx (about 150 MB)", true)}
         ${chk(s.vfx && s.vfx.rife, "AI slow-mo · RIFE", "./install.sh --vfx", true)}
@@ -809,6 +809,7 @@ async function system() {
       <div class="grid">
         <div class="card"><h2>Disk</h2><div class="meter"><i style="width:${pct}%;background:${s.disk.free_gb < 5 ? "var(--bad)" : "var(--gold2)"}"></i></div>
           <div class="small muted" style="margin-top:8px">${s.disk.free_gb} GB free of ${s.disk.total_gb} GB${s.cache_gb != null ? ` · studio cache ${s.cache_gb} GB` : ""}</div></div>
+        <div class="card" id="extrascard"><h2>Extras</h2><div class="small muted">loading…</div></div>
         <div class="card" id="trashcard"><h2>Trash</h2><div class="small muted">loading…</div></div>
         <div class="card"><h2>Models in Ollama</h2>${s.ollama.models.length ? s.ollama.models.map(m => `<span class="chip" style="margin:3px">${esc(m)}</span>`).join("") : `<span class="faint small">none / offline</span>`}</div>
         <div class="card"><h2>Updates</h2><div class="small muted">Updates pull from GitHub, run checks and roll themselves back if anything fails.</div>
@@ -816,7 +817,7 @@ async function system() {
       </div></div>`;
   const run = async (path, body, label) => { $("#out").hidden = false; $("#outlog").textContent = label + "…";
     try { const r = await api(path, {method: "POST", body}); $("#outlog").textContent = r.output || "(no output)"; } catch (e) { $("#outlog").textContent = e.message; } };
-  trashCard();
+  trashCard(); extrasCard();
   $("#doc").onclick = () => run("/api/doctor", {}, "Running doctor");
   $("#upd").onclick = () => run("/api/update", {check: true}, "Checking GitHub");
   $("#apply").onclick = () => confirm("Update studio now? It rolls back by itself if checks fail.") && run("/api/update", {check: false}, "Updating");
@@ -824,6 +825,16 @@ async function system() {
 }
 
 const gb = b => b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : b >= 1e6 ? Math.round(b / 1e6) + " MB" : Math.max(1, Math.round(b / 1e3)) + " KB";
+async function extrasCard() {
+  const el = $("#extrascard"); if (!el) return;
+  let x; try { x = await api("/api/extras"); } catch (e) { el.innerHTML = `<h2>Extras</h2><div class="small muted">${esc(e.message)}</div>`; return; }
+  el.innerHTML = `<h2>Extras</h2>${x.packs.length ? x.packs.map(p => `<div class="check" style="margin-top:8px"><div style="flex:1">
+      <b>${esc(p.name)}${p.version ? ` <span class="faint">v${esc(p.version)}</span>` : ""}</b>
+      <div class="small faint">${[[p.looks, "look"], [p.kits, "kit"], [p.sfx, "sound"], [p.music, "track"], [p.luts, "LUT"]].filter(([n]) => n).map(([n, t]) => `${n} ${t}${n > 1 ? "s" : ""}`).join(" · ")}</div></div>
+      ${p.url ? `<a class="btn sm" href="${esc(p.url)}" target="_blank" rel="noopener">info ↗</a>` : ""}</div>`).join("")
+    + (x.looks.length ? `<div class="small muted" style="margin-top:10px">Looks: ${x.looks.map(l => `<span class="kbd">${esc(l)}</span>`).join(" ")} (pick one under Brands → Look → Grade)</div>` : "")
+    : `<div class="small muted">No packs yet. Packs add film looks, brand kits, sound effects and music.<br>Install one with <span class="kbd">./studio extras install pack.zip</span></div>`}`;
+}
 async function trashCard() {
   const el = $("#trashcard"); if (!el) return;
   let t; try { t = await api("/api/trash"); } catch (e) { el.innerHTML = `<h2>Trash</h2><div class="small muted">${esc(e.message)}</div>`; return; }

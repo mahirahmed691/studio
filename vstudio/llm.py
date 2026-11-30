@@ -132,7 +132,8 @@ class Ollama:
         req = urllib.request.Request(self.native + "/api/generate", data=json.dumps(body).encode(),
                                      headers={"Content-Type": "application/json"})
         try:
-            return json.load(urllib.request.urlopen(req, timeout=timeout)).get("response", "").strip()
+            txt = json.load(urllib.request.urlopen(req, timeout=timeout)).get("response", "")
+            return re.sub(r"(?is)<think>.*?</think>", "", txt).strip()
         except Exception as e:
             raise LLMUnavailable(f"vision call failed ({model}): {e}")
 

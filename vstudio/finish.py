@@ -158,8 +158,9 @@ def finish(main, dst, v, words, brand, ctx, seed=0, music=None, intro=None, sfx=
     from . import filmlook, look
     chain = look.detail_filters(brand, ctx.draft)            # clarity + adaptive sharpening, on luma, before the grade
     film = []                                                 # applied last, so glow and light leaks go "through the film" too
-    if brand.GRADE in filmlook.LOOKS:                         # film look engine: one 3D LUT in 16-bit RGB
-        cube = filmlook.cube_path(brand.GRADE, brand.GRADE_STRENGTH, ctx.cache)
+    looks = filmlook.all_looks(getattr(ctx, "root", None) or brand.root)
+    if brand.GRADE in looks:                                  # film look engine: one 3D LUT in 16-bit RGB
+        cube = filmlook.cube_path(brand.GRADE, brand.GRADE_STRENGTH, ctx.cache, looks[brand.GRADE])
         film += [to_rgb("gbrp16le"), f"lut3d=file='{cube}':interp=tetrahedral"]
     else:
         chain += list(GRADES[brand.GRADE])

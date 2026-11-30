@@ -1,0 +1,6 @@
+# Paths left out of the public repo by `make public` (one per line, relative to the repo root).
+# Your own brands stay private; the public repo ships brands/example.env instead.
+brands/honey.env
+brands/kiano.env
+brands/voirnoir.env
+.publicignore

@@ -1,4 +1,4 @@
-.PHONY: install test test-fast lint fix check release
+.PHONY: install test test-fast lint fix check release public sample-pack
 PY ?= .venv/bin/python
 
 install:            ## set up / refresh this machine
@@ -24,3 +24,9 @@ release:            ## make release V=1.4.0 — bump, tag, push (CI publishes th
 	sed -i.bak 's/^__version__ = .*/__version__ = "$(V)"/' vstudio/__init__.py && rm -f vstudio/__init__.py.bak
 	$(MAKE) check
 	git commit -am "release v$(V)" && git tag -a "v$(V)" -m "v$(V)" && git push --follow-tags
+
+public:             ## make public DEST=~/studio-public — clean snapshot (no private brands, no history) into the public repo clone
+	@./scripts/publish.sh "$(DEST)"
+
+sample-pack:        ## build dist/starter-pack.zip from examples/extras/starter-pack (the extras format, for sellers)
+	@mkdir -p dist && rm -f dist/starter-pack.zip && cd examples/extras && zip -qr ../../dist/starter-pack.zip starter-pack && echo "dist/starter-pack.zip"

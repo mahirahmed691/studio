@@ -169,7 +169,7 @@ class Estimate(unittest.TestCase):
         run("honey", "d", 600, 2, False)
         per, n, same = estimate.per_video(out, "honey", True)
         self.assertEqual((per, n, same), (30.0, 3, True))             # 30, 30, 300 s/video → median 30
-        per, n, same = estimate.per_video(out, "kiano", True)          # no kiano history: any brand
+        per, n, same = estimate.per_video(out, "other-brand", True)    # no history for it: any brand
         self.assertEqual((per, same), (30.0, False))
         self.assertEqual(estimate.per_video(out, "honey", False)[0], 300.0)
         self.assertEqual(estimate.per_video(os.path.join(out, "nope"), "honey", True)[0], None)

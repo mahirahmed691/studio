@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # make-video.sh — kept for muscle memory; forwards to ./studio.
 #   ./make-video.sh honey <clips> [-n 3] [-t …] [-v …] [-c …] [--draft] …   →  ./studio render …
-#   ./make-video.sh honey <clips> -n 3 --scripts-only                       →  ./studio scripts honey -n 3
+#   ./make-video.sh honey <clips> -n 3 --scripts-only                       →  ./studio scripts my-brand -n 3
 # The previous MoneyPrinterTurbo-based version is make-video-legacy.sh.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"

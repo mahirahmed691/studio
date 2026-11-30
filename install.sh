@@ -155,4 +155,4 @@ fi
 chmod +x studio setup-voice.sh make-video.sh 2>/dev/null || true
 say "checking everything"
 ./studio doctor || true
-printf '\n\033[1mDone.\033[0m Try: ./studio render honey ~/Desktop/honey-clips -n 1 --draft\n'
+printf '\n\033[1mDone.\033[0m Try: ./studio render my-brand ~/Desktop/clips -n 1 --draft\n'

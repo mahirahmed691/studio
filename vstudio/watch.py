@@ -162,7 +162,7 @@ def job_args(folder):
                 extra += ["-t", p]
                 break
     brand = None
-    if "--brand" in extra:                              # job.txt may switch brand: --brand kiano
+    if "--brand" in extra:                              # job.txt may switch brand: --brand other-brand
         i = extra.index("--brand")
         brand = extra[i + 1] if i + 1 < len(extra) else None
         del extra[i:i + 2]

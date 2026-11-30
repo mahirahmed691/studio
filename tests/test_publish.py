@@ -96,7 +96,7 @@ class Packs(unittest.TestCase):
 
     def test_pack_per_platform_with_links_and_grid_cover(self):
         post = tempfile.mkdtemp()
-        b = load_brand(brand_root(f'HASHTAGS="elbadri, rawhoney"\nPOST_DIR="{post}"\n'), "t")
+        b = load_brand(brand_root(f'HASHTAGS="acme, rawhoney"\nPOST_DIR="{post}"\n'), "t")
         reply = {"tiktok": "Most honey isn't honey.", "instagram": "Most honey isn't honey.\nThis one is.",
                  "shorts_title": "This honey stands a spoon up — here's why it matters a lot to us",
                  "shorts_description": "Raw honey.", "hashtags": ["#RawHoney", "fyp", "honey", "libyanhoney"]}
@@ -108,7 +108,7 @@ class Packs(unittest.TestCase):
         cap = open(os.path.join(base, "tiktok", "caption.txt")).read()
         self.assertIn("#RawHoney", cap)
         self.assertNotIn("#fyp", cap)                                                    # generic tags dropped
-        self.assertIn("#elbadri", cap)                                                   # brand tags added
+        self.assertIn("#acme", cap)                                                   # brand tags added
         self.assertLessEqual(len(open(os.path.join(base, "shorts", "title.txt")).read().strip()), 60)
         self.assertIn("#Shorts", open(os.path.join(base, "shorts", "description.txt")).read())
         from PIL import Image

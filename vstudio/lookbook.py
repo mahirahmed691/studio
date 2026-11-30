@@ -50,8 +50,9 @@ def _frame(c, t, ctx, cache):
 
 def _grade(src, dst, column, brand, cache):
     vf = list(look.detail_filters(brand))
-    if column in filmlook.LOOKS:
-        cube = filmlook.cube_path(column, brand.GRADE_STRENGTH, cache)
+    looks = filmlook.all_looks(brand.root)
+    if column in looks:
+        cube = filmlook.cube_path(column, brand.GRADE_STRENGTH, cache, looks[column])
         vf += [to_rgb("gbrp16le"), f"lut3d=file='{cube}':interp=tetrahedral"]
     elif column not in ("as shot",):
         from .finish import GRADES
@@ -65,7 +66,7 @@ def _grade(src, dst, column, brand, cache):
 
 
 def columns(brand):
-    cols = list(COLUMNS)
+    cols = list(COLUMNS) + [k for k in filmlook.all_looks(brand.root) if k not in COLUMNS]   # + extras packs' looks
     if brand.GRADE not in cols and brand.GRADE not in ("none", ""):
         cols.insert(1, brand.GRADE)                     # the brand's current grade, so you compare against it
     return cols

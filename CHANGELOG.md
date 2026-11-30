@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.8.0
+
+Ready for the public: open source (MIT) with paid extras.
+
+- **`./studio init <brand>`** makes a brand file from `brands/example.env` (a documented, generic example brand), or from a kit in an extras pack (`--kit`). `-s` sets what you sell.
+- **Extras packs:** `./studio extras install pack.zip` adds film looks, brand kits, sound effects, music and LUTs. Packs are data only: code and anything else that isn't data is never installed, paths can't escape the pack folder, and a bad look file is skipped, never fatal. Pack looks work as `GRADE`, show in `./studio looks` and in the dashboard, and pack sound effects join yours. There's a free Starter Pack (`examples/extras/starter-pack`, `make sample-pack`) that documents the format for anyone making packs. The System page lists installed packs.
+- **Licensing:** MIT `LICENSE`. `THIRD_PARTY.md` lists every tool and model with its licence and whether it can be used commercially. The default vision model is now **Qwen3-VL 4B** (Apache 2.0, fits 8 GB), because Qwen2.5-VL 3B is research-only. Thinking text from Qwen3 models is stripped.
+- **`make public DEST=<clone of the public repo>`** exports a clean snapshot (no private brand files from `.publicignore`, no history, with a secret scan) and commits it there for you to review and push.
+- README quick start for new users; documented commands use `my-brand`.
+
 ## 1.7.0
 
 Picture quality: the grade, colour pipeline and finishing now look like a colourist touched them.
