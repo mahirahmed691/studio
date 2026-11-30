@@ -20,7 +20,7 @@ DEFAULTS = {
     # edit
     "EDIT_STYLE": "cinematic", "FPS": 24, "TRIM_HEAD": 0.3, "TRIM_TAIL": 0.2, "PUSH": 0.05, "HERO_SLOWMO": 1.6,
     "PHOTO_SECONDS": 3.0, "MAX_SHOT": 3.2, "MIN_SHOT": 0.9, "MIN_CLIP_SECONDS": 0.8,
-    "MATCH_SHOTS": 1, "VISION_MODEL": "qwen2.5vl:7b", "DROP_WEAKEST": 0.15,
+    "MATCH_SHOTS": 1, "VISION_MODEL": "qwen3-vl:4b-instruct", "DROP_WEAKEST": 0.15,
     "RAMPS": 1, "RAMP_SLOW": 3.0, "RAMP_SLOW_HFR": 5.0, "RAMP_MAX": 3, "RAMP_HOLD": 0.45, "SMOOTH_SLOWMO": 1,
     "BEAT_SYNC": 1, "BEAT_TOLERANCE": 0.22,
     "STABILIZE": "auto", "STAB_THRESHOLD": 3.0, "STAB_SMOOTHING": 30,
@@ -180,6 +180,9 @@ def load_brand(root, name, overrides=None):
         if v is not None:
             b.values[k] = coerce(k, str(v))
     for k, allowed in CHOICES.items():
+        if k == "GRADE" and b.values[k] not in allowed:
+            from .extras import looks as _extra_looks
+            allowed = allowed | set(_extra_looks(root))
         if b.values[k] not in allowed:
             opts = " | ".join(sorted(a if a else '""' for a in allowed))
             raise ConfigError(f"{k}={b.values[k]!r} — must be one of: {opts}")

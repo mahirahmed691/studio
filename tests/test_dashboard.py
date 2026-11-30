@@ -19,7 +19,7 @@ from vstudio import config, results, server   # noqa: E402
 def make_root():
     d = tempfile.mkdtemp()
     os.makedirs(os.path.join(d, "brands"))
-    shutil.copy(os.path.join(ROOT, "brands", "honey.env"), os.path.join(d, "brands", "honey.env"))
+    shutil.copy(os.path.join(ROOT, "brands", "example.env"), os.path.join(d, "brands", "honey.env"))
     run = os.path.join(d, "output", "honey", "20261130-120000")
     os.makedirs(run)
     with open(os.path.join(run, "manifest.json"), "w") as f:

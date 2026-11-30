@@ -1,7 +1,7 @@
 """Arabic captions: translate each spoken line with the local model, cached, with a brand glossary.
 
 CAPTION_LANG = en | en+ar | ar
-ARABIC_GLOSSARY = "Elbadri=البدري|thyme honey=عسل الزعتر"   (fixed renderings the model must use)
+ARABIC_GLOSSARY = "YourBrand=اسم علامتك|thyme honey=عسل الزعتر"   (fixed renderings the model must use)
 Hand fixes: edit `arabic-vN.txt` next to the render (one line per spoken line) and re-render with
 --use-plan; a translation saved there wins over the model.
 """

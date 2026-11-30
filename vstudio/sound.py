@@ -25,16 +25,18 @@ TAG_WORDS = {
 
 
 def library(sfx_dir, exclude=()):
+    """{tag: [files]} from one folder or several (your brands/assets/sfx plus any extras packs)."""
     lib = {}
-    if not sfx_dir or not os.path.isdir(sfx_dir):
-        return lib
-    for f in sorted(os.listdir(sfx_dir)):
-        p = os.path.join(sfx_dir, f)
-        if f.startswith(".") or os.path.splitext(f)[1].lower() not in AUDIO or p in exclude:
+    for d in ([sfx_dir] if isinstance(sfx_dir, str) else list(sfx_dir or [])):
+        if not d or not os.path.isdir(d):
             continue
-        tag = re.split(r"[-_\d.]", f.lower(), maxsplit=1)[0]
-        if tag:
-            lib.setdefault(tag, []).append(p)
+        for f in sorted(os.listdir(d)):
+            p = os.path.join(d, f)
+            if f.startswith(".") or os.path.splitext(f)[1].lower() not in AUDIO or p in exclude:
+                continue
+            tag = re.split(r"[-_\d.]", f.lower(), maxsplit=1)[0]
+            if tag:
+                lib.setdefault(tag, []).append(p)
     return lib
 
 

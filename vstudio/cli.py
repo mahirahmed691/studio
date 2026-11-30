@@ -10,6 +10,7 @@
 import argparse
 import json
 import os
+import re
 import shutil
 import sys
 import time
@@ -199,7 +200,8 @@ def cmd_render(args):
         except StudioError as e:
             warn(f"intro failed — skipped ({str(e).splitlines()[0]})")
     Di = probe(intro)["duration"] if intro else (brand.INTRO_SECONDS if brand.INTRO == "logo" else 0.0)
-    sfx_dir = os.path.join(ROOT, "brands", "assets", "sfx")
+    from . import extras
+    sfx_dir = [os.path.join(ROOT, "brands", "assets", "sfx")] + extras.dirs(ROOT, "sfx")
     exclude = {brand.path("SFX_INTRO"), brand.path("SFX_CTA")}
 
     results, previous = [], []
@@ -712,6 +714,75 @@ def cmd_looks(args):
     return 0
 
 
+def cmd_init(args):
+    """Make a new brand from the example (or an extras kit)."""
+    from . import extras
+    name = args.name.strip().lower()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,40}", name):
+        die("brand names are lowercase letters, numbers, - and _ (e.g. my-cafe)")
+    dst = os.path.join(ROOT, "brands", f"{name}.env")
+    if os.path.exists(dst):
+        die(f"brands/{name}.env already exists — edit it, or pick another name")
+    if args.kit:
+        kits = extras.kits(ROOT)
+        if args.kit not in kits:
+            die(f"no kit called {args.kit!r}" + (f" — installed kits: {', '.join(sorted(kits))}" if kits else
+                                                " — install a pack first: ./studio extras install <pack.zip>"))
+        src = kits[args.kit]
+    else:
+        src = os.path.join(ROOT, "brands", "example.env")
+    if not os.path.exists(src):
+        die("brands/example.env is missing — run ./studio update")
+    text = open(src, encoding="utf-8").read()
+    if args.subject:
+        text = re.sub(r'(?m)^SUBJECT=.*$', 'SUBJECT=' + json.dumps(args.subject, ensure_ascii=False), text, count=1)
+    open(dst, "w", encoding="utf-8").write(text)
+    ui.banner(f"init · {name}", "new brand" + (f" from kit {args.kit}" if args.kit else ""))
+    ui.step("brand file", os.path.relpath(dst, ROOT))
+    ui.note("next", [f"set SUBJECT, SCRIPT_PROMPT and FACTS in brands/{name}.env (or ./studio serve → Brands)",
+                     "put your logo in brands/assets/ and set LOGO=", f"./studio looks {name} <clips>   pick a look",
+                     f"./studio render {name} <clips> -n 1 --draft"])
+    return 0
+
+
+def cmd_extras(args):
+    from . import extras
+    if args.action == "install":
+        if not args.target:
+            die("usage: ./studio extras install <pack.zip>")
+        try:
+            pk = extras.install(ROOT, os.path.abspath(os.path.expanduser(args.target)))
+        except ValueError as e:
+            die(str(e))
+        ui.banner("extras", f"installed {pk['name']}")
+        ui.step("contains", f"{pk['looks']} look(s) · {pk['kits']} kit(s) · {pk['sfx']} sound(s) · {pk['music']} track(s) · {pk['luts']} LUT(s)")
+        if pk.get("skipped"):
+            ui.warn(f"skipped {len(pk['skipped'])} file(s) that aren't data (packs never install code): {pk['skipped'][0]}…")
+        return 0
+    if args.action == "remove":
+        try:
+            extras.remove(ROOT, args.target or "")
+        except KeyError:
+            die(f"no pack called {args.target!r}")
+        info(f"removed {args.target}")
+        return 0
+    ps = extras.packs(ROOT)
+    ui.banner("extras", f"{len(ps)} pack(s) in extras/")
+    if not ps:
+        ui.say("No packs yet. Packs add film looks, brand kits, sound effects and music: ./studio extras install <pack.zip>")
+        return 0
+    ui.table([("pack", "left", "bold"), ("version", "left", ui.DIM), ("looks", "right", None), ("kits", "right", None),
+              ("sfx", "right", None), ("music", "right", None), ("luts", "right", None)],
+             [[ui.e(p["name"]), ui.e(p["version"]), str(p["looks"]), str(p["kits"]), str(p["sfx"]), str(p["music"]), str(p["luts"])]
+              for p in ps])
+    lk, kt = sorted(extras.looks(ROOT)), sorted(extras.kits(ROOT))
+    if lk:
+        ui.step("looks", " · ".join(lk) + "   → GRADE=\"<look>\" or ./studio looks <brand> <clips>")
+    if kt:
+        ui.step("kits", " · ".join(kt) + "   → ./studio init <brand> --kit <kit>")
+    return 0
+
+
 def cmd_review(args):
     d = os.path.join(ROOT, "output", args.brand)
     if not os.path.isdir(d):
@@ -813,7 +884,7 @@ def cmd_doctor(args):
         try:
             vm = load_brand(ROOT, next(f[:-4] for f in sorted(os.listdir(os.path.join(ROOT, 'brands'))) if f.endswith('.env'))).VISION_MODEL
         except Exception:
-            vm = "qwen2.5vl:7b"
+            vm = "qwen3-vl:4b-instruct"
         check(f"vision model {vm} (shot matching)", llm.has(vm), f"ollama pull {vm}")
     for f in ("Arial Bold.ttf", "Arial Black.ttf", "Georgia Bold.ttf"):
         p = f"/System/Library/Fonts/Supplemental/{f}"
@@ -826,12 +897,12 @@ def cmd_doctor(args):
 
 COMMANDS = [
     ("serve", "the dashboard: library, new renders, live progress", "./studio serve"),
-    ("render", "make videos", "./studio render honey ~/Desktop/honey-clips -t hook.txt --draft"),
-    ("scripts", "write hook scripts to review", "./studio scripts honey -n 3 --clips ~/Desktop/honey-clips"),
-    ("watch", "auto-render folders dropped in an inbox", "./studio watch honey ~/Movies/studio-inbox --install"),
-    ("analyze", "score + describe your footage", "./studio analyze ~/Desktop/honey-clips --brand honey --vision"),
-    ("review", "open the gallery of every run", "./studio review honey"),
-    ("fonts", "preview caption styles · install fonts", "./studio fonts honey"),
+    ("render", "make videos", "./studio render my-brand ~/Desktop/clips -t hook.txt --draft"),
+    ("scripts", "write hook scripts to review", "./studio scripts my-brand -n 3 --clips ~/Desktop/clips"),
+    ("watch", "auto-render folders dropped in an inbox", "./studio watch my-brand ~/Movies/studio-inbox --install"),
+    ("analyze", "score + describe your footage", "./studio analyze ~/Desktop/clips --brand my-brand --vision"),
+    ("review", "open the gallery of every run", "./studio review my-brand"),
+    ("fonts", "preview caption styles · install fonts", "./studio fonts my-brand"),
     ("brands", "check brand settings", "./studio brands"),
     ("doctor", "check your setup", "./studio doctor"),
     ("update", "get the latest version safely", "./studio update"),
@@ -943,6 +1014,12 @@ def main(argv=None):
     lk.add_argument("--frames", type=int, default=4, help="how many clips to sample (default 4)")
     lk.add_argument("--strength", type=float, help="look strength 0–1 (default: brand GRADE_STRENGTH)")
     lk.add_argument("--no-open", action="store_true")
+    it = sub.add_parser("init", help="make a new brand (from the example, or an extras kit)")
+    it.add_argument("name"); it.add_argument("--kit", help="start from a kit in an installed extras pack")
+    it.add_argument("-s", "--subject", help="what you sell, e.g. \"handmade soy candles\"")
+    ex = sub.add_parser("extras", help="add-on packs: looks, brand kits, sound, music")
+    ex.add_argument("action", nargs="?", choices=["list", "install", "remove"], default="list")
+    ex.add_argument("target", nargs="?", help="pack.zip to install, or pack name to remove")
     sub.add_parser("brands", help="list brands + validate settings")
     sub.add_parser("doctor", help="check dependencies")
     args = ap.parse_args(argv)
@@ -950,6 +1027,7 @@ def main(argv=None):
         die("--count must be 1–20")
     try:
         return {"render": cmd_render, "scripts": cmd_scripts, "watch": cmd_watch, "update": cmd_update, "serve": cmd_serve, "analyze": cmd_analyze, "review": cmd_review,
-                "brands": cmd_brands, "doctor": cmd_doctor, "fonts": cmd_fonts, "looks": cmd_looks}[args.cmd](args)
+                "brands": cmd_brands, "doctor": cmd_doctor, "fonts": cmd_fonts, "looks": cmd_looks,
+                "init": cmd_init, "extras": cmd_extras}[args.cmd](args)
     except KeyboardInterrupt:
         ui.error("stopped"); return 130

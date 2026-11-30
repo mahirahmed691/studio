@@ -97,10 +97,16 @@ def transform(rgb, p, strength=1.0):
     return x + (y - x) * strength
 
 
-def cube_path(look, strength, cache_dir):
+def all_looks(root):
+    """Built-in looks plus any installed from extras packs."""
+    from .extras import looks
+    return {**LOOKS, **looks(root, LOOKS)} if root else dict(LOOKS)
+
+
+def cube_path(look, strength, cache_dir, params=None):
     """Write (once) and return the .cube for a look at a strength."""
     import numpy as np
-    p = LOOKS[look]
+    p = params or LOOKS[look]
     key = hkey(look, round(strength, 3), sorted(p.items()), VERSION, SIZE)
     path = os.path.join(cache_dir, "luts", f"{look}-{key}.cube")
     if os.path.exists(path):

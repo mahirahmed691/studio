@@ -22,7 +22,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from . import __version__, config, results, trash
+from . import __version__, config, extras, results, trash
 
 MEDIA = {".mp4", ".mov", ".m4v", ".jpg", ".jpeg", ".png", ".heic", ".webp", ".gif"}
 VIDEO = {".mp4", ".mov", ".m4v"}
@@ -347,7 +347,8 @@ class Studio:
                                                               "ARABIC_GLOSSARY", "OUTRO_LINES") else "text")
                 fields.append({"key": k, "value": raw.get(k, ""), "effective": values.get(k), "default": d,
                                "set": k in raw, "kind": kind, "hint": hints.get(k, ""),
-                               "choices": sorted(config.CHOICES[k]) if k in config.CHOICES else None})
+                               "choices": sorted(config.CHOICES[k] | (set(extras.looks(self.root)) if k == "GRADE" else set()))
+                               if k in config.CHOICES else None})
             if fields:
                 grouped.append({"title": title, "fields": fields})
         logo = values.get("LOGO") or ""
@@ -837,6 +838,9 @@ class Handler(BaseHTTPRequestHandler):
                 j["progress"] = S.jobs.progress(j)
                 j["log"] = S.jobs.tail(a[1], int(q.get("n", 80)))
                 return self._send(200, j)
+            if a == ["extras"]:
+                return self._send(200, {"packs": extras.packs(S.root), "kits": sorted(extras.kits(S.root)),
+                                        "looks": sorted(extras.looks(S.root))})
             if a == ["trash"]:
                 its = trash.items(S.root)
                 return self._send(200, {"items": its, "bytes": sum(i.get("bytes", 0) for i in its), "keep_days": trash.KEEP_DAYS})

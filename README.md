@@ -1,7 +1,19 @@
 # studio
 
 Brand videos from a folder of clips: footage scoring, shots matched to the script, Kokoro voice,
-word-synced captions, cinematic finish, logo intro and end card. Everything runs locally.
+word-synced captions, cinematic finish, logo intro and end card. Everything runs locally: no uploads, no
+credits, no subscription. Made for small brands that post short-form video every week.
+
+**Quick start** (macOS on Apple Silicon; 8 GB is enough):
+
+```bash
+git clone https://github.com/mahirahmed691/studio.git ~/studio && cd ~/studio
+./install.sh --voice                          # ffmpeg, Ollama, Python env, Kokoro voice
+ollama pull qwen2.5:7b && ollama pull qwen3-vl:4b-instruct
+./studio init my-brand -s "handmade soy candles"   # your brand file, from the example
+./studio render my-brand ~/Desktop/clips -n 1 --draft
+./studio serve                                # the dashboard
+```
 
 ```
 clips ─▶ scan + score (sharpness · shake · exposure · duplicates)
@@ -15,11 +27,15 @@ script ─▶ voice (Kokoro, line timings) ─▶ shot plan: cut in the pauses, 
 ## Install
 
 ```bash
-git clone git@github.com:mahirahmed691/studio.git ~/studio && cd ~/studio
-./install.sh --from ~/MoneyPrinterTurbo     # first time: brings your brands, logo, caches and voice over
-# or a clean machine:  ./install.sh --voice
-ollama pull qwen2.5:7b && ollama pull qwen2.5vl:3b
+git clone https://github.com/mahirahmed691/studio.git ~/studio && cd ~/studio
+./install.sh --voice                         # add --vfx for depth camera moves and AI slow-mo (~150 MB)
+ollama pull qwen2.5:7b && ollama pull qwen3-vl:4b-instruct
+./studio init my-brand                       # brands/my-brand.env, from brands/example.env
+# moving from MoneyPrinterTurbo:  ./install.sh --from ~/MoneyPrinterTurbo
 ```
+
+Both default models are Apache 2.0, so they're fine for commercial work. Some small Qwen models (Qwen2.5 3B, Qwen2.5-VL 3B)
+are research-only, so don't switch to those for brand work. See [THIRD_PARTY.md](THIRD_PARTY.md).
 
 `install.sh` is safe to re-run. It installs ffmpeg, ollama and fribidi with Homebrew, makes `.venv` and installs studio in editable mode.
 With `--from`, it copies your brand files and assets, links the Kokoro voice (no extra disk) and turns the old Ollama settings into `studio.toml`.
@@ -58,7 +74,7 @@ The dashboard only listens on this Mac. Renders run one at a time as separate pr
 
 ```bash
 ./install.sh --vfx                                   # depth model + RIFE, ~150 MB, all local
-./studio render honey ~/Desktop/honey-clips --look golden
+./studio render my-brand ~/Desktop/clips --look golden
 ```
 
 With the depth model installed, every shot gets:
@@ -77,7 +93,7 @@ Use `--vfx off` for a plain edit.
 ### The look
 
 `--look golden` (or `GRADE="golden"`) runs every final through the film look engine, a procedural 3D LUT with highlight roll-off, print-film colour and a honey-amber boost. The other looks are `luxe`, `print`, `noir` and `natural`. Finals also get Rec.709 colour tags, iPhone HDR tone-mapping, clarity and sharpening (`DETAIL`), auto denoise on dark clips (`DENOISE`), exposure and contrast matched across clips (`COLOR_MATCH`), organic grain (`GRAIN`, `GRAIN_SIZE`), hits on the beat (`BEAT_FX`) and a glint across the title (`TITLE_GLINT`).
-Not sure which? `./studio looks honey ~/Desktop/honey-clips` shows your own frames in every look, side by side, in seconds.
+Not sure which? `./studio looks my-brand ~/Desktop/clips` shows your own frames in every look, side by side, in seconds.
 If your brand file sets `GRADE` itself, that wins over `--look`, so remove the line or set it to the look you want.
 
 ## Posting
@@ -88,10 +104,10 @@ To post from your phone, set `POST_DIR="~/Library/CloudStorage/GoogleDrive-…/M
 ## Daily use
 
 ```bash
-./studio scripts honey -n 3                                  # write hooks, edit them
-./studio render honey ~/Desktop/honey-clips -n 3 -t output/honey/scripts-…/ --draft   # 20-second previews
-./studio render honey ~/Desktop/honey-clips -n 3 -t output/honey/scripts-…/           # final
-./studio review honey                                        # every run, side by side
+./studio scripts my-brand -n 3                                  # write hooks, edit them
+./studio render my-brand ~/Desktop/clips -n 3 -t output/my-brand/scripts-…/ --draft   # 20-second previews
+./studio render my-brand ~/Desktop/clips -n 3 -t output/my-brand/scripts-…/           # final
+./studio review my-brand                                        # every run, side by side
 ```
 
 | Command | |
@@ -158,7 +174,7 @@ keys: 1–3 play, space pause, P pick. `./studio review <brand>` lists every run
 
 Scripts are written to be spoken, not read: `VOICE_STYLE="natural"` (the default), `"story"` or `"punchy"`. Anything that comes back as ad-copy notes gets one rewrite pass.
 
-- `./studio scripts honey -n 3 --clips ~/Desktop/honey-clips` writes hooks around what you actually filmed: the AI sees
+- `./studio scripts my-brand -n 3 --clips ~/Desktop/clips` writes hooks around what you actually filmed: the AI sees
   the clip descriptions and is told what isn't in the footage (no toast lines when there's no toast shot).
 - **Footage check:** before cutting, every script line is checked against your clips; a line that names something
   nobody filmed (tea, toast, bees, family…) is flagged with what to film or rewrite.
@@ -180,7 +196,7 @@ the product, and re-cuts once. Its notes and fixes appear on the review page and
 
 ```bash
 ./studio fonts --install     # free Google Fonts via Homebrew (Playfair, Cormorant, Montserrat, Bebas Neue…)
-./studio fonts honey         # preview all five caption modes with the brand's fonts and style
+./studio fonts my-brand         # preview all five caption modes with the brand's fonts and style
 ```
 
 Name fonts in the brand file (`CAPTION_FONT="Playfair Display SemiBold"`); variable fonts and weights are handled.
@@ -198,7 +214,7 @@ line, the clip, the in-point and whether it ramps:
 ```
 
 Change `"clip"` to any file in the folder (set `"src_in": "auto"` to let studio pick the best moment), flip `"ramp"`,
-then `./studio render honey <clips> --use-plan <plan file or folder>`. The voice is reused, so only your change moves.
+then `./studio render my-brand <clips> --use-plan <plan file or folder>`. The voice is reused, so only your change moves.
 
 ## Every format from one render
 
@@ -237,9 +253,9 @@ Winners must open differently. The scoreboard prints in the terminal and is save
 ## Drop-folder automation
 
 ```
-./studio watch honey ~/Movies/studio-inbox --install     # starts at login, restarts if it crashes
-./studio watch honey ~/Movies/studio-inbox --uninstall
-./studio watch honey ~/Movies/studio-inbox --once        # render what's there and stop
+./studio watch my-brand ~/Movies/studio-inbox --install     # starts at login, restarts if it crashes
+./studio watch my-brand ~/Movies/studio-inbox --uninstall
+./studio watch my-brand ~/Movies/studio-inbox --once        # render what's there and stop
 ```
 
 Drop a folder of clips into the inbox. Optional files:
@@ -256,6 +272,26 @@ Safety rails:
 - nothing starts with under 3 GB free
 
 `watch.log` and `status.json` in the inbox show what it's doing.
+
+## Extras (looks, brand kits, sound, music)
+
+studio is free and open source. Extras packs add to it: more film looks, brand kits for a niche (café, fashion,
+beauty…), sound effects and music beds. A pack is plain data, never code, and installs into `extras/`:
+
+```bash
+./studio extras install ~/Downloads/some-pack.zip
+./studio extras                              # what's installed
+./studio init my-cafe --kit cafe             # a new brand from a pack's kit
+./studio looks my-cafe ~/Desktop/clips       # pack looks show up next to the built-in ones
+```
+
+A pack's looks can be used as `GRADE`, its sound effects join yours automatically, and its music and LUTs are
+used by path (`MUSIC="extras/<pack>/music"`, `LUT="extras/<pack>/luts/x.cube"`). To make your own pack, copy
+`examples/extras/starter-pack/` (`make sample-pack` zips it).
+
+## Licence
+
+MIT (see [LICENSE](LICENSE)). Third-party tools and models keep their own licences: [THIRD_PARTY.md](THIRD_PARTY.md).
 
 ## Engineering
 

@@ -15,10 +15,10 @@ WEIGHTS = ["Thin", "ExtraLight", "Light", "Regular", "Medium", "SemiBold", "Bold
 
 # Free Google Fonts (OFL) worth having for brand video work, as Homebrew casks
 RECOMMENDED = {
-    "font-playfair-display": "Playfair Display — high-contrast luxury serif (great for Elbadri)",
+    "font-playfair-display": "Playfair Display — high-contrast luxury serif (great for food, beauty and luxury brands)",
     "font-cormorant-garamond": "Cormorant Garamond — refined, delicate serif",
     "font-dm-serif-display": "DM Serif Display — bold, warm display serif",
-    "font-montserrat": "Montserrat — clean geometric sans (great for Voir Noir)",
+    "font-montserrat": "Montserrat — clean geometric sans (great for fashion and streetwear)",
     "font-inter": "Inter — neutral, very legible sans",
     "font-bebas-neue": "Bebas Neue — tall condensed caps for loud captions",
 }
