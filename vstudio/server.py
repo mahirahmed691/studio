@@ -27,6 +27,22 @@ from . import __version__, config, results
 MEDIA = {".mp4", ".mov", ".m4v", ".jpg", ".jpeg", ".png", ".heic", ".webp", ".gif"}
 VIDEO = {".mp4", ".mov", ".m4v"}
 SAFE_NAME = re.compile(r"[^A-Za-z0-9._ -]+")
+def _build_id():
+    """Changes whenever the dashboard code changes — tells an old running dashboard from this one."""
+    import hashlib
+    h = hashlib.sha1()
+    here = os.path.dirname(__file__)
+    for f in ("server.py", os.path.join("web", "index.html")):
+        try:
+            with open(os.path.join(here, f), "rb") as fh:
+                h.update(fh.read())
+        except OSError:
+            pass
+    return h.hexdigest()[:12]
+
+
+BUILD = _build_id()
+CONFIG_ERRORS = []
 WEIGHTS = {"voice": 10, "plan": 10, "edit": 30, "finish": 25, "director": 10, "formats": 15}
 GROUPS = [
     ("Story", ["SUBJECT", "SCRIPT_PROMPT", "CAPTION_PROMPT", "FACTS", "BANNED_WORDS", "ANGLES", "SPELLING",
@@ -85,8 +101,8 @@ def library_roots(root, extra=()):
         if os.path.exists(st):
             with open(st, "rb") as f:
                 roots += list(tomllib.load(f).get("library", {}).get("extra", []))
-    except Exception:                                          # noqa: BLE001 — a bad toml shouldn't stop the dashboard
-        pass
+    except Exception as e:                                     # noqa: BLE001 — a bad toml shouldn't stop the dashboard
+        CONFIG_ERRORS.append(f"studio.toml couldn't be read ({e}) — extra library folders ignored")
     roots += list(extra or ())
     out = []
     for r in roots:
@@ -119,6 +135,14 @@ class Jobs:
         self.lock = threading.Lock()
         self.wake = threading.Event()
         self.proc = None
+        self._lockf = open(os.path.join(self.dir, ".worker.lock"), "w")
+        try:                                              # exactly one render worker per install
+            import fcntl
+            fcntl.flock(self._lockf, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except ImportError:
+            pass
+        except OSError:
+            raise RuntimeError("another studio dashboard is already running renders for this folder")
         for j in self.all():                              # a restart interrupts whatever was running
             if j["state"] == "running":
                 j.update(state="interrupted", ended=_now())
@@ -705,7 +729,7 @@ class Handler(BaseHTTPRequestHandler):
                     if j["state"] in ("running", "queued"):
                         j["progress"] = S.jobs.progress(j)
                 return self._send(200, {"version": __version__, "brands": S.brand_names(), "jobs": jobs,
-                                        "runs": S.runs(), "libraries": S.libraries})
+                                        "runs": S.runs(), "libraries": S.libraries, "build": BUILD})
             if a == ["system"]:
                 return self._send(200, S.system(deep=q.get("deep") == "1"))
             if a[:1] == ["brands"] and len(a) == 2:
@@ -815,12 +839,46 @@ def _page():
         return f.read()
 
 
+def _already_running(port):
+    """The /api/state of whatever answers on this port, or None."""
+    import urllib.request
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/state", timeout=2) as r:
+            return json.load(r)
+    except Exception:                                          # noqa: BLE001
+        return None
+
+
 def serve(root, port=7860, inbox=None, open_browser=True, libraries=()):
-    Handler.studio = Studio(root, inbox, libraries)
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    httpd.daemon_threads = True
-    url = f"http://127.0.0.1:{port}/"
+    import errno
     from . import ui
+    url = f"http://127.0.0.1:{port}/"
+    try:                                                       # bind before touching the job queue
+        httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    except OSError as e:
+        if e.errno not in (errno.EADDRINUSE, 48, 98):
+            raise
+        other = _already_running(port)
+        stop = f"lsof -ti tcp:{port} | xargs kill"
+        if other and other.get("build") == BUILD:
+            ui.step("dashboard", f"already running — opening {url}")
+            if open_browser:
+                from .util import open_path
+                open_path(url)
+            return 0
+        if other:
+            ui.error(f"an older dashboard (v{other.get('version', '?')}) is still running on port {port}")
+            ui.info(f"stop it (Ctrl-C in its terminal, or: {stop}), then run ./studio serve again")
+        else:
+            ui.error(f"port {port} is in use by another app — try: ./studio serve --port {port + 10}")
+        return 1
+    try:
+        Handler.studio = Studio(root, inbox, libraries)
+    except RuntimeError as e:
+        httpd.server_close()
+        ui.error(str(e))
+        return 1
+    httpd.daemon_threads = True
     ui.banner("dashboard", url)
     ui.info("Ctrl-C to stop · renders started here keep their logs in .studio/jobs/")
     st = Handler.studio
@@ -828,6 +886,8 @@ def serve(root, port=7860, inbox=None, open_browser=True, libraries=()):
     for i, lib in enumerate(st.libraries):
         n = sum(1 for r in runs if r["library"] == ("studio" if i == 0 else lib))
         ui.step("library", f"{lib} · {n} run(s)" + ("" if os.path.isdir(lib) else " · folder not found"))
+    for err in CONFIG_ERRORS:
+        ui.warn(err)
     if open_browser:
         from .util import open_path
         threading.Timer(0.6, lambda: open_path(url)).start()
