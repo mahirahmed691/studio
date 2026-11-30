@@ -279,10 +279,14 @@ function library() {
         <div class="cov" style="${r.cover ? `background-image:url('${esc(r.cover)}')` : ""}">
           <div class="tl">${r.picked.length ? `<span class="chip gold">★ ${r.picked.length}</span>` : ""}${r.draft ? `<span class="chip">draft</span>` : ""}
             ${r.best_hook ? `<span class="chip gold">hook ${r.best_hook.toFixed(1)}</span>` : ""}${r.formats.length > 1 ? `<span class="chip blue">${r.formats.length} formats</span>` : ""}
-            ${r.lang && r.lang !== "en" ? `<span class="chip">عربي</span>` : ""}</div>
+            ${r.lang && r.lang !== "en" ? `<span class="chip">عربي</span>` : ""}${r.legacy ? `<span class="chip">older</span>` : ""}</div>
           <div class="first">${esc(r.first)}</div></div>
         <div class="meta"><b>${esc(r.brand)}</b><span>${r.ok}/${r.variations} · ${esc(ago(r.time))}</span></div></div>`).join("")}</div>`
-      : `<div class="empty"><b>${runs.length ? "Nothing matches" : "No videos yet"}</b>${runs.length ? "Try another brand or search." : `Make your first one — <a href="#/new">New video</a>.`}</div>`;
+      : `<div class="empty"><b>${runs.length ? "Nothing matches" : "No videos found"}</b>${runs.length ? "Try another brand or search, or switch Drafts on."
+          : `Looking in:<br>${(STATE.libraries || []).map(l => `<span class="kbd">${esc(l)}</span>`).join("<br>")}<br><br>
+             Videos made before the move live in your old folder — show them with<br><span class="kbd">./studio serve --library ~/MoneyPrinterTurbo/output</span>
+             <br>or add it for good in <span class="kbd">studio.toml</span>: <span class="kbd">[library] extra = ["~/MoneyPrinterTurbo/output"]</span>
+             <br><br>Or make a new one — <a href="#/new">New video</a>.`}</div>`;
   };
   draw();
   $$("#bf button").forEach(b => b.onclick = () => { filters.brand = b.dataset.b; $$("#bf button").forEach(x => x.classList.toggle("on", x === b)); draw(); });

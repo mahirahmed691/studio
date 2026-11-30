@@ -516,7 +516,7 @@ def cmd_scripts(args):
 
 def cmd_serve(args):
     from . import server
-    return server.serve(ROOT, port=args.port, inbox=args.inbox, open_browser=not args.no_open)
+    return server.serve(ROOT, port=args.port, inbox=args.inbox, open_browser=not args.no_open, libraries=args.library)
 
 
 def cmd_update(args):
@@ -811,6 +811,8 @@ def main(argv=None):
     sv.add_argument("--port", type=int, default=7860)
     sv.add_argument("--inbox", default="~/Movies/studio-inbox", help="drop-folder inbox to show (studio watch)")
     sv.add_argument("--no-open", action="store_true", help="don't open the browser")
+    sv.add_argument("--library", action="append", default=[], metavar="FOLDER",
+                    help="also show runs from this output folder (repeatable), e.g. ~/MoneyPrinterTurbo/output")
     u = sub.add_parser("update", help="get the latest version (rolls back if it fails its checks)")
     u.add_argument("--check", action="store_true", help="show what's new, change nothing")
     u.add_argument("--rollback", action="store_true", help="go back to the version before the last update")

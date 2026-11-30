@@ -14,6 +14,7 @@ The dashboard: `./studio serve` opens a local web app at http://127.0.0.1:7860.
 - **System:** health checks (ffmpeg, Ollama and models, voice, Arabic, disk), the full doctor, and update or rollback buttons.
 - **Look and layout:** dark and light themes plus "match my Mac", and a collapsible sidebar (`[`). Keyboard shortcuts: N, L, A, R, B, S.
 - **Security:** binds to localhost only, rejects foreign Host headers, requires an `X-Studio` header for writes, guards paths on every file route, and keeps 2 GB of disk free on upload.
+- The Library also shows runs from other folders: `studio.toml [library] extra` or `serve --library`. `install.sh --from` sets this up for your old MoneyPrinterTurbo renders. Runs made before manifests existed appear too, with a generated poster, and one broken folder can't blank the library.
 - Renders now write stage events (`STUDIO_PROGRESS_FILE`) that the dashboard reads for progress.
 
 ## 1.3.0

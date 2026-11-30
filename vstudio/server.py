@@ -20,7 +20,7 @@ import time
 import uuid
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import __version__, config, results
 
@@ -64,6 +64,36 @@ def _write_json(p, d):
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(d, f, indent=1, ensure_ascii=False)
     os.replace(tmp, p)
+
+
+def _simple(name):
+    return bool(name) and name not in (".", "..") and "/" not in name and "\\" not in name and not name.startswith(".")
+
+
+def hkey_path(p):
+    import hashlib
+    st = os.stat(p)
+    return hashlib.sha1(f"{os.path.realpath(p)}|{st.st_size}|{int(st.st_mtime)}".encode()).hexdigest()[:16]
+
+
+def library_roots(root, extra=()):
+    """Where finished runs live: this install's output/ first, then studio.toml [library] extra, then --library."""
+    roots = [os.path.join(root, "output")]
+    try:
+        import tomllib
+        st = os.path.join(root, "studio.toml")
+        if os.path.exists(st):
+            with open(st, "rb") as f:
+                roots += list(tomllib.load(f).get("library", {}).get("extra", []))
+    except Exception:                                          # noqa: BLE001 — a bad toml shouldn't stop the dashboard
+        pass
+    roots += list(extra or ())
+    out = []
+    for r in roots:
+        r = os.path.abspath(os.path.expanduser(str(r)))
+        if r not in out:
+            out.append(r)
+    return out
 
 
 def _usable(path):
@@ -222,11 +252,22 @@ class Jobs:
 
 # ───────────────────────────────────────────────────────── data
 class Studio:
-    def __init__(self, root, inbox=None):
+    def __init__(self, root, inbox=None, libraries=()):
         self.root = root
         self.inbox = os.path.abspath(os.path.expanduser(inbox or "~/Movies/studio-inbox"))
         self.jobs = Jobs(root)
         self.uploads = os.path.join(root, ".studio", "uploads")
+        self.libraries = library_roots(root, libraries)
+
+    def locate(self, brand, run):
+        """(run dir, library root) for brand/run — first library that has it. Names can't climb out."""
+        if not _simple(brand) or not _simple(run):
+            raise KeyError(f"{brand}/{run}")
+        for lib in self.libraries:
+            d = os.path.join(lib, brand, run)
+            if os.path.isdir(d) and os.path.realpath(d).startswith(os.path.realpath(lib) + os.sep):
+                return d, lib
+        raise KeyError(f"{brand}/{run}")
 
     # brands
     def brand_names(self):
@@ -306,41 +347,86 @@ class Studio:
 
     # runs
     def runs(self):
-        out = []
-        base = os.path.join(self.root, "output")
-        if not os.path.isdir(base):
-            return out
-        for brand in os.listdir(base):
-            bd = os.path.join(base, brand)
-            if not os.path.isdir(bd):
+        out, seen = [], set()
+        for lib in self.libraries:
+            if not os.path.isdir(lib):
                 continue
-            for run in os.listdir(bd):
-                m = _read_json(os.path.join(bd, run, "manifest.json"))
-                if not m:
+            for brand in sorted(os.listdir(lib)):
+                bd = os.path.join(lib, brand)
+                if not os.path.isdir(bd) or not _simple(brand):
                     continue
-                vs = m.get("variations", [])
-                ok = [v for v in vs if v.get("file")]
-                if not ok:
-                    continue                                    # failed runs live in Activity, not the gallery
-                scores = [v["hook_score"] for v in vs if v.get("hook_score") is not None]
-                fmts = sorted({f["fmt"] for v in vs for f in (v.get("formats") or [])}) or ["9:16"]
-                cover = next((v.get("cover") for v in ok if v.get("cover")), None)
-                st = os.stat(os.path.join(bd, run, "manifest.json")).st_mtime
-                out.append({"brand": brand, "run": run, "time": st, "draft": bool(m.get("draft")),
-                            "variations": len(vs), "ok": len(ok), "cover": f"/files/{brand}/{run}/{cover}" if cover else None,
-                            "best_hook": max(scores) if scores else None, "formats": fmts,
-                            "lang": (m.get("settings") or {}).get("CAPTION_LANG", "en"),
-                            "first": (ok[0].get("script") or "").split("\n")[0] if ok else "",
-                            "picked": self.picks().get(f"{brand}/{run}", [])})
+                for run in os.listdir(bd):
+                    if (brand, run) in seen or not _simple(run) or not os.path.isdir(os.path.join(bd, run)):
+                        continue
+                    try:                                       # one odd folder must never blank the whole library
+                        r = self._summary(lib, brand, run)
+                    except Exception:                          # noqa: BLE001
+                        r = None
+                    if r:
+                        seen.add((brand, run))
+                        out.append(r)
         return sorted(out, key=lambda r: r["time"], reverse=True)
 
-    def run(self, brand, run):
-        d = os.path.join(self.root, "output", brand, run)
+    def _manifest(self, d):
+        """The run's manifest, or one made up from the video files for runs made before manifests existed."""
         m = _read_json(os.path.join(d, "manifest.json"))
-        if not m or os.path.realpath(d) != os.path.join(os.path.realpath(os.path.join(self.root, "output")), brand, run):
+        if m and isinstance(m.get("variations"), list):
+            return m, os.path.getmtime(os.path.join(d, "manifest.json"))
+        vids = sorted(f for f in os.listdir(d) if os.path.splitext(f)[1].lower() in VIDEO and not f.startswith("."))
+        if not vids:
+            return None, 0
+        vs = []
+        for i, f in enumerate(vids, 1):
+            txt = os.path.splitext(os.path.join(d, f))[0] + ".txt"
+            script = open(txt, encoding="utf-8", errors="replace").read() if os.path.exists(txt) else ""
+            vs.append({"variation": f"v{i}", "file": f, "script": script, "legacy": True})
+        return {"variations": vs, "legacy": True}, max(os.path.getmtime(os.path.join(d, f)) for f in vids)
+
+    def _summary(self, lib, brand, run):
+        d = os.path.join(lib, brand, run)
+        m, mtime = self._manifest(d)
+        if not m:
+            return None
+        vs = m.get("variations", [])
+        ok = [v for v in vs if v.get("file") and os.path.exists(os.path.join(d, v["file"]))]
+        if not ok:
+            return None                                        # failed runs live in Activity, not the gallery
+        scores = [v["hook_score"] for v in vs if isinstance(v.get("hook_score"), (int, float))]
+        fmts = sorted({f.get("fmt") for v in vs for f in (v.get("formats") or []) if f.get("fmt")}) or ["9:16"]
+        cover = next((v.get("cover") for v in ok if v.get("cover") and os.path.exists(os.path.join(d, v["cover"]))), None)
+        q = lambda x: "/".join(quote(p) for p in x)
+        return {"brand": brand, "run": run, "time": mtime, "draft": bool(m.get("draft")) or run.endswith("-draft"),
+                "variations": len(vs), "ok": len(ok), "legacy": bool(m.get("legacy")),
+                "cover": f"/files/{q([brand, run, cover])}" if cover else f"/thumb/{q([brand, run, ok[0]['file']])}",
+                "best_hook": max(scores) if scores else None, "formats": fmts,
+                "lang": (m.get("settings") or {}).get("CAPTION_LANG", "en") if isinstance(m.get("settings"), dict) else "en",
+                "first": (ok[0].get("script") or "").strip().split("\n")[0],
+                "library": "studio" if lib == self.libraries[0] else lib,
+                "picked": self.picks().get(f"{brand}/{run}", [])}
+
+    def thumb(self, brand, run, name):
+        """First-frame poster for runs without a cover (cached in .studio/thumbs)."""
+        d, _ = self.locate(brand, run)
+        src = os.path.join(d, name)
+        if not os.path.realpath(src).startswith(os.path.realpath(d) + os.sep) or not os.path.isfile(src):
+            raise KeyError(name)
+        out = os.path.join(self.root, ".studio", "thumbs", hkey_path(src) + ".jpg")
+        if not os.path.exists(out):
+            os.makedirs(os.path.dirname(out), exist_ok=True)
+            subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-ss", "1", "-i", src, "-frames:v", "1",
+                            "-vf", "scale=360:-2", out], capture_output=True, timeout=60)
+            if not os.path.exists(out):
+                raise KeyError("thumbnail")
+        return out
+
+    def run(self, brand, run):
+        d, _ = self.locate(brand, run)
+        m, _ = self._manifest(d)
+        if not m:
             raise KeyError(f"{brand}/{run}")
+        m["variations"] = [v for v in m["variations"] if not v.get("file") or os.path.exists(os.path.join(d, v["file"]))]
         for v in m.get("variations", []):
-            n = v["variation"].lstrip("v")
+            n = str(v.get("variation", "v1")).lstrip("v")
             v["plan"] = os.path.exists(os.path.join(d, f"plan-v{n}.json"))
             ar = os.path.join(d, f"arabic-v{n}.txt")
             if os.path.exists(ar) and not v.get("arabic"):
@@ -364,7 +450,7 @@ class Studio:
         return p[k]
 
     def plan(self, brand, run, v):
-        d = os.path.join(self.root, "output", brand, run)
+        d, _ = self.locate(brand, run)
         p = os.path.join(d, f"plan-v{int(v)}.json")
         plan = _read_json(p)
         if not plan:
@@ -390,7 +476,7 @@ class Studio:
             old["src_in"] = "auto" if src in (None, "", "auto") else max(0.0, float(src))
             old["ramp"] = bool(new.get("ramp"))
             old["slow"] = max(1.0, min(4.0, float(new.get("slow") or 1.0)))
-        d = os.path.join(self.root, "output", brand, run)
+        d, _ = self.locate(brand, run)
         stamp = time.strftime("%H%M%S")
         out = os.path.join(d, f"plan-v{int(v)}-edit-{stamp}.json")
         _write_json(out, plan)
@@ -597,7 +683,13 @@ class Handler(BaseHTTPRequestHandler):
         if method == "GET" and not parts:
             return self._send(200, _page(), "text/html")
         if parts[0] == "files" and method == "GET":
-            return self._file(os.path.join(S.root, "output", *parts[1:]), os.path.join(S.root, "output"))
+            if len(parts) < 4:
+                raise KeyError("/".join(parts))
+            d, _ = S.locate(parts[1], parts[2])
+            return self._file(os.path.join(d, *parts[3:]), d)
+        if parts[0] == "thumb" and method == "GET" and len(parts) == 4:
+            p = S.thumb(parts[1], parts[2], parts[3])
+            return self._file(p, os.path.dirname(p))
         if parts[0] == "assets" and method == "GET":
             return self._file(os.path.join(S.root, "brands", *parts[1:]), os.path.join(S.root, "brands"))
         if parts[0] == "clip" and method == "GET":                   # a clip from a plan's clips folder (shot editor)
@@ -613,7 +705,7 @@ class Handler(BaseHTTPRequestHandler):
                     if j["state"] in ("running", "queued"):
                         j["progress"] = S.jobs.progress(j)
                 return self._send(200, {"version": __version__, "brands": S.brand_names(), "jobs": jobs,
-                                        "runs": S.runs()})
+                                        "runs": S.runs(), "libraries": S.libraries})
             if a == ["system"]:
                 return self._send(200, S.system(deep=q.get("deep") == "1"))
             if a[:1] == ["brands"] and len(a) == 2:
@@ -656,9 +748,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, results.record(S.root, self._body()))
             if a == ["open"]:
                 b = self._body()
-                p = os.path.realpath(os.path.join(S.root, "output", b.get("brand", ""), b.get("run", "")))
-                if not p.startswith(os.path.realpath(os.path.join(S.root, "output")) + os.sep) or not os.path.isdir(p):
-                    raise KeyError("run folder")
+                p, _ = S.locate(b.get("brand", ""), b.get("run", ""))
                 from .util import open_path
                 open_path(p)
                 return self._send(200, {"opened": p})
@@ -725,14 +815,19 @@ def _page():
         return f.read()
 
 
-def serve(root, port=7860, inbox=None, open_browser=True):
-    Handler.studio = Studio(root, inbox)
+def serve(root, port=7860, inbox=None, open_browser=True, libraries=()):
+    Handler.studio = Studio(root, inbox, libraries)
     httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     httpd.daemon_threads = True
     url = f"http://127.0.0.1:{port}/"
     from . import ui
     ui.banner("dashboard", url)
     ui.info("Ctrl-C to stop · renders started here keep their logs in .studio/jobs/")
+    st = Handler.studio
+    runs = st.runs()
+    for i, lib in enumerate(st.libraries):
+        n = sum(1 for r in runs if r["library"] == ("studio" if i == 0 else lib))
+        ui.step("library", f"{lib} · {n} run(s)" + ("" if os.path.isdir(lib) else " · folder not found"))
     if open_browser:
         from .util import open_path
         threading.Timer(0.6, lambda: open_path(url)).start()
