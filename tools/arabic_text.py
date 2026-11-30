@@ -92,7 +92,7 @@ def visual(text):
             runs[-1][1].append(c)
         else:
             runs.append((d, [c]))
-    # neutrals between two LTR runs belong to them (e.g. "12.5" or "Elbadri Honey"); otherwise RTL
+    # neutrals between two LTR runs belong to them (e.g. "12.5" or "Acme Honey"); otherwise RTL
     resolved = []
     for k, (d, cs) in enumerate(runs):
         if d == "N":

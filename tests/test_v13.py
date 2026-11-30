@@ -63,9 +63,9 @@ class ArabicTests(unittest.TestCase):
         self.assertEqual(A.shape("بَيت"), A.shape("بيت"))            # harakat dropped
 
     def test_visual_order_keeps_numbers_and_latin_ltr(self):
-        v = A.visual("عسل ١٠٠٪ Elbadri")
+        v = A.visual("عسل ١٠٠٪ Acme")
         self.assertIn("١٠٠", v)                                     # digits not reversed
-        self.assertTrue(v.startswith("Elbadri"))                     # last logical word is leftmost
+        self.assertTrue(v.startswith("Acme"))                     # last logical word is leftmost
         self.assertEqual(A.visual("(من)")[0], "(")                  # brackets mirrored in RTL
 
     def test_both_engines_draw_connected_text(self):
@@ -94,8 +94,8 @@ class ArabicTests(unittest.TestCase):
         self.assertEqual([(round(r[0], 2), round(r[1], 2), r[5]) for r in out],
                          [(0.0, 0.5, ""), (0.5, 1.0, "مرحبا"), (1.0, 2.0, "مرحبا"), (2.0, 2.5, "مرحبا")])
         self.assertEqual(out[3][2], [])                              # Arabic stays after the English ends
-        b = load_brand(brand_root('SUBJECT="s"\nARABIC_GLOSSARY="Elbadri=البدري|bad"\nCAPTION_LANG="en+ar"\n'), "t")
-        self.assertEqual(arabic.glossary(b), {"Elbadri": "البدري"})
+        b = load_brand(brand_root('SUBJECT="s"\nARABIC_GLOSSARY="Acme=أكمي|bad"\nCAPTION_LANG="en+ar"\n'), "t")
+        self.assertEqual(arabic.glossary(b), {"Acme": "أكمي"})
         self.assertFalse(arabic._valid(["a", "b"], ["مرحبا"]))       # wrong count is rejected
         self.assertFalse(arabic._valid(["a"], ["hello"]))            # untranslated is rejected
 
@@ -180,11 +180,11 @@ class WatchTests(unittest.TestCase):
     def test_job_args_and_launchd_plist(self):
         d = tempfile.mkdtemp()
         with open(os.path.join(d, "job.txt"), "w") as f:
-            f.write("# notes\n-n 2 --formats all\n--brand kiano\n")
+            f.write("# notes\n-n 2 --formats all\n--brand other-brand\n")
         with open(os.path.join(d, "script.txt"), "w") as f:
             f.write("Line.\n")
         brand, extra = watch.job_args(d)
-        self.assertEqual(brand, "kiano")
+        self.assertEqual(brand, "other-brand")
         self.assertEqual(extra, ["-n", "2", "--formats", "all", "-t", os.path.join(d, "script.txt")])
         pl = plistlib.loads(plistlib.dumps(watch.plist("/opt/studio", "honey", d, ["--draft"])))
         self.assertEqual(pl["ProgramArguments"], ["/opt/studio/studio", "watch", "honey", d, "--draft"])

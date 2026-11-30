@@ -261,7 +261,7 @@ Winners must open differently. The scoreboard prints in the terminal and is save
 Drop a folder of clips into the inbox. Optional files:
 
 - `script.txt` or a `scripts/` folder
-- `job.txt` with extra flags, e.g. `-n 2 --formats all --lang en+ar`, or `--brand kiano` to switch brand
+- `job.txt` with extra flags, e.g. `-n 2 --formats all --lang en+ar`, or `--brand other-brand` to switch brand
 
 Once the folder has stopped changing for 20 s, it renders and moves to `done/` (or `failed/` with `error.txt`). Its `render.log` goes with it, you get a notification, and the review page opens.
 Safety rails:
