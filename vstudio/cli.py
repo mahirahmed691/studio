@@ -150,6 +150,12 @@ def cmd_render(args):
     ui.banner(f"render · {brand.name}", f"{args.count} variation(s)" + (" · draft 540p" if args.draft else "")
               + (" · plan only" if args.plan else "") + (" · from plan" if args.use_plan else ""))
     ui.step("output", os.path.relpath(out_dir, ROOT))
+    if not args.plan:
+        from . import estimate
+        per, n_hist, same_brand = estimate.per_video(os.path.join(ROOT, "output"), brand.name, bool(args.draft))
+        if per:
+            ui.step("estimate", f"{estimate.say(per * args.count)} for {args.count} video{'s' if args.count > 1 else ''} "
+                    f"(from your last {n_hist} {'draft' if args.draft else 'final'}s{'' if same_brand else ', any brand'})")
 
     clips = prepare_clips(os.path.abspath(os.path.expanduser(args.clips)), brand, ctx.log, ctx.stage,
                           not args.no_vision and not args.use_plan, llm)
@@ -342,7 +348,9 @@ def cmd_render(args):
                     with ui.status(f"v{v} · finishing: grade, captions, text, sound mix…"):
                         timing = finish.finish(main, final, v, words, brand, ctx, seed=v, music=music, intro=intro, sfx=sfx, gfx=gfx,
                                                punches=punches, arabic=ar_spans)
-                    ui.step(f"v{v} finish", f"captions {brand.CAPTION_MODE} · {len(sfx)} sound cue(s) ({brand.SFX}) · intro {brand.INTRO} · outro {brand.OUTRO}")
+                    ld = timing.get("loudness")
+                    ui.step(f"v{v} finish", f"captions {brand.CAPTION_MODE} · {len(sfx)} sound cue(s) ({brand.SFX}) · intro {brand.INTRO} · outro {brand.OUTRO}"
+                            + (f" · {ld['lufs']:g} LUFS / {ld['tp']:g} dBTP" if ld else ""))
             # ── the director watches the cut and fixes what it can, once
             if brand.DIRECTOR and not args.no_finish and not args.no_direct:
                 with ctx.log.stage("director"):
@@ -752,6 +760,16 @@ def cmd_doctor(args):
         else:
             ui.say(f"  [{ui.DIM}]· ffmpeg without vidstab — built-in deshake is used (fine)[/]",
                    "  · ffmpeg without vidstab — built-in deshake is used")
+    if shutil.which("ffmpeg"):
+        from .util import encoder_mode, hw_encoder
+        mode = encoder_mode()
+        if hw_encoder() and mode != "software":
+            ui.say(f"  [{ui.OK}]✓[/] hardware encoding (VideoToolbox) for "
+                   + ("everything" if mode == "hardware" else "shots, effects and drafts; finals use x264"),
+                   "  ✓ hardware encoding (VideoToolbox)")
+        else:
+            ui.say(f"  [{ui.DIM}]· software encoding (x264)" + (" — set in studio.toml" if mode == "software" else "") + "[/]",
+                   "  · software encoding (x264)")
     check("python " + sys.version.split()[0], sys.version_info >= (3, 10), "use python 3.11+")
     try:
         import numpy, PIL  # noqa
@@ -855,6 +873,10 @@ def home():
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
+    from .llm import section
+    enc = section(ROOT, "render").get("encoder")
+    if enc:
+        os.environ.setdefault("STUDIO_ENCODER", str(enc))       # child renders (dashboard, watch) inherit it
     if not argv or argv in (["-h"], ["--help"], ["help"]):
         return home()
     ap = argparse.ArgumentParser(prog="studio", description="Brand video pipeline", formatter_class=argparse.RawDescriptionHelpFormatter,

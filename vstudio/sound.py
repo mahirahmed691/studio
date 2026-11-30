@@ -3,8 +3,11 @@
 Your library is brands/assets/sfx/; a file's tag is its name up to the first '-', '_' or digit
 (pour-1.wav, pop_lid.m4a, clink2.wav). Several takes per tag rotate so repeats don't sound looped.
 """
+import json
+import math
 import os
 import re
+import subprocess
 import wave
 
 import numpy as np
@@ -153,3 +156,46 @@ def thin(events, level="balanced"):
         if all(abs(at - k[1]) >= cfg["gap"] for k in kept):
             kept.append((f, at, round(vol * cfg["gain"], 3)))
     return sorted(kept + beds, key=lambda e: e[1])
+
+
+# ── mastering: two-pass loudness on the finished file (audio only; the picture is copied untouched)
+TRUE_PEAK = -1.5            # dBTP: AAC overshoots a little, -1.5 keeps every platform's limiter out of it
+
+
+def measure(path, target=-14.0, tp=TRUE_PEAK):
+    """ffmpeg loudnorm's measurement of a file: {'input_i', 'input_tp', 'input_lra', 'input_thresh', 'target_offset'}."""
+    p = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-i", path, "-vn", "-af",
+                        f"loudnorm=I={target}:TP={tp}:LRA=11:print_format=json", "-f", "null", "-"],
+                       capture_output=True, text=True)
+    m = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", p.stderr)
+    if p.returncode or not m:
+        return None
+    d = json.loads(m.group(0))
+    try:
+        return {k: float(d[k]) for k in ("input_i", "input_tp", "input_lra", "input_thresh", "target_offset")}
+    except (KeyError, ValueError):
+        return None
+
+
+def master(path, target, log, tp=TRUE_PEAK, tolerance=0.5):
+    """Put a finished video on target loudness exactly. Returns {'lufs', 'tp', 'corrected'} or None (no audio)."""
+    m = measure(path, target, tp)
+    if not m or not math.isfinite(m["input_i"]) or m["input_i"] < -60:
+        return None                                             # no audio, or silence: nothing to master
+    if abs(m["input_i"] - target) <= tolerance and m["input_tp"] <= tp + 0.3:          # AAC overshoots ~0.1-0.2 dB
+        return {"lufs": round(m["input_i"], 1), "tp": round(m["input_tp"], 1), "corrected": False}
+    tmp = path + ".master.mp4"
+    af = (f"loudnorm=I={target}:TP={tp}:LRA=11:measured_I={m['input_i']}:measured_TP={m['input_tp']}:"
+          f"measured_LRA={m['input_lra']}:measured_thresh={m['input_thresh']}:offset={m['target_offset']}:linear=true")
+    from .util import ffmpeg
+    ffmpeg(["-i", path, "-map", "0:v?", "-map", "0:a", "-c:v", "copy", "-af", af, "-c:a", "aac", "-b:a", "192k",
+            "-ar", "48000", "-movflags", "+faststart", tmp], log, "master loudness")
+    os.replace(tmp, path)
+    after = measure(path, target, tp) or {}
+    over = after.get("input_tp", tp) - tp
+    if over > 0.3:              # a big boost made loudnorm fall back to dynamic mode and it still peaked: never ship clipping,
+        ffmpeg(["-i", path, "-map", "0:v?", "-map", "0:a", "-c:v", "copy", "-af", f"volume={-(over + 0.2):.2f}dB",   # trade a little
+                "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", tmp], log, "master: peak trim")   # loudness
+        os.replace(tmp, path)
+        after = measure(path, target, tp) or after
+    return {"lufs": round(after.get("input_i", target), 1), "tp": round(after.get("input_tp", tp), 1), "corrected": True}

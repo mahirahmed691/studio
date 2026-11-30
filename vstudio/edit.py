@@ -3,7 +3,7 @@ import os
 
 from . import ramp as R
 from . import vfx
-from .util import TAGS, TO_YUV, ffmpeg, file_key, hkey, to_rgb, tonemap_filters
+from .util import TAGS, TO_YUV, ffmpeg, file_key, hkey, to_rgb, tonemap_filters, venc
 
 
 def push_filter(amount, frames, push_in=True):
@@ -121,7 +121,7 @@ def render_shot(sh, frames, brand, ctx, push=None):
     vf += ["tpad=stop_mode=clone:stop_duration=1", TO_YUV]   # never short: -frames:v trims exactly
     tmp = out + ".tmp.mp4"
     ffmpeg([*inp, "-vf", ",".join(vf), "-frames:v", str(frames), "-an", "-r", str(fps),
-            "-c:v", "libx264", "-preset", ctx.preset, "-crf", str(ctx.crf_shot), "-g", str(fps), *TAGS, tmp],
+            *venc("inter", ctx.crf_shot, ctx.preset, W, H, ctx.draft, gop=fps), *TAGS, tmp],
            ctx.log, f"shot {c.name}")
     os.replace(tmp, out)
     return out

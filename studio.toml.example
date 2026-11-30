@@ -6,3 +6,8 @@ model = "qwen2.5:7b"          # script writing, translation, judging
 # Extra folders of finished runs to show in the dashboard (e.g. renders from an old install).
 [library]
 extra = ["~/MoneyPrinterTurbo/output"]
+
+[render]
+# auto (default): the Mac's hardware encoder for shots, effects and drafts, x264 for finals
+# hardware: hardware for finals too (fastest)   software: x264 for everything (slowest)
+encoder = "auto"

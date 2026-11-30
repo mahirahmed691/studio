@@ -243,6 +243,14 @@ pre.log{border-left:2px solid #ffd60a}
 .f .dot{background:#ffd60a;border-radius:1px}
 .kv{align-items:start}.f .in:not(textarea){height:38px}
 .phone{border-radius:28px;border-color:var(--line3)}
+.run .cov .trashbtn{position:absolute;top:8px;right:8px;z-index:2;width:30px;height:30px;display:grid;place-items:center;border-radius:3px;border:1px solid #fff3;
+  background:#000b;color:#fff;cursor:pointer;opacity:0;transition:opacity .15s}
+.run:hover .cov .trashbtn{opacity:1}.run .cov .trashbtn:hover{background:var(--bad);border-color:var(--bad)}
+@media(hover:none){.run .cov .trashbtn{opacity:1}}
+.run .cov .tick{position:absolute;top:8px;right:8px;z-index:2;width:26px;height:26px;display:grid;place-items:center;border:2px solid #fff;background:#0008;color:#000;font-weight:700}
+.run.sel{border-color:#ffd60a;box-shadow:4px 4px 0 #ffd60a}.run.sel .cov .tick{background:#ffd60a;border-color:#ffd60a}
+.btn.bad:hover{border-color:var(--bad);color:var(--bad)}
+.toast{display:flex;align-items:center}
 </style>
 </head>
 <body>
@@ -270,7 +278,10 @@ pre.log{border-left:2px solid #ffd60a}
 const $ = (s, el = document) => el.querySelector(s), $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const main = $("#main");
-let STATE = {runs: [], jobs: [], brands: []}, timer = null, filters = {brand: "all", q: "", drafts: true};
+let STATE = {runs: [], jobs: [], brands: []}, timer = null, selecting = false, selected = new Set();
+let filters = {brand: "all", q: "", drafts: true, sort: "new"};
+try { Object.assign(filters, JSON.parse(localStorage.getItem("studio.filters") || "{}"), {q: ""}); } catch (e) {}
+const saveFilters = () => { try { localStorage.setItem("studio.filters", JSON.stringify({brand: filters.brand, drafts: filters.drafts, sort: filters.sort})); } catch (e) {} };
 
 async function api(path, opts = {}) {
   const o = {headers: {"X-Studio": "1"}, ...opts};
@@ -282,9 +293,23 @@ async function api(path, opts = {}) {
   if (!r.ok) throw new Error(j.error || r.statusText);
   return j;
 }
-function toast(msg, bad) {
+function toast(msg, bad, action) {
   const t = document.createElement("div"); t.className = "toast" + (bad ? " bad" : ""); t.textContent = msg;
-  document.body.appendChild(t); setTimeout(() => t.remove(), bad ? 6000 : 3200);
+  if (action) { const b = document.createElement("button"); b.className = "btn sm"; b.style.marginLeft = "12px"; b.textContent = action.label;
+    b.onclick = () => { t.remove(); action.fn(); }; t.appendChild(b); }
+  document.body.appendChild(t); setTimeout(() => t.remove(), action ? 9000 : bad ? 6000 : 3200);
+}
+const TRASH_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>`;
+// delete = move to studio's trash; every delete gets an Undo
+async function del(brand, run, variation, quiet) {
+  const it = await api("/api/delete", {method: "POST", body: {brand, run, variation: variation || null}});
+  if (!quiet) toast(it.kind === "run" ? `Deleted ${brand} · ${runDate(run)}` : `Deleted ${variation.toUpperCase()}`, false,
+    {label: "Undo", fn: () => undo([it.id])});
+  return it;
+}
+async function undo(ids) {
+  try { const y = scrollY; for (const id of ids) await api(`/api/trash/${id}/restore`, {method: "POST"}); toast("Restored"); await route(); scrollTo(0, y); }
+  catch (e) { toast(e.message, true); }
 }
 const ago = t => { const s = Date.now() / 1000 - t; if (s < 60) return "just now"; if (s < 3600) return Math.round(s / 60) + " min ago";
   if (s < 86400) return Math.round(s / 3600) + " h ago"; if (s < 86400 * 7) return Math.round(s / 86400) + " d ago";
@@ -346,15 +371,29 @@ function library() {
       <div class="seg" id="bf">${["all", ...STATE.brands].map(b => `<button data-b="${esc(b)}" class="${filters.brand === b ? "on" : ""}">${esc(cap(b))}</button>`).join("")}</div>
       <input class="search" id="q" placeholder="Search hooks…" value="${esc(filters.q)}">
       <label class="switch small muted"><input type="checkbox" id="dr" ${filters.drafts ? "checked" : ""}><i></i>Drafts</label>
+      <select class="search" id="sort" style="min-width:0;width:auto">${[["new", "newest"], ["old", "oldest"], ["hook", "best hook"], ["picked", "picked first"]]
+        .map(([k, t]) => `<option value="${k}" ${filters.sort === k ? "selected" : ""}>sort: ${t}</option>`).join("")}</select>
+      <span style="flex:1"></span>
+      <button class="btn sm ${selecting ? "gold" : ""}" id="selmode">${selecting ? "done" : "select"}</button>
     </div>
+    <div class="live" id="selbar" style="cursor:default;${selecting ? "" : "display:none"}"><b id="selcount">0 selected</b>
+      <span class="small muted">click videos to select · <span class="kbd">esc</span> to stop</span><span style="flex:1"></span>
+      <button class="btn sm" id="selall">select all shown</button><button class="btn sm bad" id="seldel">${TRASH_SVG} delete</button></div>
     <div id="gal"></div>`;
   const draw = () => {
     const q = filters.q.toLowerCase();
     const list = runs.filter(r => (filters.brand === "all" || r.brand === filters.brand) && (filters.drafts || !r.draft)
       && (!q || (r.first || "").toLowerCase().includes(q) || r.run.includes(q)));
+    const by = {new: (a, b) => b.time - a.time, old: (a, b) => a.time - b.time, hook: (a, b) => (b.best_hook || 0) - (a.best_hook || 0),
+                picked: (a, b) => (b.picked.length - a.picked.length) || (b.time - a.time)}[filters.sort] || ((a, b) => b.time - a.time);
+    list.sort(by);
+    shown = list;
+    const key = r => r.brand + "/" + r.run;
+    $("#selcount") && ($("#selcount").textContent = `${selected.size} selected`);
     $("#gal").innerHTML = list.length ? `<div class="gallery">${list.map(r => `
-      <div class="run" onclick="location.hash='#/run/${encodeURIComponent(r.brand)}/${encodeURIComponent(r.run)}'">
+      <div class="run ${selected.has(key(r)) ? "sel" : ""}" data-k="${esc(key(r))}" data-b="${esc(r.brand)}" data-r="${esc(r.run)}">
         <div class="cov" style="${r.cover ? `background-image:url('${esc(r.cover)}')` : ""}">
+          ${selecting ? `<span class="tick">${selected.has(key(r)) ? "✓" : ""}</span>` : `<button class="trashbtn" title="Delete (undo-able)">${TRASH_SVG}</button>`}
           <div class="tl">${r.picked.length ? `<span class="chip gold">★ ${r.picked.length}</span>` : ""}${r.draft ? `<span class="chip">draft</span>` : ""}
             ${r.best_hook ? `<span class="chip gold">hook ${r.best_hook.toFixed(1)}</span>` : ""}${r.formats.length > 1 ? `<span class="chip blue">${r.formats.length} formats</span>` : ""}
             ${r.lang && r.lang !== "en" ? `<span class="chip">عربي</span>` : ""}${r.legacy ? `<span class="chip">older</span>` : ""}</div>
@@ -366,11 +405,38 @@ function library() {
              <br>or add it for good in <span class="kbd">studio.toml</span>: <span class="kbd">[library] extra = ["~/MoneyPrinterTurbo/output"]</span>
              <br><br>Or make a new one — <a href="#/new">New video</a>.`}</div>`;
   };
+  let shown = [];
+  const reload = async () => { const y = scrollY; await refresh(); library(); scrollTo(0, y); };
   draw();
-  $$("#bf button").forEach(b => b.onclick = () => { filters.brand = b.dataset.b; $$("#bf button").forEach(x => x.classList.toggle("on", x === b)); draw(); });
+  $("#gal").onclick = async e => {
+    const card = e.target.closest(".run"); if (!card) return;
+    const {k, b, r} = card.dataset;
+    if (e.target.closest(".trashbtn")) {
+      e.stopPropagation();
+      try { await del(b, r); await reload(); } catch (err) { toast(err.message, true); }
+      return;
+    }
+    if (selecting) { selected.has(k) ? selected.delete(k) : selected.add(k); draw(); return; }
+    location.hash = `#/run/${encodeURIComponent(b)}/${encodeURIComponent(r)}`;
+  };
+  const setSelecting = on => { selecting = on; if (!on) selected.clear(); library(); };
+  $("#selmode").onclick = () => setSelecting(!selecting);
+  if ($("#selall")) $("#selall").onclick = () => { shown.forEach(r => selected.add(r.brand + "/" + r.run)); draw(); };
+  if ($("#seldel")) $("#seldel").onclick = async () => {
+    if (!selected.size) return toast("Select some videos first");
+    if (!confirm(`Move ${selected.size} run${selected.size > 1 ? "s" : ""} to the trash? You can restore them from System → Trash for ${30} days.`)) return;
+    const ids = [], errs = [];
+    for (const k of selected) { const [b, ...r] = k.split("/"); try { ids.push((await del(b, r.join("/"), null, true)).id); } catch (err) { errs.push(err.message); } }
+    selected.clear(); selecting = false;
+    await reload();
+    toast(`Deleted ${ids.length}${errs.length ? ` · ${errs.length} skipped (${errs[0]})` : ""}`, !!errs.length && !ids.length, ids.length ? {label: "Undo", fn: () => undo(ids)} : null);
+    library();
+  };
+  $$("#bf button").forEach(b => b.onclick = () => { filters.brand = b.dataset.b; saveFilters(); $$("#bf button").forEach(x => x.classList.toggle("on", x === b)); draw(); });
   $("#q").oninput = e => { filters.q = e.target.value; draw(); };
-  $("#dr").onchange = e => { filters.drafts = e.target.checked; draw(); };
-  poll(async () => { const before = STATE.runs.length; await refresh(); $("#live").innerHTML = liveStrip(); if (STATE.runs.length !== before) library(); }, 3000);
+  $("#dr").onchange = e => { filters.drafts = e.target.checked; saveFilters(); draw(); };
+  $("#sort").onchange = e => { filters.sort = e.target.value; saveFilters(); draw(); };
+  poll(async () => { const before = STATE.runs.length; await refresh(); $("#live").innerHTML = liveStrip(); if (STATE.runs.length !== before && !selecting) library(); }, 3000);
 }
 
 // ───────────────────────────────────── new video
@@ -403,7 +469,7 @@ function newVideo() {
         <div class="field"><label>Sound design</label><div class="opts">${opt("sfx", "", "Brand default", "")}${opt("sfx", "subtle", "Subtle", "big moments only")}${opt("sfx", "balanced", "Balanced", "")}${opt("sfx", "full", "Full", "everything")}${opt("sfx", "off", "Off", "")}</div></div>
         <div class="row">${[["no_intro", "Skip logo intro"], ["no_outro", "Skip end card"], ["no_direct", "Skip AI director"], ["no_vision", "No vision matching"]].map(([k, t]) => `<label class="switch small"><input type="checkbox" data-sw="${k}"><i></i>${t}</label>`).join("")}</div>
       </div>
-      <div class="row"><button class="btn gold" id="go">Render ▸</button><span class="small faint" id="cmd"></span></div>
+      <div class="row"><button class="btn gold" id="go">Render ▸</button><span class="chip" id="eta" hidden></span><span class="small faint" id="cmd"></span></div>
     </div>`;
   F.mode = "ai";
   const sync = () => {
@@ -415,6 +481,14 @@ function newVideo() {
     if (F.lang) parts.push("--lang", F.lang); if (F.look) parts.push("--look", F.look); if (F.vfx) parts.push("--vfx", F.vfx); if (F.sfx) parts.push("--sfx", F.sfx); if (F.captions) parts.push("-c", F.captions);
     if (F.mode === "ai") parts.push("--candidates", F.candidates);
     $("#cmd").textContent = parts.join(" ");
+    // estimate from your own recent runs: same brand + draft/final first, then any brand
+    const med = a => { const x = [...a].sort((p, q) => p - q); return x.length ? x[Math.floor((x.length - 1) / 2)] : null; };
+    const pick = rs => rs.filter(r => r.per_video && r.draft === !!F.draft).slice(0, 12).map(r => r.per_video);
+    let h = pick(STATE.runs.filter(r => r.brand === F.brand)); if (h.length < 2) h = pick(STATE.runs);
+    const per = med(h), eta = $("#eta");
+    if (per) { const t = per * F.count; eta.hidden = false;
+      eta.textContent = t < 90 ? `≈ ${Math.max(10, Math.round(t / 10) * 10)} s` : `≈ ${Math.round(t / 60)} min`;
+      eta.title = `median of your last ${h.length} ${F.draft ? "drafts" : "finals"} × ${F.count}`; } else eta.hidden = true;
   };
   $(".form").addEventListener("click", e => { const o = e.target.closest(".opt[data-k]"); if (o) { F[o.dataset.k] = o.dataset.v; sync(); }
     const f = e.target.closest("#fmts .opt"); if (f) { const v = f.dataset.f; F.formats = F.formats.includes(v) ? F.formats.filter(x => x !== v) : [...F.formats, v]; sync(); } });
@@ -527,7 +601,8 @@ async function runPage(brand, run, vsel) {
       <div class="top"><div><div class="small"><a href="#/">Library</a> <span class="faint">/ ${esc(cap(brand))}</span></div>
         <h1><span class="serif">${esc(cap(brand))}</span> <span class="muted" style="font-size:18px">· ${esc(runDate(run))}</span></h1>
         <div class="sub">${vs.length} video${vs.length > 1 ? "s" : ""}${m.draft ? " · draft" : ""}${m.elapsed_seconds ? " · made in " + dur(m.elapsed_seconds) : ""}</div></div>
-        <div class="row">${m.review ? `<a class="btn" href="${base}review.html" target="_blank">Review page ↗</a>` : ""}<button class="btn" id="openf">Show in Finder</button></div></div>
+        <div class="row">${m.review ? `<a class="btn" href="${base}review.html" target="_blank">Review page ↗</a>` : ""}<button class="btn" id="openf">Show in Finder</button>
+          <button class="btn bad" id="delrun" title="Move the whole run to the trash">${TRASH_SVG} delete run</button></div></div>
       ${m.draft ? `<div class="live" style="cursor:default"><span class="chip">draft · 540p</span><div style="flex:1"><b>Happy with this cut?</b>
         <div class="small muted">Make the final at full quality — same script, voice, shots and settings, nothing re-decided.</div></div>
         ${(m.picked || []).length && (m.picked || []).length < vs.length ? `<button class="btn" id="finpicked">Final of ★ picked (${m.picked.length})</button>` : ""}
@@ -538,7 +613,8 @@ async function runPage(brand, run, vsel) {
           <div class="fmts">${fm.map((f, i) => { const [w, h] = f.fmt.split(":").map(Number);
             return `<span class="fmt ${i === 0 ? "on" : ""}" data-src="${base + esc(f.file)}" data-fmt="${esc(f.fmt)}"><i style="width:${(13 * w / h).toFixed(1)}px"></i>${esc(f.fmt)}<a href="${base + esc(f.file)}" download onclick="event.stopPropagation()">⤓</a></span>`; }).join("")}</div>
           <div class="row" style="margin-top:12px"><button class="btn ${picked ? "gold" : ""}" id="pick">${picked ? "★ Picked to post" : "☆ Pick to post"}</button>
-            <a class="btn" href="${base + esc(cur.file)}" download>⤓ Download</a></div></div>
+            <a class="btn" href="${base + esc(cur.file)}" download>⤓ Download</a>
+            <button class="btn bad" id="delv" title="Delete this video (Delete key) — undo-able">${TRASH_SVG} delete ${esc(cur.variation)}</button></div></div>
         <div>
           <div class="row">${cur.title ? `<span class="chip">title: ${esc(cur.title)}</span>` : ""}${(cur.labels || []).map(l => `<span class="chip">${esc(l)}</span>`).join("")}
             ${cur.duration ? `<span class="chip">${cur.duration.toFixed(1)}s</span>` : ""}${cur.arabic ? `<span class="chip">عربي</span>` : ""}</div>
@@ -555,6 +631,20 @@ async function runPage(brand, run, vsel) {
     if ($("#finall")) $("#finall").onclick = () => fin(null);
     if ($("#finpicked")) $("#finpicked").onclick = () => fin(m.picked);
     $("#openf").onclick = () => api("/api/open", {method: "POST", body: {brand, run}}).catch(e => toast(e.message, true));
+    const delVideo = async () => {
+      try {
+        const it = await del(brand, run, cur.variation);
+        if (it.kind === "run") { location.hash = "#/"; return; }
+        const i = vs.indexOf(cur); vs.splice(i, 1); m.picked = (m.picked || []).filter(x => x !== cur.variation);
+        cur = vs[Math.min(i, vs.length - 1)]; draw();
+      } catch (e) { toast(e.message, true); }
+    };
+    $("#delv").onclick = delVideo;
+    $("#delrun").onclick = async () => {
+      if (!confirm(`Move this whole run (${vs.length} video${vs.length > 1 ? "s" : ""}) to the trash? Restore it from System → Trash for 30 days.`)) return;
+      try { await del(brand, run); location.hash = "#/"; } catch (e) { toast(e.message, true); }
+    };
+    runKeys = e => { if ((e.key === "Delete" || e.key === "Backspace") && !e.metaKey) { e.preventDefault(); delVideo(); } };
     pane();
   };
   const pane = async () => {
@@ -719,16 +809,36 @@ async function system() {
       <div class="grid">
         <div class="card"><h2>Disk</h2><div class="meter"><i style="width:${pct}%;background:${s.disk.free_gb < 5 ? "var(--bad)" : "var(--gold2)"}"></i></div>
           <div class="small muted" style="margin-top:8px">${s.disk.free_gb} GB free of ${s.disk.total_gb} GB${s.cache_gb != null ? ` · studio cache ${s.cache_gb} GB` : ""}</div></div>
+        <div class="card" id="trashcard"><h2>Trash</h2><div class="small muted">loading…</div></div>
         <div class="card"><h2>Models in Ollama</h2>${s.ollama.models.length ? s.ollama.models.map(m => `<span class="chip" style="margin:3px">${esc(m)}</span>`).join("") : `<span class="faint small">none / offline</span>`}</div>
         <div class="card"><h2>Updates</h2><div class="small muted">Updates pull from GitHub, run checks and roll themselves back if anything fails.</div>
           <div class="row" style="margin-top:10px"><button class="btn sm" id="apply">Update now</button><button class="btn sm ghost" id="rb">Roll back</button></div></div>
       </div></div>`;
   const run = async (path, body, label) => { $("#out").hidden = false; $("#outlog").textContent = label + "…";
     try { const r = await api(path, {method: "POST", body}); $("#outlog").textContent = r.output || "(no output)"; } catch (e) { $("#outlog").textContent = e.message; } };
+  trashCard();
   $("#doc").onclick = () => run("/api/doctor", {}, "Running doctor");
   $("#upd").onclick = () => run("/api/update", {check: true}, "Checking GitHub");
   $("#apply").onclick = () => confirm("Update studio now? It rolls back by itself if checks fail.") && run("/api/update", {check: false}, "Updating");
   $("#rb").onclick = () => confirm("Go back to the version before the last update?") && run("/api/update", {check: false, rollback: true}, "Rolling back");
+}
+
+const gb = b => b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : b >= 1e6 ? Math.round(b / 1e6) + " MB" : Math.max(1, Math.round(b / 1e3)) + " KB";
+async function trashCard() {
+  const el = $("#trashcard"); if (!el) return;
+  let t; try { t = await api("/api/trash"); } catch (e) { el.innerHTML = `<h2>Trash</h2><div class="small muted">${esc(e.message)}</div>`; return; }
+  el.innerHTML = `<h2>Trash</h2>
+    <div class="small muted">${t.items.length ? `${t.items.length} item${t.items.length > 1 ? "s" : ""} · ${gb(t.bytes)} · emptied automatically after ${t.keep_days} days` : "Empty. Deleted videos land here first, so a delete can always be undone."}</div>
+    ${t.items.slice(0, 12).map(i => `<div class="check" style="margin-top:8px"><div style="flex:1;min-width:0"><b>${esc(i.brand)} · ${esc(runDate(i.run))}${i.kind === "variation" ? " · " + esc(i.variation) : " · whole run"}</b>
+      <div class="small faint">${gb(i.bytes || 0)} · deleted ${esc(ago(i.trashed))}</div></div>
+      <button class="btn sm" data-restore="${esc(i.id)}">restore</button><button class="btn sm ghost bad" data-purge="${esc(i.id)}" title="Delete for good">✕</button></div>`).join("")}
+    ${t.items.length > 12 ? `<div class="small faint" style="margin-top:8px">…and ${t.items.length - 12} more</div>` : ""}
+    ${t.items.length ? `<div class="row" style="margin-top:12px"><button class="btn sm bad" id="emptytrash">${TRASH_SVG} empty trash (${gb(t.bytes)})</button></div>` : ""}`;
+  $$("[data-restore]", el).forEach(b => b.onclick = async () => { try { await api(`/api/trash/${b.dataset.restore}/restore`, {method: "POST"}); toast("Restored"); trashCard(); } catch (e) { toast(e.message, true); } });
+  $$("[data-purge]", el).forEach(b => b.onclick = async () => { if (!confirm("Delete this for good? This can't be undone.")) return;
+    const r = await api("/api/trash/empty", {method: "POST", body: {id: b.dataset.purge}}); toast(`Freed ${gb(r.freed)}`); trashCard(); });
+  if ($("#emptytrash")) $("#emptytrash").onclick = async () => { if (!confirm(`Empty the trash and free ${gb(t.bytes)}? This can't be undone.`)) return;
+    const r = await api("/api/trash/empty", {method: "POST", body: {}}); toast(`Freed ${gb(r.freed)}`); trashCard(); };
 }
 
 // ───────────────────────────────────── theme + sidebar (remembered in this browser)
@@ -748,7 +858,11 @@ function setCollapsed(on) { document.body.classList.toggle("collapsed", on); sto
 $("#collapse").onclick = () => setCollapsed(!document.body.classList.contains("collapsed"));
 setCollapsed(read("studio.sidebar", "open") === "collapsed");
 
+let runKeys = null;
+addEventListener("hashchange", () => { runKeys = null; selecting = false; selected.clear(); });
 addEventListener("keydown", e => { if (e.target.matches("input,textarea,select")) return;
+  if (e.key === "Escape" && selecting) { selecting = false; selected.clear(); return library(); }
+  if (runKeys && location.hash.startsWith("#/run/")) runKeys(e);
   if (e.key === "[") return setCollapsed(!document.body.classList.contains("collapsed"));
   const k = {n: "#/new", l: "#/", a: "#/activity", r: "#/insights", b: "#/brands", s: "#/system"}[e.key]; if (k && !e.metaKey && !e.ctrlKey) location.hash = k; });
 route();
