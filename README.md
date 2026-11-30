@@ -85,6 +85,11 @@ wrong passwords lock that device out for 15 minutes. It's plain http, so use it 
 through [Tailscale](https://tailscale.com) (encrypted, free for personal use). Don't port-forward it to the internet.
 On a phone, the dashboard switches to a bottom tab bar.
 
+**Uploads to your cloud:** `./studio storage setup` (or System → Cloud storage) sends footage uploaded from phones and
+your team into a `studio-uploads` folder in Google Drive, iCloud Drive, Dropbox, OneDrive or Box. Studio writes to the
+folder the cloud app syncs, so the app does the uploading. In the cloud app, make that folder *available offline* so
+renders never wait for a download.
+
 **A live link that works anywhere** (4G, work, a client's laptop) through a free Cloudflare tunnel, with no
 router changes:
 

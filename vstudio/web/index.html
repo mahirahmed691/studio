@@ -488,8 +488,10 @@ function newVideo() {
     <div class="form">
       <div class="sect"><h3>1 · Brand</h3><div class="opts" id="brands">${STATE.brands.map(b => opt("brand", b, cap(b), "")).join("")}</div></div>
       <div class="sect"><h3>2 · Footage</h3>
-        <div class="field"><label>Clips folder on this Mac</label><input class="in" id="clips" placeholder="~/Desktop/clips" value="${esc(F.clips)}"><div class="hint">Or drop files below to upload them (copied into studio, original untouched).</div></div>
-        <div class="drop" id="drop">Drop videos or photos here<div class="files" id="files"></div></div>
+        <div class="field"><label>Clips folder on the studio Mac</label><input class="in" id="clips" placeholder="~/Desktop/clips" value="${esc(F.clips)}"><div class="hint" id="uphint">Or upload them below.</div></div>
+        <div class="drop" id="drop" role="button" tabindex="0">Tap to choose videos or photos, or drop them here<div class="files" id="files"></div></div>
+        <input type="file" id="picker" multiple accept="video/*,image/*" hidden>
+        <div class="field" id="earlier" hidden><label>Or reuse an earlier upload</label><select class="in" id="prev"></select></div>
       </div>
       <div class="sect"><h3>3 · Script</h3>
         <div class="opts">${opt("mode", "ai", "AI writes it", "hook tournament picks the best")}${opt("mode", "own", "My script", "one or more, separated by ---")}</div>
@@ -539,17 +541,36 @@ function newVideo() {
   const drop = $("#drop");
   ["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
   ["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
-  drop.addEventListener("drop", async e => {
-    const files = [...e.dataTransfer.files]; if (!files.length) return;
-    if (!F.upload) F.upload = (await api("/api/upload/new", {method: "POST"})).session;
+  const send = async files => {
+    if (!files.length) return;
+    try { if (!F.upload) F.upload = (await api("/api/upload/new", {method: "POST"})).session; }
+    catch (err) { return toast(err.message, true); }
+    let ok = 0;
     for (const [i, f] of files.entries()) {
-      drop.firstChild.textContent = `Uploading ${i + 1} of ${files.length} · ${f.name}`;
+      drop.firstChild.textContent = `Uploading ${i + 1} of ${files.length} · ${f.name} (${Math.max(1, Math.round(f.size / 1e6))} MB)`;
       try { const r = await api(`/api/upload/${F.upload}/${encodeURIComponent(f.name)}`, {method: "PUT", body: f});
-        $("#files").innerHTML = r.files.map(n => `<span class="chip">${esc(n)}</span>`).join(""); }
-      catch (err) { toast(err.message, true); }
+        ok++; $("#files").innerHTML = r.files.map(n => `<span class="chip">${esc(n)}</span>`).join(""); }
+      catch (err) { toast(`${f.name}: ${err.message}`, true); if (/isn't available|not enough/.test(err.message)) break; }
     }
-    drop.firstChild.textContent = "Uploaded — drop more to add"; $("#clips").value = ""; F.clips = ""; sync();
-  });
+    drop.firstChild.textContent = ok ? `Uploaded ${ok} — tap or drop to add more` : "Tap to choose videos or photos, or drop them here";
+    if (ok) { $("#clips").value = ""; F.clips = ""; $("#prev").value = ""; sync(); }
+  };
+  drop.addEventListener("drop", e => send([...e.dataTransfer.files]));
+  drop.onclick = () => $("#picker").click();
+  drop.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("#picker").click(); } };
+  $("#picker").onchange = e => { send([...e.target.files]); e.target.value = ""; };
+  api("/api/storage").then(st => {
+    $("#uphint").textContent = st.configured
+      ? (st.reachable ? `Or upload below: uploads go to ${st.provider} (studio-uploads) and sync from there.`
+                      : `⚠ Uploads are set to ${st.provider}, but it isn't available on the studio Mac right now.`)
+      : "Or upload below: uploads are kept on the studio Mac (set up cloud storage in System).";
+  }).catch(() => {});
+  api("/api/uploads").then(r => {
+    if (!r.uploads.length) return;
+    $("#earlier").hidden = false;
+    $("#prev").innerHTML = `<option value="">—</option>` + r.uploads.map(u => `<option value="${esc(u.id)}">${esc(u.name.replace(/ · [a-f0-9]{12}$/, ""))} · ${u.files} file${u.files > 1 ? "s" : ""}</option>`).join("");
+    $("#prev").onchange = e => { F.upload = e.target.value || null; if (F.upload) { $("#clips").value = ""; F.clips = ""; $("#files").innerHTML = ""; } sync(); };
+  }).catch(() => {});
   $("#go").onclick = async () => {
     const body = {...F, script: F.mode === "own" ? $("#script").value : "", candidates: F.mode === "ai" ? F.candidates : 0};
     if (F.mode === "own" && !body.script.trim()) return toast("Write a script, or let the AI write it", true);
@@ -848,6 +869,7 @@ async function system() {
       <div class="grid">
         <div class="card"><h2>Disk</h2><div class="meter"><i style="width:${pct}%;background:${s.disk.free_gb < 5 ? "var(--bad)" : "var(--gold2)"}"></i></div>
           <div class="small muted" style="margin-top:8px">${s.disk.free_gb} GB free of ${s.disk.total_gb} GB${s.cache_gb != null ? ` · studio cache ${s.cache_gb} GB` : ""}</div></div>
+        <div class="card" id="storagecard"><h2>Cloud storage</h2><div class="small muted">loading…</div></div>
         <div class="card" id="accountscard"><h2>Accounts</h2><div class="small muted">loading…</div></div>
         <div class="card" id="extrascard"><h2>Extras</h2><div class="small muted">loading…</div></div>
         <div class="card" id="trashcard"><h2>Trash</h2><div class="small muted">loading…</div></div>
@@ -857,7 +879,7 @@ async function system() {
       </div></div>`;
   const run = async (path, body, label) => { $("#out").hidden = false; $("#outlog").textContent = label + "…";
     try { const r = await api(path, {method: "POST", body}); $("#outlog").textContent = r.output || "(no output)"; } catch (e) { $("#outlog").textContent = e.message; } };
-  trashCard(); extrasCard(); accountsCard();
+  trashCard(); extrasCard(); accountsCard(); storageCard();
   $("#doc").onclick = () => run("/api/doctor", {}, "Running doctor");
   $("#upd").onclick = () => run("/api/update", {check: true}, "Checking GitHub");
   $("#apply").onclick = () => confirm("Update studio now? It rolls back by itself if checks fail.") && run("/api/update", {check: false}, "Updating");
@@ -865,6 +887,28 @@ async function system() {
 }
 
 const gb = b => b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : b >= 1e6 ? Math.round(b / 1e6) + " MB" : Math.max(1, Math.round(b / 1e3)) + " KB";
+const friendlyPath = p => (p || "").replace(/^.*\/Library\/CloudStorage\/[^/]+\//, "").replace(/^.*\/com~apple~CloudDocs\//, "")
+  .replace(/^\/Users\/[^/]+\//, "~/").split("/").join(" › ");
+async function storageCard() {
+  const el = $("#storagecard"); if (!el) return;
+  if (!ME.user) await whoami();
+  let st; try { st = await api("/api/storage"); } catch (e) { el.innerHTML = `<h2>Cloud storage</h2><div class="small muted">${esc(e.message)}</div>`; return; }
+  const canSet = ME.admin;
+  el.innerHTML = `<h2>Cloud storage</h2>
+    <div class="small muted">Uploads go to <b>${esc(st.provider)}</b>${st.configured ? "" : " (not synced anywhere)"}.
+      ${st.configured && !st.reachable ? `<br><span style="color:var(--bad)">⚠ ${esc(st.provider)} isn't available on this Mac right now: open its app.</span>` : ""}</div>
+    <div class="small faint" style="margin-top:4px;word-break:break-word" title="${esc(st.uploads)}">${esc(friendlyPath(st.uploads))}</div>
+    ${st.detected.map(d => `<div class="check" style="margin-top:8px"><div style="flex:1;min-width:0"><b>${esc(d.provider)}</b>${d.account ? ` <span class="faint small">${esc(d.account)}</span>` : ""}
+        <div class="small faint" style="word-break:break-word" title="${esc(d.path)}">${esc(friendlyPath(d.path))}</div></div>
+        ${st.configured === d.path ? `<span class="chip gold">in use</span>` : canSet ? `<button class="btn sm" data-use="${esc(d.path)}">use this</button>` : ""}</div>`).join("")
+      || `<div class="small muted" style="margin-top:8px">No cloud folders found on this Mac. Install Google Drive, Dropbox or OneDrive for Mac, or turn on iCloud Drive, then reload.</div>`}
+    ${canSet && st.configured ? `<div class="row" style="margin-top:10px"><button class="btn sm ghost" id="localup">keep uploads on this Mac instead</button></div>` : ""}
+    <div class="small faint" style="margin-top:10px">Tip: in the cloud app, make the studio-uploads folder available offline, so renders never wait for a download.</div>`;
+  const set = async path => { try { await api("/api/storage", {method: "POST", body: {path}}); toast(path ? "Uploads now go to the cloud" : "Uploads stay on this Mac"); storageCard(); }
+    catch (e) { toast(e.message, true); } };
+  $$("[data-use]", el).forEach(b => b.onclick = () => set(b.dataset.use));
+  if ($("#localup")) $("#localup").onclick = () => set("");
+}
 async function accountsCard() {
   const el = $("#accountscard"); if (!el) return;
   await whoami();

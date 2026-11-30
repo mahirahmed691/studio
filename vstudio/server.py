@@ -23,7 +23,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from . import __version__, auth, config, extras, results, trash
+from . import __version__, auth, config, extras, results, storage, trash
 
 MEDIA = {".mp4", ".mov", ".m4v", ".jpg", ".jpeg", ".png", ".heic", ".webp", ".gif"}
 VIDEO = {".mp4", ".mov", ".m4v"}
@@ -299,7 +299,7 @@ class Studio:
         self.root = root
         self.inbox = os.path.abspath(os.path.expanduser(inbox or "~/Movies/studio-inbox"))
         self.jobs = Jobs(root)
-        self.uploads = os.path.join(root, ".studio", "uploads")
+        self.uploads = os.path.join(root, ".studio", "uploads")         # default; see storage.uploads_dir()
         self.libraries = library_roots(root, libraries)
         try:
             trash.purge(root, trash.KEEP_DAYS)                 # the trash empties itself after a month
@@ -608,7 +608,7 @@ class Studio:
         if req.get("upload"):
             if not re.fullmatch(r"[a-f0-9]{12}", req["upload"]):
                 raise ValueError("bad upload id")
-            clips = os.path.join(self.uploads, req["upload"])
+            clips = storage.session_dir(self.root, req["upload"], create=False)
         clips = os.path.abspath(os.path.expanduser(clips))
         if not os.path.isdir(clips):
             raise ValueError(f"clips folder not found: {clips}")
@@ -645,16 +645,15 @@ class Studio:
         return self.jobs.submit("render", brand, argv, f"{brand} · {n} video{'s' if n > 1 else ''}"
                                 + (" · draft" if req.get("draft") else ""), meta, prepare)
 
-    def upload(self, session, name, stream, length):
-        if not re.fullmatch(r"[a-f0-9]{12}", session):
-            raise ValueError("bad upload session")
+    def upload(self, session, name, stream, length, user=""):
+        """Save one uploaded file into this session's folder: in your cloud folder if one is set up (it syncs from
+        there), else on this Mac."""
         name = SAFE_NAME.sub("_", os.path.basename(unquote(name))).strip(" .") or "clip"
         if os.path.splitext(name)[1].lower() not in MEDIA:
             raise ValueError(f"{name}: not a video or photo")
-        if shutil.disk_usage(self.root).free - length < 2e9:
+        d = storage.session_dir(self.root, session, user)
+        if shutil.disk_usage(d).free - length < 2e9:
             raise ValueError("not enough free disk for this upload (keeping 2 GB spare)")
-        d = os.path.join(self.uploads, session)
-        os.makedirs(d, exist_ok=True)
         tmp = os.path.join(d, "." + name + ".part")
         left = length
         with open(tmp, "wb") as f:
@@ -1014,6 +1013,10 @@ class Handler(BaseHTTPRequestHandler):
             if a == ["extras"]:
                 return self._send(200, {"packs": extras.packs(S.root), "kits": sorted(extras.kits(S.root)),
                                         "looks": sorted(extras.looks(S.root))})
+            if a == ["storage"]:
+                return self._send(200, storage.status(S.root))
+            if a == ["uploads"]:
+                return self._send(200, {"uploads": storage.recent(S.root)})
             if a == ["trash"]:
                 its = trash.items(S.root)
                 return self._send(200, {"items": its, "bytes": sum(i.get("bytes", 0) for i in its), "keep_days": trash.KEEP_DAYS})
@@ -1067,9 +1070,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, S.run_cli(*args, timeout=900))
             if a == ["upload", "new"]:
                 return self._send(200, {"session": uuid.uuid4().hex[:12]})
+            if a == ["storage"]:
+                if not self.user.get("admin"):
+                    return self._err(403, "only an admin can change where uploads go")
+                path = storage.set_uploads(S.root, (self._body().get("path") or "").strip())
+                return self._send(200, storage.status(S.root) | {"set": path})
         if method == "PUT" and a[:1] == ["upload"] and len(a) == 3:
             n = int(self.headers.get("Content-Length") or 0)
-            return self._send(200, S.upload(a[1], a[2], self.rfile, n))
+            return self._send(200, S.upload(a[1], a[2], self.rfile, n, (self.user or {}).get("name", "")))
         raise KeyError("/".join(parts))
 
     def _file(self, path, base):

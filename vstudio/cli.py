@@ -558,6 +558,53 @@ def cmd_serve(args):
                         lan=args.lan, login=args.login, tunnel=args.tunnel)
 
 
+def cmd_storage(args):
+    """Where uploaded footage goes: ./studio storage [status|setup|set <folder>|off]."""
+    from . import storage
+    try:
+        if args.action == "off":
+            storage.set_uploads(ROOT, "")
+            info("uploads now stay on this Mac (.studio/uploads)")
+            return 0
+        if args.action == "set":
+            if not args.path:
+                die("usage: ./studio storage set <folder>")
+            p = storage.set_uploads(ROOT, args.path)
+            info(f"uploads now go to {p} ({storage.provider_of(p)})")
+            return 0
+        if args.action == "setup":
+            found = storage.detect()
+            ui.banner("storage", "where should uploaded footage go?")
+            if not found:
+                ui.say("No cloud folders found. Install Google Drive, Dropbox or OneDrive for Mac (or turn on iCloud Drive),\n"
+                       "sign in, then run this again. Or: ./studio storage set <any folder>")
+                return 1
+            for i, f in enumerate(found, 1):
+                ui.step(str(i), f"{f['provider']}{(' · ' + f['account']) if f['account'] else ''}  →  {f['path']}")
+            ui.step("0", "this Mac only (.studio/uploads)")
+            pick = input("number: ").strip()
+            if pick == "0":
+                storage.set_uploads(ROOT, "")
+                info("uploads stay on this Mac")
+                return 0
+            if not pick.isdigit() or not 1 <= int(pick) <= len(found):
+                die("pick one of the numbers above")
+            f = found[int(pick) - 1]
+            storage.set_uploads(ROOT, f["path"])
+            info(f"uploads now go to {f['provider']}: {f['path']}")
+            ui.info("tip: in the cloud app, set this folder to 'available offline' so renders never wait for downloads")
+            return 0
+        st = storage.status(ROOT)
+        ui.banner("storage", f"uploads → {st['provider']}")
+        ui.step("folder", st["uploads"] + ("" if st["reachable"] else "   ⚠ not available: is the cloud app running?"))
+        ui.step("free here", f"{st['free_gb']} GB")
+        for f in st["detected"]:
+            ui.step("found", f"{f['provider']}{(' · ' + f['account']) if f['account'] else ''}  →  ./studio storage setup")
+        return 0
+    except ValueError as e:
+        die(str(e))
+
+
 def cmd_users(args):
     """Dashboard accounts: ./studio users [list|add|remove|passwd|admin] <name>."""
     import getpass
@@ -1039,6 +1086,9 @@ def main(argv=None):
     s.add_argument("brand"); s.add_argument("-n", "--count", type=int, default=3); s.add_argument("-s", "--subject")
     s.add_argument("--clips", help="footage folder: write scripts around what you actually filmed")
     s.add_argument("--candidates", type=int, metavar="N", help="hook tournament: write N, keep the best -n (0 = off)")
+    so = sub.add_parser("storage", help="where uploaded footage goes: Google Drive, iCloud, Dropbox, OneDrive, Box or this Mac")
+    so.add_argument("action", nargs="?", choices=["status", "setup", "set", "off"], default="status")
+    so.add_argument("path", nargs="?")
     us = sub.add_parser("users", help="dashboard accounts (for serve --lan/--tunnel): list | add | invite | remove | passwd | admin")
     us.add_argument("action", nargs="?", choices=["list", "add", "invite", "remove", "passwd", "admin"], default="list")
     us.add_argument("name", nargs="?")
@@ -1100,6 +1150,7 @@ def main(argv=None):
     try:
         return {"render": cmd_render, "scripts": cmd_scripts, "watch": cmd_watch, "update": cmd_update, "serve": cmd_serve, "analyze": cmd_analyze, "review": cmd_review,
                 "brands": cmd_brands, "doctor": cmd_doctor, "fonts": cmd_fonts, "looks": cmd_looks,
-                "init": cmd_init, "extras": cmd_extras, "users": cmd_users}[args.cmd](args)
+                "init": cmd_init, "extras": cmd_extras, "users": cmd_users,
+                "storage": cmd_storage}[args.cmd](args)
     except KeyboardInterrupt:
         ui.error("stopped"); return 130
