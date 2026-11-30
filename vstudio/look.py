@@ -5,7 +5,7 @@ import subprocess
 
 import numpy as np
 
-from .util import TAGS, TO_YUV, file_key, to_rgb, tonemap_filters
+from .util import TAGS, TO_YUV, file_key, to_rgb, tonemap_filters, venc
 
 
 def clip_stats(clip, cache_dir):
@@ -107,7 +107,7 @@ def leak_track(path, W, H, fps, dur, windows, seed=3):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     p = subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24",
                         "-s", f"{w}x{h}", "-r", str(fps), "-i", "-", "-vf", f"scale={W}:{H}:flags=bicubic,gblur=sigma=6,{TO_YUV}",
-                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", *TAGS, path],
+                        *venc("inter", 18, W=W, H=H), *TAGS, path],
                        input=frames.tobytes(), capture_output=True)
     if p.returncode != 0:
         raise RuntimeError(p.stderr.decode()[-300:])

@@ -40,6 +40,18 @@ def settings(root):
     return {}
 
 
+def section(root, name):
+    """Any [section] of studio.toml as a dict ({} when missing or unreadable)."""
+    st = os.path.join(root, "studio.toml")
+    if not tomllib or not os.path.exists(st):
+        return {}
+    try:
+        with open(st, "rb") as f:
+            return dict(tomllib.load(f).get(name, {}))
+    except Exception:
+        return {}
+
+
 class Ollama:
     def __init__(self, root):
         self.base, self.model = "http://localhost:11434/v1", ""

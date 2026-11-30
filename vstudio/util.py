@@ -194,3 +194,49 @@ def tonemap_filters(transfer):
                 "zscale=t=bt709:m=bt709:r=tv", "format=yuv420p"]
     # no zimg: approximate (correct matrix + a lift of the flat HLG curve)
     return ["colorspace=all=bt709:iall=bt2020:fast=1", "eq=contrast=1.12:saturation=1.1:gamma=0.92"]
+
+
+# ── video encoder: Apple's hardware encoder (VideoToolbox) where it helps, x264 where quality is seen
+_HW = None
+
+
+def hw_encoder():
+    """True when h264_videotoolbox actually encodes on this machine (checked once with a tiny test encode)."""
+    global _HW
+    if _HW is None:
+        _HW = False
+        if sys.platform == "darwin" or os.environ.get("STUDIO_HW_PROBE"):
+            try:
+                p = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
+                                    "color=c=gray:s=256x256:r=24:d=0.25", "-c:v", "h264_videotoolbox", "-b:v", "2M",
+                                    "-f", "null", "-"], capture_output=True, timeout=30)
+                _HW = p.returncode == 0
+            except (OSError, subprocess.SubprocessError):
+                _HW = False
+    return _HW
+
+
+def encoder_mode():
+    """auto (default) | software | hardware — set in studio.toml [render] encoder, or STUDIO_ENCODER."""
+    m = os.environ.get("STUDIO_ENCODER", "auto").strip().lower()
+    return m if m in ("auto", "software", "hardware") else "auto"
+
+
+def venc(kind="inter", crf=18, preset="veryfast", W=1080, H=1920, draft=False, gop=None):
+    """Video encoder args.
+
+    kind="inter": a file studio encodes again later (shots, effects, slow-mo, intro/outro, reframes).
+    kind="final": what people watch. auto mode uses the M1's hardware encoder for intermediates and drafts
+    (several times faster, almost no CPU or RAM, so an 8 GB Mac stays responsive) at bitrates high enough to
+    be visually lossless before the next encode; finals keep x264 with its tuning unless encoder = "hardware".
+    """
+    mode = encoder_mode()
+    hw = mode != "software" and hw_encoder() and (kind == "inter" or draft or mode == "hardware")
+    g = ["-g", str(gop)] if gop else []
+    if hw:
+        mp = max(0.2, (W * H) / (1080 * 1920))
+        base = 8 if draft else (30 if kind == "inter" else 16)       # Mbit/s at 1080x1920
+        rate = max(3, round(base * mp))
+        return ["-c:v", "h264_videotoolbox", "-b:v", f"{rate}M", "-maxrate", f"{round(rate * 1.5)}M",
+                "-bufsize", f"{rate * 2}M", "-profile:v", "high", "-allow_sw", "1", *g]
+    return ["-c:v", "libx264", "-preset", preset, "-crf", str(crf), *g]

@@ -5,7 +5,7 @@ import random
 
 from . import formats
 from .edit import push_filter
-from .util import TAGS, TO_YUV, StudioError, ffmpeg, file_key, hkey, overlay_ready, probe, to_rgb, warn
+from .util import TAGS, TO_YUV, StudioError, ffmpeg, file_key, hkey, overlay_ready, probe, to_rgb, venc, warn
 
 
 def pick_music(brand, seed=0):
@@ -21,10 +21,19 @@ def _hex(c):
     return "0x" + c.lstrip("#")
 
 
+def final_venc(ctx, W, H):
+    """The deliverable: x264 High with psycho-visual AQ (gradients and texture survive re-encodes) — or the
+    hardware encoder for drafts / when studio.toml says encoder = "hardware"."""
+    v = venc("final", ctx.crf_final, ctx.preset_final, W, H, ctx.draft)
+    if v[1] == "libx264":
+        v += ["-profile:v", "high", "-x264-params", "aq-mode=3:aq-strength=0.9:deblock=-1,-1"]
+    return v
+
+
 def conform(src, dst, ctx, fps):
     ffmpeg(["-i", src, "-vf", f"scale={ctx.W}:{ctx.H}:force_original_aspect_ratio=increase,crop={ctx.W}:{ctx.H},"
-            f"setsar=1,fps={fps},{TO_YUV}", "-an", "-c:v", "libx264", "-preset", ctx.preset,
-            "-crf", str(ctx.crf_shot), *TAGS, dst], ctx.log, "conform clip")
+            f"setsar=1,fps={fps},{TO_YUV}", "-an",
+            *venc("inter", ctx.crf_shot, ctx.preset, ctx.W, ctx.H, ctx.draft), *TAGS, dst], ctx.log, "conform clip")
 
 
 def make_intro(brand, ctx):
@@ -56,8 +65,8 @@ def make_intro(brand, ctx):
             fc += f";[2:v]format=rgba,scale={ctx.W}:{ctx.H},fade=t=in:st=0.55:d=0.5:alpha=1[tg];[l2][tg]overlay=0:0[l3]"
             last = "l3"
         fc += f";[{last}]fade=t=out:st={D - 0.3:.2f}:d=0.3,{TO_YUV}[v]"
-        ffmpeg([*inputs, "-filter_complex", fc, "-map", "[v]", "-t", str(D), "-c:v", "libx264",
-                "-preset", ctx.preset, "-crf", str(ctx.crf_shot), *TAGS, tmp], ctx.log, "intro")
+        ffmpeg([*inputs, "-filter_complex", fc, "-map", "[v]", "-t", str(D),
+                *venc("inter", ctx.crf_shot, ctx.preset, ctx.W, ctx.H, ctx.draft), *TAGS, tmp], ctx.log, "intro")
     os.replace(tmp, out)
     return out
 
@@ -85,7 +94,7 @@ def make_outro(main, v, brand, ctx):
     ffmpeg(["-loop", "1", "-framerate", str(fps), "-t", str(D), "-i", card,
             "-vf", f"scale={W}:{H},{push_filter(0.04, int(D * fps))},setsar=1,"
                    f"fade=t=out:st={D - 0.6:.2f}:d=0.6,{TO_YUV}",
-            "-t", str(D), "-c:v", "libx264", "-preset", ctx.preset, "-crf", str(ctx.crf_shot), *TAGS, out], ctx.log, "outro")
+            "-t", str(D), *venc("inter", ctx.crf_shot, ctx.preset, W, H, ctx.draft), *TAGS, out], ctx.log, "outro")
     return out
 
 
@@ -305,8 +314,13 @@ def finish(main, dst, v, words, brand, ctx, seed=0, music=None, intro=None, sfx=
         amap = ["-map", "[aout]", "-c:a", "aac", "-b:a", "192k", "-ar", "48000"]
 
     ffmpeg([*args, "-filter_complex", ";".join(fc), "-map", "[vout]", *amap,
-            "-c:v", "libx264", "-preset", ctx.preset_final, "-crf", str(ctx.crf_final), "-pix_fmt", "yuv420p",
-            "-profile:v", "high", "-x264-params", "aq-mode=3:aq-strength=0.9:deblock=-1,-1", *TAGS,
+            *final_venc(ctx, W, H), "-pix_fmt", "yuv420p", *TAGS,
             "-r", str(fps), "-t", f"{total:.3f}", "-movflags", "+faststart", dst], ctx.log, "finish")
+    loud = None
+    try:                                                         # second pass: exactly on target, every format
+        from .sound import master
+        loud = master(dst, float(brand.LOUDNESS), ctx.log)
+    except StudioError as e:
+        warn(f"loudness mastering skipped ({str(e).splitlines()[0][:80]})")
     return {"intro": Di, "main": dur, "outro": Do, "total": total, "music": os.path.basename(music) if music else None,
-            "sfx": len(sfx)}
+            "sfx": len(sfx), "loudness": loud}

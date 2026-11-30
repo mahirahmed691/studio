@@ -15,7 +15,7 @@ import shutil
 import subprocess
 import tempfile
 
-from .util import TAGS, TO_YUV, hkey, to_rgb
+from .util import TAGS, TO_YUV, hkey, to_rgb, venc
 
 VERSION = 2
 MODEL_NAME = "depth-anything-v2-small.onnx"
@@ -165,8 +165,8 @@ def read_frames(path):
 def write_frames(frames, fps, dst, ctx):
     h, w = frames[0].shape[:2]
     p = subprocess.Popen(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24",
-                          "-s", f"{w}x{h}", "-r", str(fps), "-i", "-", "-vf", TO_YUV, "-c:v", "libx264",
-                          "-preset", ctx.preset, "-crf", str(ctx.crf_shot), "-g", str(int(round(fps))), *TAGS, dst],
+                          "-s", f"{w}x{h}", "-r", str(fps), "-i", "-", "-vf", TO_YUV,
+                          *venc("inter", ctx.crf_shot, ctx.preset, w, h, getattr(ctx, "draft", False), gop=int(round(fps))), *TAGS, dst],
                          stdin=subprocess.PIPE)
     for f in frames:
         p.stdin.write(f.tobytes())
@@ -492,7 +492,7 @@ def rife_hfr(src, start, length, factor, W, H, src_fps, ctx, root, pre_filters=(
         if p.returncode != 0 or n_out < n_in * 2:
             return None
         ffmpeg(["-framerate", f"{src_fps * factor:.6f}", "-i", os.path.join(b, "%08d.png"), "-vf", TO_YUV,
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "14", *TAGS, out], ctx.log, "rife: encode")
+                *venc("inter", 14, W=W, H=H, draft=getattr(ctx, "draft", False)), *TAGS, out], ctx.log, "rife: encode")
         return out
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

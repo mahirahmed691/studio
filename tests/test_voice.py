@@ -99,6 +99,63 @@ class DeadAir(unittest.TestCase):
         self.assertEqual(voice.tighten(src, os.path.join(d, "same.wav"), b, Log(os.path.join(d, "log"))), 0.0)
 
 
+@unittest.skipUnless(FFMPEG, "ffmpeg missing")
+class Mastering(unittest.TestCase):
+    def test_quiet_and_loud_files_both_land_on_target_and_video_is_untouched(self):
+        from vstudio import sound
+        d = tempfile.mkdtemp()
+        log = Log(os.path.join(d, "log"))
+        for vol, name in (("-30dB", "quiet"), ("0dB", "loud")):
+            p = os.path.join(d, f"{name}.mp4")
+            subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=160x284:r=24:d=4",
+                            "-f", "lavfi", "-i", "anoisesrc=d=4:c=pink:a=0.5:seed=7", "-af", f"volume={vol}", "-c:v", "libx264",
+                            "-c:a", "aac", "-shortest", p], check=True)
+            vbefore = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "stream=codec_name,nb_frames",
+                                      "-of", "csv=p=0", p], capture_output=True, text=True).stdout
+            r = sound.master(p, -14.0, log)
+            self.assertTrue(r["corrected"], name)
+            self.assertAlmostEqual(r["lufs"], -14.0, delta=1.5)
+            self.assertLessEqual(r["tp"], -1.0)
+            vafter = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "stream=codec_name,nb_frames",
+                                     "-of", "csv=p=0", p], capture_output=True, text=True).stdout
+            self.assertEqual(vbefore, vafter)                                   # picture copied, not re-encoded
+            if abs(r["lufs"] + 14) <= 0.5:
+                self.assertFalse(sound.master(p, -14.0, log)["corrected"])     # in spec: left alone
+        silent = os.path.join(d, "silent.mp4")
+        subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=160x284:r=24:d=2",
+                        "-f", "lavfi", "-i", "anullsrc=d=2", "-c:v", "libx264", "-c:a", "aac", "-shortest", silent], check=True)
+        self.assertIsNone(sound.master(silent, -14.0, log))
+
+
+class Encoder(unittest.TestCase):
+    def test_modes(self):
+        from vstudio import util
+        old = os.environ.get("STUDIO_ENCODER"), util._HW
+        try:
+            util._HW = True                                                    # pretend: an M1
+            os.environ["STUDIO_ENCODER"] = "auto"
+            self.assertEqual(util.venc("inter")[1], "h264_videotoolbox")
+            self.assertEqual(util.venc("final")[1], "libx264")                  # finals stay x264 in auto
+            self.assertEqual(util.venc("final", draft=True)[1], "h264_videotoolbox")
+            os.environ["STUDIO_ENCODER"] = "hardware"
+            self.assertEqual(util.venc("final")[1], "h264_videotoolbox")
+            os.environ["STUDIO_ENCODER"] = "software"
+            self.assertEqual(util.venc("inter")[1], "libx264")
+            util._HW = False                                                   # no VideoToolbox: always x264
+            os.environ["STUDIO_ENCODER"] = "hardware"
+            self.assertEqual(util.venc("inter")[1], "libx264")
+            util._HW = True
+            os.environ["STUDIO_ENCODER"] = "auto"
+            hi, lo = util.venc("inter"), util.venc("inter", W=540, H=960, draft=True)
+            self.assertGreater(int(hi[3][:-1]), int(lo[3][:-1]))               # bitrate scales with size and quality
+        finally:
+            if old[0] is None:
+                os.environ.pop("STUDIO_ENCODER", None)
+            else:
+                os.environ["STUDIO_ENCODER"] = old[0]
+            util._HW = old[1]
+
+
 class Estimate(unittest.TestCase):
     def test_median_per_video_from_history(self):
         import json
