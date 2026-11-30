@@ -11,6 +11,7 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import shutil
 import sys
 import time
@@ -554,6 +555,33 @@ def cmd_scripts(args):
 
 def cmd_serve(args):
     from . import server
+    if args.uninstall or args.install:
+        from . import service
+        if args.uninstall:
+            p = service.uninstall()
+            info("always-on dashboard removed" if p else "it wasn't installed")
+            return 0
+        if not (args.tunnel or args.lan):
+            die("--install is for a dashboard other devices use: add --tunnel <name> (or --lan)")
+        from .tunnel import configured
+        if args.tunnel is True and not configured(ROOT)["name"]:
+            ui.warn("a quick tunnel gets a NEW address every time it restarts: for one that never changes, run "
+                    "./studio tunnel setup studio.yourdomain.co.uk first")
+        from . import auth
+        if not auth.Auth(ROOT).has_users():
+            die("add an account first (the dashboard will be reachable from other devices): ./studio users add <name> --admin")
+        fwd = ["--port", str(args.port)] + (["--lan"] if args.lan else []) + (["--login"] if args.login else [])
+        fwd += (["--tunnel"] if args.tunnel is True else ["--tunnel", args.tunnel] if args.tunnel else [])
+        for lib in args.library:
+            fwd += ["--library", lib]
+        p = service.install(ROOT, fwd)
+        ui.banner("dashboard", "always on")
+        ui.step("login item", p)
+        ui.step("runs", "now, at every login, and again after any crash · the tunnel reconnects by itself")
+        ui.step("awake", "the Mac won't sleep while it's plugged in (the screen still can)")
+        ui.step("log", service.log_path())
+        ui.info("stop it with: ./studio serve --uninstall")
+        return 0
     return server.serve(ROOT, port=args.port, inbox=args.inbox, open_browser=not args.no_open, libraries=args.library,
                         lan=args.lan, login=args.login, tunnel=args.tunnel)
 
@@ -605,6 +633,29 @@ def cmd_storage(args):
         die(str(e))
 
 
+def cmd_tunnel(args):
+    """Your own address for the dashboard: ./studio tunnel setup studio.yourdomain.co.uk · ./studio tunnel status."""
+    from . import service, tunnel
+    if args.action == "setup":
+        if not args.hostname:
+            die("usage: ./studio tunnel setup studio.yourdomain.co.uk")
+        ui.banner("tunnel", f"setting up {args.hostname}")
+        try:
+            r = tunnel.setup(ROOT, args.hostname, args.name, say=lambda m: ui.step("·", m))
+        except (RuntimeError, subprocess.SubprocessError) as e:
+            die(str(e))
+        ui.step("address", r["url"])
+        ui.note("next", ["./studio users add <name> --admin      (if you haven't made an account yet)",
+                         "./studio serve --tunnel --install      always on at " + r["url"],
+                         "open " + r["url"] + " on your phone and sign in"])
+        return 0
+    tc = tunnel.configured(ROOT)
+    ui.banner("tunnel", f"https://{tc['hostname']}" if tc["hostname"] else "not set up")
+    ui.step("tunnel", tc["name"] or "—   (./studio tunnel setup studio.yourdomain.co.uk)")
+    ui.step("always on", "yes" if service.running() else "no   (./studio serve --tunnel --install)")
+    return 0
+
+
 def cmd_users(args):
     """Dashboard accounts: ./studio users [list|add|remove|passwd|admin] <name>."""
     import getpass
@@ -628,7 +679,9 @@ def cmd_users(args):
             return 0
         if args.action == "invite":
             tok = A.invite("this mac", args.admin, args.hours, args.name or "")
-            base = (args.url or "").rstrip("/")
+            from .tunnel import configured
+            host = configured(ROOT)["hostname"]
+            base = (args.url or (f"https://{host}" if host else "")).rstrip("/")
             ui.banner("users", "invite link · works once · expires in %d h" % args.hours)
             ui.step("link", f"{base}/join/{tok}" if base else f"<your live link>/join/{tok}")
             if not base:
@@ -1106,6 +1159,10 @@ def main(argv=None):
     s.add_argument("brand"); s.add_argument("-n", "--count", type=int, default=3); s.add_argument("-s", "--subject")
     s.add_argument("--clips", help="footage folder: write scripts around what you actually filmed")
     s.add_argument("--candidates", type=int, metavar="N", help="hook tournament: write N, keep the best -n (0 = off)")
+    tn = sub.add_parser("tunnel", help="your own address for the dashboard (Cloudflare): setup <hostname> | status")
+    tn.add_argument("action", nargs="?", choices=["status", "setup"], default="status")
+    tn.add_argument("hostname", nargs="?", help="e.g. studio.prolificdigitaltech.co.uk")
+    tn.add_argument("--name", default="studio", help="the Cloudflare tunnel's name (default: studio)")
     so = sub.add_parser("storage", help="where uploaded footage goes: Google Drive, iCloud, Dropbox, OneDrive, Box or this Mac")
     so.add_argument("action", nargs="?", choices=["status", "setup", "set", "off"], default="status")
     so.add_argument("path", nargs="?")
@@ -1122,6 +1179,8 @@ def main(argv=None):
     sv.add_argument("--no-open", action="store_true", help="don't open the browser")
     sv.add_argument("--lan", action="store_true", help="open it to other devices (home Wi-Fi, Tailscale): sign-in required")
     sv.add_argument("--login", action="store_true", help="require sign-in even on this Mac")
+    sv.add_argument("--install", action="store_true", help="always on: start at login, restart after crashes, keep the Mac awake")
+    sv.add_argument("--uninstall", action="store_true", help="remove the always-on dashboard")
     sv.add_argument("--tunnel", nargs="?", const=True, metavar="NAME",
                     help="a live https link that works anywhere (Cloudflare; sign-in required). "
                          "No NAME: a free random trycloudflare.com link. NAME: your own named tunnel on your domain")
@@ -1172,6 +1231,6 @@ def main(argv=None):
         return {"render": cmd_render, "scripts": cmd_scripts, "watch": cmd_watch, "update": cmd_update, "serve": cmd_serve, "analyze": cmd_analyze, "review": cmd_review,
                 "brands": cmd_brands, "doctor": cmd_doctor, "fonts": cmd_fonts, "looks": cmd_looks,
                 "init": cmd_init, "extras": cmd_extras, "users": cmd_users,
-                "storage": cmd_storage}[args.cmd](args)
+                "storage": cmd_storage, "tunnel": cmd_tunnel}[args.cmd](args)
     except KeyboardInterrupt:
         ui.error("stopped"); return 130

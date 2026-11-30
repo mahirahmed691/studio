@@ -98,19 +98,21 @@ brew install cloudflared
 ./studio serve --tunnel              # prints https://<random>.trycloudflare.com and copies it
 ```
 
-Sign-in is required, and you need an account before it will start. The link changes each time you run it. For a fixed
-address on your own domain (e.g. `studio.yourdomain.com`, with the domain's DNS on Cloudflare):
+Sign-in is required, and you need an account before it will start. The link changes each time you run it.
+
+**Your own address that never changes** (the domain's DNS must be on Cloudflare, which is free):
 
 ```bash
-cloudflared tunnel login
-cloudflared tunnel create studio
-cloudflared tunnel route dns studio studio.yourdomain.com
-printf 'tunnel: studio\ncredentials-file: %s\ningress:\n  - hostname: studio.yourdomain.com\n    service: http://127.0.0.1:7860\n  - service: http_status:404\n' \
-  "$(ls ~/.cloudflared/*.json | head -1)" > ~/.cloudflared/config.yml
-./studio serve --tunnel studio
+./studio tunnel setup studio.yourdomain.co.uk    # once: Cloudflare sign-in, tunnel, DNS record, saved in studio.toml
+./studio serve --tunnel --install                # always on at https://studio.yourdomain.co.uk
 ```
 
-The Mac has to be on and awake for the link to work: `caffeinate -i ./studio serve --tunnel` keeps it awake while it runs.
+`--install` makes it a login item. It starts now and at every login, launchd restarts it if it ever stops, the tunnel
+reconnects by itself when the network drops, and the Mac won't sleep while it's plugged in (the screen still can).
+`./studio update` restarts it on the new version. `./studio tunnel` shows the status, and `./studio serve --uninstall`
+turns it off. Logs are in `~/Library/Logs/studio/serve.log`.
+
+The Mac has to be on, plugged in and open (a MacBook sleeps when its lid is closed unless it's connected to a monitor).
 
 ### Sharing with clients
 

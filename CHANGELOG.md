@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.12.0
+
+- **Your own address:** `./studio tunnel setup studio.yourdomain.co.uk` signs in to Cloudflare, creates (or reuses) a tunnel, points the hostname at it and saves it. After that, `./studio serve --tunnel` uses it automatically (the named tunnel is pointed straight at the dashboard, so there's no config.yml), and invite links default to it.
+- **Always on:** `./studio serve --tunnel --install` runs the dashboard as a launchd login item. It starts at login, is kept alive (restarted whenever it stops), runs under `caffeinate -is` so a plugged-in Mac doesn't sleep, and runs at normal priority so renders aren't throttled. `--uninstall` removes it.
+- **The tunnel heals itself:** if cloudflared exits (network change, sleep, Cloudflare hiccup), the dashboard restarts it after 5 s, backing off to 60 s while it keeps failing.
+- `./studio update` restarts the always-on dashboard on the new version, unless a render is running (then it says how to restart it afterwards).
+
 ## 1.11.0
 
 - **Client share links with comments:** **share with client** on any video copies a link the client can open with no account. It shows only that video, and they leave comments pinned to the moment they paused ("0:07: swap this shot"). The video's **Comments** tab shows them with the unresolved count: tap a time to jump there, reply (the client sees replies), mark them **done ✓**, or turn a link off. Links last 30 days, only their hash is stored, and they stop working when turned off, when they expire, or when the video is deleted. Client comments are capped per day.

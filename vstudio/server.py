@@ -1371,7 +1371,9 @@ def start_tunnel(port, name=None, on_url=None):
     cf = _cloudflared()
     if not cf:
         raise RuntimeError("cloudflared isn't installed: brew install cloudflared")
-    args = [cf, "tunnel", "--no-autoupdate"] + (["run", name] if name else ["--url", f"http://127.0.0.1:{port}"])
+    # a named tunnel is pointed straight at the dashboard (no config.yml); its hostname comes from the DNS route
+    args = [cf, "tunnel", "--no-autoupdate"] + (["run", "--url", f"http://127.0.0.1:{port}", name] if name
+                                               else ["--url", f"http://127.0.0.1:{port}"])
     p = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
     pat = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
 
@@ -1387,6 +1389,42 @@ def start_tunnel(port, name=None, on_url=None):
                 on_url(None)
     threading.Thread(target=watch, daemon=True).start()
     return p
+
+
+class TunnelKeeper:
+    """Keeps a Cloudflare tunnel up for as long as the dashboard runs: if cloudflared exits (network change, sleep,
+    a Cloudflare hiccup), it starts again, waiting 5 s, then longer (up to a minute) while it keeps failing."""
+
+    def __init__(self, port, name, on_url, say):
+        self.port, self.name, self.on_url, self.say = port, name, on_url, say
+        self.proc, self.stopping, self.restarts = None, False, 0
+
+    def start(self):
+        self.proc = start_tunnel(self.port, self.name, self.on_url)          # raises if cloudflared is missing
+        threading.Thread(target=self._watch, daemon=True).start()
+
+    def _watch(self):
+        wait = 5
+        while not self.stopping:
+            up_since = time.time()
+            self.proc.wait()
+            if self.stopping:
+                return
+            if time.time() - up_since > 300:
+                wait = 5                                          # it had been fine for a while: retry quickly
+            self.restarts += 1
+            self.say(f"tunnel dropped (exit {self.proc.returncode}) — reconnecting in {wait}s")
+            time.sleep(wait)
+            wait = min(60, wait * 2)
+            try:
+                self.proc = start_tunnel(self.port, self.name, self.on_url)
+            except RuntimeError as e:
+                self.say(f"tunnel can't start: {e}")
+
+    def stop(self):
+        self.stopping = True
+        if self.proc and self.proc.poll() is None:
+            self.proc.terminate()
 
 
 def serve(root, port=7860, inbox=None, open_browser=True, libraries=(), lan=False, login=False, tunnel=None):
@@ -1435,6 +1473,16 @@ def serve(root, port=7860, inbox=None, open_browser=True, libraries=(), lan=Fals
     elif login:
         ui.step("sign-in", f"required · {len(Handler.auth.users())} account(s)")
     tunnel_proc = None
+    if tunnel is True:                                          # --tunnel alone: your own address if one is set up
+        from .tunnel import configured
+        tc = configured(root)
+        if tc["name"]:
+            tunnel = tc["name"]
+    fixed = ""
+    if tunnel and tunnel is not True:
+        from .tunnel import configured
+        tc = configured(root)
+        fixed = tc["hostname"] if tc["name"] == tunnel else ""
     if tunnel:
         def told(link):
             if link:
@@ -1443,9 +1491,11 @@ def serve(root, port=7860, inbox=None, open_browser=True, libraries=(), lan=Fals
                     subprocess.run(["pbcopy"], input=link, text=True)
                     ui.info("copied to your clipboard")
             else:
-                ui.step("live link", f"your tunnel {tunnel!r} is connected (its address is the hostname you routed to it)")
+                ui.step("live link", (f"https://{fixed}   (always the same address · sign-in required)" if fixed
+                                      else f"your tunnel {tunnel!r} is connected (its address is the hostname you routed to it)"))
         try:
-            tunnel_proc = start_tunnel(port, None if tunnel is True else tunnel, told)
+            tunnel_proc = TunnelKeeper(port, None if tunnel is True else tunnel, told, lambda m: ui.warn(m))
+            tunnel_proc.start()
             ui.step("sign-in", f"required · {len(Handler.auth.users())} account(s) · 5 wrong passwords lock a visitor out")
         except RuntimeError as e:
             ui.error(str(e))
@@ -1469,7 +1519,7 @@ def serve(root, port=7860, inbox=None, open_browser=True, libraries=(), lan=Fals
     finally:
         httpd.server_close()
         if tunnel_proc:
-            tunnel_proc.terminate()                            # the link dies with the dashboard
+            tunnel_proc.stop()                                 # the link stops with the dashboard
     return 0
 
 
