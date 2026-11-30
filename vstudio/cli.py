@@ -541,15 +541,19 @@ def cmd_watch(args):
         p = watch.uninstall(args.brand)
         ui.step("watch", f"removed login item {p}" if p else "no login item was installed")
         return 0
+    if args.return_videos:
+        base_flags = base + ["--return-videos"]
+    else:
+        base_flags = base
     if args.install:
-        p = watch.install(ROOT, args.brand, inbox, base)
+        p = watch.install(ROOT, args.brand, inbox, base_flags, settle=args.settle)
         ui.note("watch installed", [f"runs at login and restarts if it crashes ({os.path.basename(p)})",
                                     f"drop a folder of clips into {inbox}",
                                     f"log: {os.path.join(inbox, 'watch.log')} · state: status.json",
                                     f"remove: ./studio watch {args.brand} {args.inbox} --uninstall"])
         return 0
     return watch.run(ROOT, args.brand, inbox, base, settle=args.settle, once=args.once,
-                     open_review=not args.no_open)
+                     open_review=not args.no_open, give_back=args.return_videos)
 
 
 def cmd_analyze(args):
@@ -840,6 +844,8 @@ def main(argv=None):
     w.add_argument("--settle", type=float, default=20.0, help="seconds a folder must stay unchanged before rendering")
     w.add_argument("--once", action="store_true", help="render what's there, then exit")
     w.add_argument("--no-open", action="store_true", help="don't open the review page after each job")
+    w.add_argument("--return-videos", action="store_true",
+                   help="copy finished videos into done/<job>/renders (for a shared Google Drive inbox)")
     w.add_argument("--install", action="store_true", help="macOS: start the watcher at login (launchd)")
     w.add_argument("--uninstall", action="store_true", help="remove the login item")
     a = sub.add_parser("analyze", help="score footage")

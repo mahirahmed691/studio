@@ -78,7 +78,7 @@ def _read_json(p, default=None):
 
 def _write_json(p, d):
     os.makedirs(os.path.dirname(p), exist_ok=True)
-    tmp = p + ".tmp"
+    tmp = f"{p}.{os.getpid()}.{threading.get_ident()}.tmp"      # unique: two threads may save the same file
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(d, f, indent=1, ensure_ascii=False)
     os.replace(tmp, p)
@@ -155,7 +155,8 @@ class Jobs:
         return os.path.join(self.dir, jid, name)
 
     def save(self, j):
-        _write_json(self.path(j["id"]), j)
+        with self.lock:
+            _write_json(self.path(j["id"]), j)
 
     def get(self, jid):
         if not re.fullmatch(r"[a-f0-9]{12}", jid or ""):
@@ -170,11 +171,15 @@ class Jobs:
                 out.append(j)
         return sorted(out, key=lambda j: j["created"], reverse=True)
 
-    def submit(self, kind, brand, argv, title, meta=None):
+    def submit(self, kind, brand, argv, title, meta=None, prepare=None):
+        """Queue a job. `prepare(job_dir, job)` writes its inputs and may edit argv — before the worker can see it."""
         jid = uuid.uuid4().hex[:12]
-        j = {"id": jid, "kind": kind, "brand": brand, "argv": argv, "title": title, "state": "queued",
+        j = {"id": jid, "kind": kind, "brand": brand, "argv": list(argv), "title": title, "state": "preparing",
              "created": _now(), "meta": meta or {}}
         os.makedirs(os.path.join(self.dir, jid), exist_ok=True)
+        if prepare:
+            prepare(os.path.join(self.dir, jid), j)
+        j["state"] = "queued"
         self.save(j)
         self.wake.set()
         return j
@@ -200,13 +205,23 @@ class Jobs:
         return sorted(q, key=lambda j: j["created"])[0] if q else None
 
     def _worker(self):
-        while True:
-            j = self._next()
-            if not j:
-                self.wake.wait(2.0)
-                self.wake.clear()
-                continue
-            self._run(j)
+        while True:                                       # this thread must outlive any single bad job
+            try:
+                j = self._next()
+                if not j:
+                    self.wake.wait(2.0)
+                    self.wake.clear()
+                    continue
+                self._run(j)
+            except Exception as e:                        # noqa: BLE001
+                try:
+                    j = self.get(j["id"]) if j else None
+                    if j and j["state"] in ("queued", "running"):
+                        j.update(state="failed", ended=_now(), error=f"dashboard error: {type(e).__name__}: {e}")
+                        self.save(j)
+                except Exception:                         # noqa: BLE001
+                    pass
+                time.sleep(1)
 
     def _run(self, j):
         jid = j["id"]
@@ -510,6 +525,45 @@ class Studio:
         return self.jobs.submit("re-render", brand, argv, f"{brand} · re-cut v{v} of {run}",
                                 {"from": f"{brand}/{run}", "variation": f"v{v}"})
 
+    def make_final(self, brand, run, variations=None):
+        """Re-render a draft at full quality from its saved plans: same scripts, voice, shots and settings."""
+        d, _ = self.locate(brand, run)
+        m, _ = self._manifest(d)
+        if not m or m.get("legacy"):
+            raise ValueError("this run has no saved plans to finish from")
+        vs = [v for v in m["variations"] if v.get("file")]
+        if variations:
+            vs = [v for v in vs if v["variation"] in set(variations)]
+        plans = [(v["variation"], os.path.join(d, f"plan-{v['variation']}.json")) for v in vs]
+        plans = [(n, p) for n, p in plans if os.path.exists(p)]
+        if not plans:
+            raise ValueError("no saved plans for those videos — re-render them with ./studio render")
+        clips_dir = (_read_json(plans[0][1]) or {}).get("clips_dir") or ""
+        if not os.path.isdir(clips_dir):
+            raise ValueError(f"the clips folder is gone: {clips_dir}")
+        st = m.get("settings") or {}
+        argv = ["render", brand, clips_dir, "--use-plan", "", "--no-open", "--no-direct"]   # the approved cut, as is
+        extra = [f for f in str(st.get("FORMATS", "9:16")).replace(" ", "").split(",") if f and f != "9:16"]
+        if extra:
+            argv += ["--formats", ",".join(extra)]
+        for flag, key in (("--lang", "CAPTION_LANG"), ("--sfx", "SFX"), ("-c", "CAPTION_MODE"), ("--look", "LOOK"),
+                          ("--vfx", "VFX")):
+            if st.get(key) not in (None, ""):
+                argv += [flag, str(st[key])]
+        if st.get("INTRO") == "off":
+            argv.append("--no-intro")
+        if st.get("OUTRO") == "off":
+            argv.append("--no-outro")
+        names = ", ".join(n for n, _ in plans)
+        def prepare(jd, job):
+            pd = os.path.join(jd, "plans")
+            os.makedirs(pd, exist_ok=True)
+            for i, (_, p) in enumerate(plans, 1):                 # renumbered: the render reads plan-v1…vN
+                shutil.copy(p, os.path.join(pd, f"plan-v{i}.json"))
+            job["argv"][4] = pd
+        return self.jobs.submit("final", brand, argv, f"{brand} · final of {names} ({run})",
+                                {"from": f"{brand}/{run}", "variations": [n for n, _ in plans]}, prepare)
+
     # renders
     def start_render(self, req):
         brand = req.get("brand")
@@ -542,19 +596,19 @@ class Studio:
                 argv.append("--" + k.replace("_", "-"))
         script = (req.get("script") or "").strip()
         meta = {"clips": clips, "count": n}
-        job = self.jobs.submit("render", brand, argv, f"{brand} · {n} video{'s' if n > 1 else ''}"
-                               + (" · draft" if req.get("draft") else ""), meta)
-        if script:
+        def prepare(jd, job):
+            if not script:
+                return
             parts = [p.strip() for p in re.split(r"^\s*---+\s*$", script, flags=re.M) if p.strip()]
-            sd = self.jobs.path(job["id"], "scripts")
+            sd = os.path.join(jd, "scripts")
             os.makedirs(sd, exist_ok=True)
             for i, p in enumerate(parts, 1):
                 with open(os.path.join(sd, f"script-{i}.txt"), "w", encoding="utf-8") as f:
                     f.write(p + "\n")
             job["argv"] += ["-t", sd]
-            job["argv"][3] = str(max(n, len(parts)))
-            self.jobs.save(job)
-        return job
+            job["argv"][4] = str(max(n, len(parts)))
+        return self.jobs.submit("render", brand, argv, f"{brand} · {n} video{'s' if n > 1 else ''}"
+                                + (" · draft" if req.get("draft") else ""), meta, prepare)
 
     def upload(self, session, name, stream, length):
         if not re.fullmatch(r"[a-f0-9]{12}", session):
@@ -770,6 +824,9 @@ class Handler(BaseHTTPRequestHandler):
             if a[:1] == ["plan"] and len(a) == 4:
                 b = self._body()
                 return self._send(200, S.rerender_plan(a[1], a[2], a[3], b.get("shots") or [], bool(b.get("draft", True))))
+            if a == ["final"]:
+                b = self._body()
+                return self._send(200, S.make_final(b.get("brand", ""), b.get("run", ""), b.get("variations")))
             if a == ["pick"]:
                 b = self._body()
                 return self._send(200, {"picked": S.set_pick(b["brand"], b["run"], b["variation"], bool(b.get("on")))})

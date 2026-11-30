@@ -202,7 +202,23 @@ def free_gb(path):
     return shutil.disk_usage(path).free / 1e9
 
 
-def run(root, brand, inbox_path, base_args=(), settle=20.0, poll=5.0, once=False, open_review=True, timeout=3600):
+def return_videos(res, dst):
+    """Copy finished videos next to the job in done/ — on a shared Drive folder, whoever dropped the clips gets them."""
+    out = res.get("out_dir") or ""
+    if not os.path.isdir(out):
+        return 0
+    rd = os.path.join(dst, "renders")
+    os.makedirs(rd, exist_ok=True)
+    n = 0
+    for f in sorted(os.listdir(out)):
+        if f.endswith(".mp4"):
+            shutil.copy2(os.path.join(out, f), os.path.join(rd, f))
+            n += 1
+    return n
+
+
+def run(root, brand, inbox_path, base_args=(), settle=20.0, poll=5.0, once=False, open_review=True, timeout=3600,
+        give_back=False):
     inbox = Inbox(inbox_path, settle)
     lp = inbox.lock()
     stop = {"now": False}
@@ -235,6 +251,8 @@ def run(root, brand, inbox_path, base_args=(), settle=20.0, poll=5.0, once=False
                 done += 1
                 if ok:
                     inbox.log(f"✓ {name}: {res['ok']}/{res['total']} video(s) in {res['seconds']}s → {res.get('out_dir')}")
+                    if give_back:
+                        inbox.log(f"  ↩ {return_videos(res, dst)} video(s) copied to done/{os.path.basename(dst)}/renders")
                     notify(f"studio: {name}", f"{res['ok']} video(s) ready")
                     if open_review and res.get("review"):
                         open_path(res["review"])
@@ -286,7 +304,8 @@ def plist(root, brand, inbox, base_args=()):
     }
 
 
-def install(root, brand, inbox, base_args=()):
+def install(root, brand, inbox, base_args=(), settle=20.0):
+    base_args = list(base_args) + (["--settle", f"{settle:g}"] if settle != 20.0 else [])
     if platform.system() != "Darwin":
         raise SystemExit("--install sets up a macOS login item (launchd). On Linux, run it under systemd --user instead.")
     os.makedirs(os.path.expanduser(inbox), exist_ok=True)
