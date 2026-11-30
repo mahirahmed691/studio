@@ -114,6 +114,47 @@ class Filters(unittest.TestCase):
         self.assertTrue(ok, err)
 
 
+class ToneMatch(unittest.TestCase):
+    def test_curves_pull_toward_the_reference_within_limits(self):
+        from vstudio.look import tone_curve
+        self.assertIsNone(tone_curve([0.03, 0.45, 0.95], [0.03, 0.45, 0.95]))          # matched: no filter at all
+        cv = tone_curve([0.10, 0.30, 0.70], [0.03, 0.45, 0.95], limit=0.10)             # flat, dark clip vs punchy hero
+        pts = [tuple(map(float, p.split("/"))) for p in cv.split()]
+        self.assertEqual(pts[0], (0.0, 0.0))
+        self.assertEqual(pts[-1], (1.0, 1.0))
+        self.assertTrue(all(b[0] > a[0] and b[1] > a[1] for a, b in zip(pts, pts[1:])))   # strictly increasing
+        self.assertTrue(all(abs(y - x) <= 0.10 + 1e-9 for x, y in pts))                    # never more than the limit
+        mid = dict(pts)[0.3]
+        self.assertGreater(mid, 0.3)                                                       # midtones lifted
+        self.assertLess(dict(pts)[0.1], 0.1)                                               # blacks deepened
+
+    @unittest.skipUnless(FFMPEG, "ffmpeg missing")
+    def test_curve_is_a_valid_ffmpeg_filter(self):
+        from vstudio.look import tone_curve
+        from vstudio.util import to_rgb
+        cv = tone_curve([0.0, 0.2, 1.0], [0.0, 0.5, 1.0])
+        ok, err = runs(f"{to_rgb('gbrp')},curves=all='{cv}',{TO_YUV}")
+        self.assertTrue(ok, err)
+
+
+@unittest.skipUnless(FFMPEG and np is not None, "ffmpeg/numpy missing")
+class Grain(unittest.TestCase):
+    def grain_std(self, level):
+        W, H = 160, 284
+        fc = look.grain_graph("0:v", "o", W, H, 24, 1, 5, 1.6)
+        p = subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i",
+                            f"color=c=0x{level:02x}{level:02x}{level:02x}:s={W}x{H}:r=24:d=1", "-filter_complex", fc,
+                            "-map", "[o]", "-frames:v", "1", "-pix_fmt", "gray", "-f", "rawvideo", "-"], capture_output=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return np.frombuffer(p.stdout, np.uint8).astype(float).std()
+
+    def test_grain_lives_in_the_midtones(self):
+        mid, black, white = self.grain_std(128), self.grain_std(16), self.grain_std(240)
+        self.assertGreater(mid, 1.5)                          # visible on midtones
+        self.assertLess(black, mid / 2.5)                     # deep blacks stay clean
+        self.assertLess(white, mid / 2.5)                     # so do whites
+
+
 class Presets(unittest.TestCase):
     def test_looks_use_the_film_engine(self):
         self.assertEqual(brand('LOOK="golden"\n').GRADE, "golden")

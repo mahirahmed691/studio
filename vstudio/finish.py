@@ -158,8 +158,6 @@ def finish(main, dst, v, words, brand, ctx, seed=0, music=None, intro=None, sfx=
         film += [to_rgb("gbrp16le"), f"lut3d=file='{brand.path('LUT')}':interp=tetrahedral"]
     if brand.VIGNETTE:
         chain.append("vignette=angle=PI/5")
-    if brand.GRAIN and not ctx.draft:
-        chain.append(f"noise=alls={brand.GRAIN}:allf=t")
     if brand.LETTERBOX:
         lb = float(brand.LETTERBOX)
         chain += [f"drawbox=x=0:y=0:w=iw:h=ih*{lb}:color=black:t=fill",
@@ -198,6 +196,9 @@ def finish(main, dst, v, words, brand, ctx, seed=0, music=None, intro=None, sfx=
             last = "leaked"; n += 1
         except Exception as e:
             warn(f"light leaks skipped ({str(e)[:80]})")
+    if brand.GRAIN and not ctx.draft:                          # organic film grain, under the film look
+        fc.append(look.grain_graph(last, "grained", W, H, fps, dur, brand.GRAIN, brand.GRAIN_SIZE, seed=seed + 7))
+        last = "grained"
     fc.append(f"[{last}]{','.join(film + [TO_YUV])}[base]")
 
     gfx = gfx or {}

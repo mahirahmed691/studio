@@ -28,7 +28,7 @@ DEFAULTS = {
     "SFX_KIT": 1, "SFX_KIT_LEVEL": 1.0, "ROOM_TONE": 1, "MUSIC_AUTO": 1, "MUSIC_MOOD": "warm",
     "GLOW": 0.35, "LIGHT_LEAKS": 1, "BEAT_PUNCH": 1, "PUNCH_MAX": 4, "COLOR_MATCH": 1,
     # look
-    "GRADE": "none", "LUT": "", "GRAIN": 5, "VIGNETTE": 1, "LETTERBOX": "", "FADE_IN": 0.4, "FADE_OUT": 0.6,
+    "GRADE": "none", "LUT": "", "GRAIN": 5, "GRAIN_SIZE": 1.6, "VIGNETTE": 1, "LETTERBOX": "", "FADE_IN": 0.4, "FADE_OUT": 0.6,
     # sound
     "MUSIC": "", "MUSIC_VOLUME": 0.35, "DUCK": 1, "SFX_INTRO": "", "SFX_CTA": "", "LOUDNESS": -14.0,
     # captions

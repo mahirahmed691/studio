@@ -82,7 +82,7 @@ def render_shot(sh, frames, brand, ctx, push=None):
     key = hkey(file_key(c.path), c.kind, round(sh.src_in, 3), frames, sh.slow, sh.ramp and sorted(sh.ramp.items()),
                push, sh.push, W, H, fps, ctx.quality, interp, brand.STABILIZE,
                c.analysis.get('shake', 0) >= brand.STAB_THRESHOLD, brand.STAB_SMOOTHING,
-               getattr(ctx, 'color_gains', {}).get(c.id), use_rife, getattr(c, "transfer", ""), _denoise(c, brand), 9)
+               getattr(ctx, 'color_gains', {}).get(c.id), getattr(ctx, 'tone_curves', {}).get(c.id), use_rife, getattr(c, "transfer", ""), _denoise(c, brand), 10)
     out = os.path.join(ctx.cache, "shots", key + ".mp4")
     if os.path.exists(out):
         return out
@@ -108,6 +108,9 @@ def render_shot(sh, frames, brand, ctx, push=None):
     gains = getattr(ctx, "color_gains", {}).get(c.id)
     if gains and any(abs(g - 1) > 0.01 for g in gains):            # match this clip's colour to the hero's
         vf += [to_rgb("gbrp"), f"colorchannelmixer=rr={gains[0]}:gg={gains[1]}:bb={gains[2]}", TO_YUV]
+    curve = getattr(ctx, "tone_curves", {}).get(c.id)
+    if curve:                                                      # ...and its exposure/contrast
+        vf += [to_rgb("gbrp"), f"curves=all='{curve}'", TO_YUV]
     if interp:
         vf.append(f"minterpolate=fps={fps}:mi_mode=blend" if ctx.draft else
                   f"minterpolate=fps={fps}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1")

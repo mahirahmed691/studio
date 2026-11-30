@@ -180,6 +180,9 @@ def cmd_render(args):
     if brand.COLOR_MATCH:
         with ui.status("matching colour across clips…"):
             ctx.color_gains = look.color_gains(clips, os.path.join(ROOT, ".cache"))
+            ctx.tone_curves = look.tone_curves(clips, os.path.join(ROOT, ".cache"))
+        if ctx.tone_curves:
+            ui.step("match", f"exposure/contrast matched on {len(ctx.tone_curves)} of {len(clips)} clips")
     from . import vfx
     ui.step("vfx", vfx.describe(brand, ROOT) + (f" · look {brand.LOOK}" if brand.LOOK != "none" else ""))
     # intro first: its length offsets the music, so cuts can land on the beat

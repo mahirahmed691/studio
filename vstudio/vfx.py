@@ -30,9 +30,9 @@ LOOKS = {   # brand LOOK presets: applied to settings the brand file doesn't set
                    "DOF": "0.6", "VIGNETTE": "1"},
     "clean-luxe": {"GRADE": "luxe", "BEAT_FX": "0.2", "DETAIL": "0.45", "GLOW": "0.2", "LIGHT_LEAKS": "0", "LENS": "0.25", "FLARE": "0.2", "RELIGHT": "0.4",
                    "DOF": "0.5"},
-    "noir":       {"GRADE": "noir", "BEAT_FX": "0.6", "DETAIL": "0.7", "GLOW": "0.3", "LIGHT_LEAKS": "0", "LENS": "0.5", "FLARE": "0.3", "RELIGHT": "0.8",
+    "noir":       {"GRADE": "noir", "GRAIN": "7", "GRAIN_SIZE": "1.9", "BEAT_FX": "0.6", "DETAIL": "0.7", "GLOW": "0.3", "LIGHT_LEAKS": "0", "LENS": "0.5", "FLARE": "0.3", "RELIGHT": "0.8",
                    "DOF": "0.7", "VIGNETTE": "1"},
-    "film":       {"GRADE": "print", "BEAT_FX": "0.35", "DETAIL": "0.4", "GLOW": "0.35", "GRAIN": "8", "LENS": "0.7", "FLARE": "0.4", "RELIGHT": "0.4",
+    "film":       {"GRADE": "print", "BEAT_FX": "0.35", "DETAIL": "0.4", "GLOW": "0.35", "GRAIN": "8", "GRAIN_SIZE": "2.2", "LENS": "0.7", "FLARE": "0.4", "RELIGHT": "0.4",
                    "DOF": "0.5"},
 }
 
