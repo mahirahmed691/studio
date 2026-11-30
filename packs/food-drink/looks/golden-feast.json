@@ -1,0 +1,25 @@
+{
+ "_about": "Big, warm and generous: honey, roasts, glazes and sauces glow. Feasts, grills, honey.",
+ "ev": 0.08,
+ "wb": [
+  1.06,
+  1.0,
+  0.88
+ ],
+ "con": 1.12,
+ "sat": 1.08,
+ "shi": 0.78,
+ "ssh": 0.85,
+ "gold": 0.22,
+ "tsh": [
+  -0.01,
+  0.0,
+  0.015
+ ],
+ "thi": [
+  0.04,
+  0.015,
+  -0.035
+ ],
+ "matte": 0.02
+}

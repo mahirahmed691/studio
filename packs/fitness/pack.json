@@ -1,0 +1,45 @@
+{
+ "name": "Fitness & Wellness Pack",
+ "version": "1.0",
+ "author": "Prolific Digital Tech",
+ "url": "",
+ "description": "Six film looks, four brand kits and 21 sounds for coaches, gyms, supplements and studios.",
+ "sfx_tags": {
+  "thud": [
+   "dumbbell",
+   "barbell",
+   "kettlebell",
+   "deadlift",
+   "slam ball",
+   "weight plate",
+   "weights"
+  ],
+  "squeak": [
+   "basketball",
+   "court",
+   "sneakers on",
+   "pivot"
+  ],
+  "heartbeat": [
+   "heartbeat",
+   "heart rate",
+   "pulse",
+   "final rep",
+   "max effort"
+  ],
+  "whistle": [
+   "whistle",
+   "referee",
+   "start line"
+  ],
+  "swish": [
+   "punch",
+   "jab",
+   "boxing",
+   "swing",
+   "skipping",
+   "jump rope",
+   "kick"
+  ]
+ }
+}

@@ -1,0 +1,51 @@
+{
+ "personal-trainer": {
+  "_header": "Kit: personal trainer or online coach (Fitness & Wellness Pack).",
+  "SUBJECT": "Personal training and online coaching",
+  "KOKORO_VOICE": "bm_george",
+  "SCRIPT_PROMPT": "Write a 15-20 second TikTok voiceover for a personal trainer. Line 1 is a hook under 8 words that calls out a common mistake. Talk like a coach mid-session, direct and encouraging: one tip, why it works, what to do instead. No unrealistic promises. End with a direct call to action.",
+  "ANGLES": "common mistake|one exercise done right|client transformation (with permission)|a day of training|quick home workout|myth busting",
+  "GRADE": "clean-coach",
+  "INTRO_TAGLINE": "Train · Smart · Daily",
+  "CTA_TEXT": "Apply for coaching",
+  "OUTRO_LINES": "Link in bio|Online and in person",
+  "MUSIC_MOOD": "dark"
+ },
+ "gym": {
+  "_header": "Kit: independent gym (Fitness & Wellness Pack).",
+  "SUBJECT": "An independent strength and conditioning gym",
+  "KOKORO_VOICE": "bm_george",
+  "SCRIPT_PROMPT": "Write a 15-20 second TikTok voiceover for an independent gym. Line 1 is a hook under 8 words. Talk like the owner, proud and no-nonsense: the kit, the community, the atmosphere. End with a direct call to action for a free trial.",
+  "ANGLES": "the 6am crew|kit tour|member PB|class in full flow|why we're not a chain gym|first session nerves",
+  "GRADE": "gritty-gym",
+  "INTRO_TAGLINE": "Lift · Push · Belong",
+  "CTA_TEXT": "Claim a free session",
+  "OUTRO_LINES": "Link in bio|No contracts",
+  "MUSIC_MOOD": "dark"
+ },
+ "supplements": {
+  "_header": "Kit: supplements and sports nutrition (Fitness & Wellness Pack).",
+  "SUBJECT": "Sports nutrition and supplements",
+  "SCRIPT_PROMPT": "Write a 15-20 second TikTok voiceover for a sports nutrition brand. Line 1 is a hook under 8 words. Talk like the founder, straight-talking: the taste, how it mixes, what's in it. Never make medical or guaranteed-result claims. End with a direct call to action.",
+  "ANGLES": "taste test|how it mixes|what's in the tub|post-workout routine|new flavour|label explained",
+  "GRADE": "neon-energy",
+  "INTRO_TAGLINE": "Fuel · Train · Repeat",
+  "CTA_TEXT": "Shop the range",
+  "OUTRO_LINES": "Link in bio|Free UK delivery",
+  "MUSIC_MOOD": "dark"
+ },
+ "yoga-studio": {
+  "_header": "Kit: yoga or Pilates studio (Fitness & Wellness Pack).",
+  "SUBJECT": "Yoga and Pilates classes",
+  "KOKORO_VOICE": "bf_emma",
+  "VOICE_STYLE": "story",
+  "SCRIPT_PROMPT": "Write a 20-25 second TikTok voiceover for a yoga or Pilates studio. Line 1 is a calm hook under 10 words. Talk like the teacher, warm and unhurried: the breath, the stretch, how you feel after. Beginners welcome. End with a gentle call to action.",
+  "ANGLES": "first class nerves|one pose explained|morning flow|how you feel after|inside the studio|beginners welcome",
+  "GRADE": "sunrise",
+  "INTRO_TAGLINE": "Breathe · Move · Rest",
+  "CTA_TEXT": "Book your first class",
+  "OUTRO_LINES": "Link in bio|All levels",
+  "MUSIC_MOOD": "warm",
+  "VOICE_SPEED": "0.95"
+ }
+}

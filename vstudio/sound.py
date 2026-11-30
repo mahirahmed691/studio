@@ -95,14 +95,15 @@ def kit_events(shots, brand, cache_dir, gfx=None, intro_len=0.0, main_dur=0.0, o
     return ev
 
 
-def events(shots, brand, sfx_dir, cache_dir, exclude=()):
-    """[(file, seconds on the main timeline, volume)] for this cut."""
+def events(shots, brand, sfx_dir, cache_dir, exclude=(), extra_tags=None):
+    """[(file, seconds on the main timeline, volume)] for this cut. extra_tags: more {tag: words} from packs."""
     out, used, rot = [], set(), {}
     lib = library(sfx_dir, exclude) if brand.SFX_AUTO else {}
+    tag_words = {**TAG_WORDS, **{k: v for k, v in (extra_tags or {}).items() if k not in TAG_WORDS}}
     for i, sh in enumerate(shots):
         text = f"{sh.clip.description} {sh.clip.name}".lower()
         if lib:
-            for tag, words in TAG_WORDS.items():
+            for tag, words in tag_words.items():
                 if tag in lib and any(wd in text for wd in words):
                     # don't repeat the same sound on consecutive shots
                     if i > 0 and (tag, i - 1) in used:

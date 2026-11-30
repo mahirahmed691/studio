@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.9.0
+
+- **Accounts, and the dashboard on your phone:** `./studio serve --lan` opens the dashboard to your home Wi-Fi or Tailscale, and every page, video and API call then needs a sign-in. `./studio users add|list|passwd|remove|admin` manages accounts. Admins can also add people, reset passwords and remove accounts in System → Accounts, and anyone can change their own password or sign out everywhere. The first account can be created on the sign-in page, but only from the studio Mac itself and only while no account exists. Members can't manage accounts or update studio.
+- **Security:** passwords are stored as scrypt hashes, never as text. Session tokens are stored only as a SHA-256 (the files are mode 600). Cookies are HttpOnly and SameSite=Lax, and expire after 30 days. Writes still need the X-Studio header, so other sites can't make requests as you. Five wrong passwords in 15 minutes lock that address out for 15 minutes. The lock is per address, so nobody can lock you out of your own account. A new password, or a removed account, signs those sessions out at once. Pages can't be framed. `serve` without `--lan` is unchanged: this Mac only, no sign-in (`--login` adds one anyway).
+- **Cloud storage for uploads:** System → Cloud storage (or `./studio storage setup`) finds the Google Drive, iCloud Drive, Dropbox, OneDrive and Box folders on the Mac. Pick one, and uploads go into `studio-uploads` there, one folder per upload named by date and who sent it, and sync to the cloud. If the cloud app isn't running, uploads stop with a clear message instead of writing a folder that never syncs. Only admins can change it. It's saved in `studio.toml` `[storage]`, and `./studio storage off` keeps uploads on the Mac.
+- **Uploading from a phone:** the upload box was drag-and-drop only, which phones can't do. Tapping it now opens the photo library. The New video page shows where uploads go and lets you reuse an earlier upload.
+- **Invite links:** admins create a one-time link (System → Accounts → create invite link, or `./studio users invite --url <your link>`). The person opens it, chooses their own username and password, and is signed straight in. Links work once, expire after 48 h, can be revoked, and are stored only as a hash. Guessing invite links counts towards the same lockout as wrong passwords. A taken username or weak password doesn't use up the invite.
+- **Live link:** `./studio serve --tunnel` starts a free Cloudflare quick tunnel and prints (and copies) an `https://…trycloudflare.com` link that works anywhere. `--tunnel <name>` uses your own named tunnel, for a fixed address on your domain. Sign-in is always required, and it won't start without an account. Behind a tunnel, lockouts use the real visitor address (only trusted from a local tunnel), so someone on the internet guessing passwords can't lock you out. Requests relayed by a tunnel can never create the first account.
+- **Phone layout:** a bottom tab bar, two-column library, and no sideways scrolling on any page.
+
 ## 1.8.0
 
 Ready for the public: open source (MIT) with paid extras.
@@ -8,6 +18,10 @@ Ready for the public: open source (MIT) with paid extras.
 - **Extras packs:** `./studio extras install pack.zip` adds film looks, brand kits, sound effects, music and LUTs. Packs are data only: code and anything else that isn't data is never installed, paths can't escape the pack folder, and a bad look file is skipped, never fatal. Pack looks work as `GRADE`, show in `./studio looks` and in the dashboard, and pack sound effects join yours. There's a free Starter Pack (`examples/extras/starter-pack`, `make sample-pack`) that documents the format for anyone making packs. The System page lists installed packs.
 - **Licensing:** MIT `LICENSE`. `THIRD_PARTY.md` lists every tool and model with its licence and whether it can be used commercially. The default vision model is now **Qwen3-VL 4B** (Apache 2.0, fits 8 GB), because Qwen2.5-VL 3B is research-only. Thinking text from Qwen3 models is stripped.
 - **`make public DEST=<clone of the public repo>`** exports a clean snapshot (no private brand files from `.publicignore`, no history, with a secret scan) and commits it there for you to review and push.
+- **Packs can teach studio new sounds:** `pack.json` can declare `sfx_tags` (e.g. `sizzle` → fry, grill, pan), so a pack's `sizzle-1.wav` plays on frying shots. Built-in tags can be added to, never redefined.
+- `make packs` builds the paid packs kept in the private `packs/` folder (left out by `make public`) into `dist/`.
+- **Look preview with many looks:** `./studio looks … --pack <pack>` or `--looks a,b,c` to compare a chosen set. With many looks installed, it shows fewer frames and wraps into labelled rows of 8.
+- Paid packs (private `packs/`): Food & Drink, Fashion & Streetwear, Beauty & Skincare, Fitness & Wellness. Each has 6 looks, 4 kits and 21–27 synthesised, levelled sounds. A test makes sure no pack's trigger words fire on ordinary shots ("fast" in breakfast, "pan" in pancake).
 - README quick start for new users; documented commands use `my-brand`.
 
 ## 1.7.0

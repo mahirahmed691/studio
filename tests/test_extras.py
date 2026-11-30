@@ -88,6 +88,25 @@ class Packs(unittest.TestCase):
         self.assertEqual(filmlook.all_looks(r)["golden"], filmlook.LOOKS["golden"])
 
 
+class SfxTags(unittest.TestCase):
+    def test_packs_add_new_sound_tags_but_cant_redefine_built_ins(self):
+        from types import SimpleNamespace as NS
+        from vstudio import sound
+        r = fresh_root()
+        d = os.path.join(r, "extras", "foods")
+        os.makedirs(os.path.join(d, "sfx"))
+        json.dump({"name": "Foods", "sfx_tags": {"sizzle": ["fry", "grill"], "pour": ["everything"], "bad": "nope"}},
+                  open(os.path.join(d, "pack.json"), "w"))
+        open(os.path.join(d, "sfx", "sizzle-1.wav"), "wb").write(b"RIFF")
+        tags = extras.sfx_tags(r)
+        self.assertEqual(tags, {"sizzle": ("fry", "grill")})                       # pour is built in; bad isn't a list
+        brand = NS(SFX_AUTO=1, SFX_VOLUME=0.5, RAMP_WHOOSH=0)
+        shot = NS(clip=NS(description="burger patty on a hot grill", name="c1.mov"), start=2.0, ramp=None)
+        ev = sound.events([shot], brand, extras.dirs(r, "sfx"), r, (), tags)
+        self.assertEqual([os.path.basename(e[0]) for e in ev], ["sizzle-1.wav"])
+        self.assertEqual(sound.events([shot], brand, extras.dirs(r, "sfx"), r), [])  # without the pack's tags: nothing
+
+
 class Init(unittest.TestCase):
     def run_cli(self, root, *args):
         env = dict(os.environ, STUDIO_ROOT=root, PYTHONPATH=ROOT)

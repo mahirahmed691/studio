@@ -1,0 +1,50 @@
+{
+ "bakery": {
+  "_header": "Kit: bakery (Food & Drink Pack). Bread, pastries, celebration cakes.",
+  "SUBJECT": "Fresh bakes from an independent bakery",
+  "SCRIPT_PROMPT": "Write a 20-25 second TikTok voiceover for an independent bakery. Line 1 is a curiosity hook under 10 words. Talk like the baker, warm and specific: the early start, the smell, the crunch of the crust, the soft middle. Mention one thing that's baked fresh today. End with a direct call to action.",
+  "ANGLES": "curiosity hook|4am behind the scenes|slow-motion tear of a fresh loaf|why supermarket bread goes stale|what sells out first|a regular's order",
+  "GRADE": "bakery-warm",
+  "INTRO_TAGLINE": "Baked · Fresh · Daily",
+  "CTA_TEXT": "Pre-order for tomorrow",
+  "OUTRO_LINES": "Link in bio|Fresh every morning",
+  "MUSIC_MOOD": "warm",
+  "FACTS": "baked fresh every morning|small batches|no preservatives"
+ },
+ "coffee-shop": {
+  "_header": "Kit: coffee shop (Food & Drink Pack). Speciality coffee, brunch, a cosy room.",
+  "SUBJECT": "Speciality coffee from an independent coffee shop",
+  "SCRIPT_PROMPT": "Write a 20-25 second TikTok voiceover for an independent coffee shop. Line 1 is a curiosity hook under 10 words. Talk like the head barista, relaxed and specific: the grind, the pull, the crema, the latte art, the regulars. End with a direct call to action.",
+  "ANGLES": "curiosity hook|the perfect pour in slow motion|what makes a flat white different|the morning rush|a drink only regulars know|meet the team",
+  "GRADE": "espresso",
+  "INTRO_TAGLINE": "Pour · Sip · Stay",
+  "CTA_TEXT": "Come say hi",
+  "OUTRO_LINES": "Open 7 days|Link in bio",
+  "MUSIC_MOOD": "warm",
+  "FACTS": "speciality grade beans|oat milk at no extra cost"
+ },
+ "dessert-shop": {
+  "_header": "Kit: dessert shop (Food & Drink Pack). Cakes, cookies, ice cream, milkcakes, celebration boxes.",
+  "SUBJECT": "Handmade desserts and celebration boxes",
+  "SCRIPT_PROMPT": "Write a 20-25 second TikTok voiceover for a handmade dessert shop. Line 1 is a curiosity hook under 10 words. Talk like the person who makes them, excited and specific: the drizzle, the gooey middle, the first spoonful. Mention ordering for an occasion. End with a direct call to action.",
+  "ANGLES": "curiosity hook|the slow drizzle|cutting into the first slice|building a celebration box|the bestseller|customer reaction",
+  "GRADE": "dessert-pastel",
+  "INTRO_TAGLINE": "Handmade · Sweet · Yours",
+  "CTA_TEXT": "Order your box",
+  "OUTRO_LINES": "Link in bio|Local delivery",
+  "MUSIC_MOOD": "bright",
+  "FACTS": "handmade to order|boxes for birthdays and Eid"
+ },
+ "artisan-food": {
+  "_header": "Kit: artisan food (Food & Drink Pack). Honey, oils, sauces, preserves, spices: products in jars and bottles.",
+  "SUBJECT": "Small-batch artisan food in jars and bottles",
+  "SCRIPT_PROMPT": "Write a 20-25 second TikTok voiceover for a small-batch artisan food brand. Line 1 is a curiosity hook under 10 words. Talk like the founder, proud and specific: where it comes from, how it's made, the texture and taste. One line on why it's different from the supermarket version. End with a direct call to action.",
+  "ANGLES": "curiosity hook|origin story|slow pour close-up|supermarket vs ours|gift idea|how it's made",
+  "GRADE": "golden-feast",
+  "INTRO_TAGLINE": "Small · Batch · Real",
+  "CTA_TEXT": "Order yours today",
+  "OUTRO_LINES": "Link in bio|UK delivery",
+  "MUSIC_MOOD": "warm",
+  "FACTS": "made in small batches|no additives"
+ }
+}

@@ -1,0 +1,25 @@
+{
+ "_about": "Golden crusts, soft shadows, a cosy morning feel. Bread, pastry, cakes.",
+ "ev": 0.06,
+ "wb": [
+  1.04,
+  1.0,
+  0.93
+ ],
+ "con": 1.04,
+ "sat": 1.04,
+ "shi": 0.8,
+ "ssh": 0.88,
+ "gold": 0.14,
+ "tsh": [
+  0.01,
+  0.0,
+  -0.005
+ ],
+ "thi": [
+  0.02,
+  0.01,
+  -0.02
+ ],
+ "matte": 0.04
+}

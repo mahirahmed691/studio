@@ -107,6 +107,45 @@ def looks(root, builtin=()):
     return out
 
 
+def sfx_tags(root):
+    """Extra sound-effect tags from packs' pack.json: {"sfx_tags": {"sizzle": ["sizzl", "fry", "grill"]}}.
+
+    A pack can teach studio new kinds of sound: a file named sizzle-1.wav plays on shots whose description
+    mentions frying or grilling. Built-in tags can't be redefined, only added to."""
+    from .sound import TAG_WORDS
+    out = {}
+    for pk in packs(root):
+        try:
+            meta = json.load(open(os.path.join(root_dir(root), pk["slug"], "pack.json")))
+        except (OSError, ValueError):
+            continue
+        tags = meta.get("sfx_tags") if isinstance(meta, dict) else None
+        if not isinstance(tags, dict):
+            continue
+        for tag, words in tags.items():
+            tag = slug(tag).replace("-", "")
+            if not tag or tag in TAG_WORDS or not isinstance(words, list):
+                continue
+            ws = tuple(str(w).lower()[:40] for w in words if str(w).strip())[:30]
+            if ws:
+                out.setdefault(tag, ws)
+    return out
+
+
+def pack_of_looks(root):
+    """{look name: pack slug} for every look installed from a pack."""
+    out = {}
+    for pk in packs(root):
+        ld = os.path.join(root_dir(root), pk["slug"], "looks")
+        if os.path.isdir(ld):
+            for f in sorted(os.listdir(ld)):
+                if f.endswith(".json"):
+                    n = slug(os.path.splitext(f)[0])
+                    out.setdefault(n, pk["slug"])
+                    out.setdefault(f"{pk['slug']}-{n}", pk["slug"])
+    return out
+
+
 def kits(root):
     """{kit name: path to its .env}."""
     out = {}

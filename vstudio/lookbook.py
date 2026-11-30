@@ -12,6 +12,7 @@ from .util import StudioError, tonemap_filters, to_rgb
 
 W, H = 324, 576                   # 9:16 thumbnails: big enough to judge colour, small enough to be instant
 COLUMNS = ("as shot", "natural", "golden", "luxe", "print", "noir")
+WRAP = 8                          # looks per row when one frame is shown against many looks
 
 
 def pick_frames(clips, n=4):
@@ -65,21 +66,43 @@ def _grade(src, dst, column, brand, cache):
     return dst
 
 
-def columns(brand):
-    cols = list(COLUMNS) + [k for k in filmlook.all_looks(brand.root) if k not in COLUMNS]   # + extras packs' looks
+def columns(brand, only=None, pack=None):
+    """Which looks to compare. only: exact names; pack: that pack's looks. Always 'as shot' and the brand's current
+    grade, so there's something to compare against."""
+    from .extras import pack_of_looks
+    every = filmlook.all_looks(brand.root)
+    if only:
+        unknown = [x for x in only if x not in every and x not in ("as shot", brand.GRADE)]
+        if unknown:
+            raise ValueError(f"unknown look(s): {', '.join(unknown)}")
+        cols = ["as shot"] + [x for x in only if x != "as shot"]
+    elif pack:
+        owner = pack_of_looks(brand.root)
+        mine = [k for k in every if owner.get(k) == pack]
+        if not mine:
+            raise ValueError(f"no looks from a pack called {pack!r}")
+        cols = ["as shot"] + mine
+    else:
+        cols = list(COLUMNS) + [k for k in every if k not in COLUMNS]                    # + extras packs' looks
     if brand.GRADE not in cols and brand.GRADE not in ("none", ""):
         cols.insert(1, brand.GRADE)                     # the brand's current grade, so you compare against it
     return cols
 
 
-def sheet(frames, brand, cache, out, ctx=None, on_tile=None):
+def sheet(frames, brand, cache, out, ctx=None, on_tile=None, cols=None):
     """Grid PNG: one row per frame, one column per look. The brand's current choice is outlined in gold."""
     from PIL import Image, ImageDraw, ImageFont
     os.makedirs(cache, exist_ok=True)
     ctx = ctx or {}
-    cols = columns(brand)
+    cols = cols or columns(brand)
     pad, head = 10, 40
-    grid = Image.new("RGB", (pad + len(cols) * (W + pad), head + len(frames) * (H + pad)), (16, 14, 12))
+    # one frame and many looks: wrap into rows of WRAP, each tile labelled; otherwise frames down, looks across
+    wrap = len(frames) == 1 and len(cols) > WRAP
+    if wrap:
+        ncols, nrows, lab = WRAP, -(-len(cols) // WRAP), 34
+        grid = Image.new("RGB", (pad + ncols * (W + pad), pad + nrows * (H + lab + pad)), (16, 14, 12))
+    else:
+        grid = Image.new("RGB", (pad + len(cols) * (W + pad), head + len(frames) * (H + pad)), (16, 14, 12))
     d = ImageDraw.Draw(grid)
     try:
         font = ImageFont.truetype("/System/Library/Fonts/Supplemental/Arial Bold.ttf", 18)
@@ -89,14 +112,23 @@ def sheet(frames, brand, cache, out, ctx=None, on_tile=None):
         except OSError:
             font = ImageFont.load_default()
     current = brand.GRADE if brand.GRADE not in ("none", "") else "as shot"
-    for j, col in enumerate(cols):
-        x = pad + j * (W + pad)
-        d.text((x + 4, 12), col + ("  ← now" if col == current else ""), fill=(245, 166, 35) if col == current else (230, 226, 220), font=font)
+    label = lambda col: (col + ("  ← now" if col == current else ""),                       # noqa: E731
+                         (245, 166, 35) if col == current else (230, 226, 220))
+    if not wrap:
+        for j, col in enumerate(cols):
+            text, fill = label(col)
+            d.text((pad + j * (W + pad) + 4, 12), text, fill=fill, font=font)
     for i, (c, t) in enumerate(frames):
         src = _frame(c, t, ctx, cache)
         for j, col in enumerate(cols):
             tile = _grade(src, os.path.join(cache, f"{c.id}-{t:.2f}-{col}.png"), col, brand, cache)
-            x, y = pad + j * (W + pad), head + i * (H + pad)
+            if wrap:
+                r, k = divmod(j, WRAP)
+                x, y = pad + k * (W + pad), pad + r * (H + lab + pad) + lab
+                text, fill = label(col)
+                d.text((x + 4, y - lab + 6), text, fill=fill, font=font)
+            else:
+                x, y = pad + j * (W + pad), head + i * (H + pad)
             grid.paste(Image.open(tile).convert("RGB"), (x, y))
             if col == current:
                 d.rectangle([x - 3, y - 3, x + W + 2, y + H + 2], outline=(245, 166, 35), width=3)

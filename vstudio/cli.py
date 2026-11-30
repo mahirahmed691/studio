@@ -202,6 +202,7 @@ def cmd_render(args):
     Di = probe(intro)["duration"] if intro else (brand.INTRO_SECONDS if brand.INTRO == "logo" else 0.0)
     from . import extras
     sfx_dir = [os.path.join(ROOT, "brands", "assets", "sfx")] + extras.dirs(ROOT, "sfx")
+    sfx_tags = extras.sfx_tags(ROOT)
     exclude = {brand.path("SFX_INTRO"), brand.path("SFX_CTA")}
 
     results, previous = [], []
@@ -319,7 +320,7 @@ def cmd_render(args):
                             + f" · fix wording in arabic-v{v}.txt")
                 except (LLMUnavailable, ValueError) as e:
                     warn(f"v{v} Arabic captions skipped — {e}")
-            sfx = sound.events(shots, brand, sfx_dir, os.path.join(ROOT, ".cache"), exclude) if not args.no_finish else []
+            sfx = sound.events(shots, brand, sfx_dir, os.path.join(ROOT, ".cache"), exclude, sfx_tags) if not args.no_finish else []
             title = titles.hook_title(llm, brand, spoken, os.path.join(ROOT, ".cache", "titles")) if not args.no_finish else ""
             gfx = {"title": {"text": title, "start": 0.0, "dur": brand.TITLE_SECONDS} if title else None,
                    "labels": titles.label_events(labels, lines, total) if brand.LABELS else []}
@@ -366,7 +367,7 @@ def cmd_render(args):
                         ui.step(f"v{v} recut", f"{len(fixes)} fix(es) — re-rendering")
                         files = edit.render_shots(shots, brand, ctx, gfx=gfx)
                         main = edit.assemble(files, wav, total, brand, ctx, os.path.join(ctx.stage, f"main-v{v}.mov"))
-                        sfx = sound.events(shots, brand, sfx_dir, os.path.join(ROOT, ".cache"), exclude) + \
+                        sfx = sound.events(shots, brand, sfx_dir, os.path.join(ROOT, ".cache"), exclude, sfx_tags) + \
                             sound.kit_events(shots, brand, os.path.join(ROOT, ".cache"), gfx, Di, total, outro=brand.OUTRO != "off")
                         sfx = sound.thin(sfx, brand.SFX)
                         timing = finish.finish(main, final, v, words, brand, ctx, seed=v, music=music, intro=intro, sfx=sfx, gfx=gfx,
@@ -553,7 +554,105 @@ def cmd_scripts(args):
 
 def cmd_serve(args):
     from . import server
-    return server.serve(ROOT, port=args.port, inbox=args.inbox, open_browser=not args.no_open, libraries=args.library)
+    return server.serve(ROOT, port=args.port, inbox=args.inbox, open_browser=not args.no_open, libraries=args.library,
+                        lan=args.lan, login=args.login, tunnel=args.tunnel)
+
+
+def cmd_storage(args):
+    """Where uploaded footage goes: ./studio storage [status|setup|set <folder>|off]."""
+    from . import storage
+    try:
+        if args.action == "off":
+            storage.set_uploads(ROOT, "")
+            info("uploads now stay on this Mac (.studio/uploads)")
+            return 0
+        if args.action == "set":
+            if not args.path:
+                die("usage: ./studio storage set <folder>")
+            p = storage.set_uploads(ROOT, args.path)
+            info(f"uploads now go to {p} ({storage.provider_of(p)})")
+            return 0
+        if args.action == "setup":
+            found = storage.detect()
+            ui.banner("storage", "where should uploaded footage go?")
+            if not found:
+                ui.say("No cloud folders found. Install Google Drive, Dropbox or OneDrive for Mac (or turn on iCloud Drive),\n"
+                       "sign in, then run this again. Or: ./studio storage set <any folder>")
+                return 1
+            for i, f in enumerate(found, 1):
+                ui.step(str(i), f"{f['provider']}{(' · ' + f['account']) if f['account'] else ''}  →  {f['path']}")
+            ui.step("0", "this Mac only (.studio/uploads)")
+            pick = input("number: ").strip()
+            if pick == "0":
+                storage.set_uploads(ROOT, "")
+                info("uploads stay on this Mac")
+                return 0
+            if not pick.isdigit() or not 1 <= int(pick) <= len(found):
+                die("pick one of the numbers above")
+            f = found[int(pick) - 1]
+            storage.set_uploads(ROOT, f["path"])
+            info(f"uploads now go to {f['provider']}: {f['path']}")
+            ui.info("tip: in the cloud app, set this folder to 'available offline' so renders never wait for downloads")
+            return 0
+        st = storage.status(ROOT)
+        ui.banner("storage", f"uploads → {st['provider']}")
+        ui.step("folder", st["uploads"] + ("" if st["reachable"] else "   ⚠ not available: is the cloud app running?"))
+        ui.step("free here", f"{st['free_gb']} GB")
+        for f in st["detected"]:
+            ui.step("found", f"{f['provider']}{(' · ' + f['account']) if f['account'] else ''}  →  ./studio storage setup")
+        return 0
+    except ValueError as e:
+        die(str(e))
+
+
+def cmd_users(args):
+    """Dashboard accounts: ./studio users [list|add|remove|passwd|admin] <name>."""
+    import getpass
+    from . import auth
+    A = auth.Auth(ROOT)
+
+    def ask():
+        pw = getpass.getpass(f"password for {args.name}: ")
+        if pw != getpass.getpass("again: "):
+            die("the passwords don't match")
+        return pw
+    try:
+        if args.action == "list" or not args.action:
+            us = A.public()
+            ui.banner("users", f"{len(us)} account(s) · .studio/users.json")
+            for u in us:
+                last = time.strftime("%d %b %H:%M", time.localtime(u["last_login"])) if u["last_login"] else "never"
+                ui.step(u["name"], ("admin" if u["admin"] else "member") + f" · last sign-in {last}")
+            if not us:
+                ui.say("No accounts yet. ./studio users add <name> --admin, then ./studio serve --lan")
+            return 0
+        if args.action == "invite":
+            tok = A.invite("this mac", args.admin, args.hours, args.name or "")
+            base = (args.url or "").rstrip("/")
+            ui.banner("users", "invite link · works once · expires in %d h" % args.hours)
+            ui.step("link", f"{base}/join/{tok}" if base else f"<your live link>/join/{tok}")
+            if not base:
+                ui.info("add it to the address people use: e.g. https://xyz.trycloudflare.com/join/… (or pass --url)")
+            return 0
+        if not args.name:
+            die(f"usage: ./studio users {args.action} <name>")
+        if args.action == "add":
+            admin = A.add(args.name, ask(), args.admin)
+            info(f"added {args.name.lower()}" + (" (admin)" if admin else ""))
+        elif args.action == "passwd":
+            A.set_password(args.name, ask())
+            info(f"password changed for {args.name} — signed out everywhere")
+        elif args.action == "remove":
+            A.remove(args.name)
+            info(f"removed {args.name}")
+        elif args.action == "admin":
+            A.set_admin(args.name, not args.revoke)
+            info(f"{args.name} is {'no longer ' if args.revoke else ''}an admin")
+    except KeyError:
+        die(f"no account called {args.name!r}")
+    except auth.AuthError as e:
+        die(str(e))
+    return 0
 
 
 def cmd_update(args):
@@ -695,15 +794,21 @@ def cmd_looks(args):
     with ui.progress("reading footage", len(clips)) as advance:
         for c in clips:
             A.analyze_clip(c, cdir); advance(c.name)
-    frames = lookbook.pick_frames(clips, args.frames)
+    try:
+        cols = lookbook.columns(brand, [x.strip() for x in args.looks.split(",") if x.strip()] if args.looks else None, args.pack)
+    except ValueError as e:
+        die(str(e))
+    n_frames = args.frames if args.frames else (4 if len(cols) <= 8 else 2 if len(cols) <= 16 else 1)
+    if len(cols) > 12 and not (args.looks or args.pack):
+        ui.warn(f"{len(cols)} looks installed: showing 1 frame each. Narrow it with --pack <pack> or --looks a,b,c")
+    frames = lookbook.pick_frames(clips, n_frames)
     ctx = {}
     if brand.COLOR_MATCH:
         ctx = {"gains": look.color_gains(clips, os.path.join(ROOT, ".cache")),
                "curves": look.tone_curves(clips, os.path.join(ROOT, ".cache"))}
     out = os.path.join(ROOT, "output", brand.name, "look-preview.png")
-    cols = lookbook.columns(brand)
     with ui.progress("grading frames", len(frames) * len(cols)) as advance:
-        lookbook.sheet(frames, brand, os.path.join(ROOT, ".cache", "lookbook"), out, ctx, on_tile=advance)
+        lookbook.sheet(frames, brand, os.path.join(ROOT, ".cache", "lookbook"), out, ctx, on_tile=advance, cols=cols)
     ui.step("frames", " · ".join(c.name for c, _ in frames))
     ui.step("strength", f"{brand.GRADE_STRENGTH:g}  (try --strength 0.6 for subtler)")
     info(f"preview: {out}")
@@ -981,10 +1086,25 @@ def main(argv=None):
     s.add_argument("brand"); s.add_argument("-n", "--count", type=int, default=3); s.add_argument("-s", "--subject")
     s.add_argument("--clips", help="footage folder: write scripts around what you actually filmed")
     s.add_argument("--candidates", type=int, metavar="N", help="hook tournament: write N, keep the best -n (0 = off)")
+    so = sub.add_parser("storage", help="where uploaded footage goes: Google Drive, iCloud, Dropbox, OneDrive, Box or this Mac")
+    so.add_argument("action", nargs="?", choices=["status", "setup", "set", "off"], default="status")
+    so.add_argument("path", nargs="?")
+    us = sub.add_parser("users", help="dashboard accounts (for serve --lan/--tunnel): list | add | invite | remove | passwd | admin")
+    us.add_argument("action", nargs="?", choices=["list", "add", "invite", "remove", "passwd", "admin"], default="list")
+    us.add_argument("name", nargs="?")
+    us.add_argument("--admin", action="store_true", help="with add: can manage accounts and update studio")
+    us.add_argument("--revoke", action="store_true", help="with admin: take admin away")
+    us.add_argument("--hours", type=int, default=48, help="with invite: how long the link works (default 48)")
+    us.add_argument("--url", help="with invite: your dashboard's address, e.g. https://studio.example.com")
     sv = sub.add_parser("serve", help="open the dashboard in your browser")
     sv.add_argument("--port", type=int, default=7860)
     sv.add_argument("--inbox", default="~/Movies/studio-inbox", help="drop-folder inbox to show (studio watch)")
     sv.add_argument("--no-open", action="store_true", help="don't open the browser")
+    sv.add_argument("--lan", action="store_true", help="open it to other devices (home Wi-Fi, Tailscale): sign-in required")
+    sv.add_argument("--login", action="store_true", help="require sign-in even on this Mac")
+    sv.add_argument("--tunnel", nargs="?", const=True, metavar="NAME",
+                    help="a live https link that works anywhere (Cloudflare; sign-in required). "
+                         "No NAME: a free random trycloudflare.com link. NAME: your own named tunnel on your domain")
     sv.add_argument("--library", action="append", default=[], metavar="FOLDER",
                     help="also show runs from this output folder (repeatable), e.g. ~/MoneyPrinterTurbo/output")
     u = sub.add_parser("update", help="get the latest version (rolls back if it fails its checks)")
@@ -1011,7 +1131,9 @@ def main(argv=None):
     fo.add_argument("-c", "--captions", help=argparse.SUPPRESS)
     lk = sub.add_parser("looks", help="preview every look on your own frames, side by side (seconds, no render)")
     lk.add_argument("brand"); lk.add_argument("clips")
-    lk.add_argument("--frames", type=int, default=4, help="how many clips to sample (default 4)")
+    lk.add_argument("--frames", type=int, help="how many clips to sample (default: 4, fewer when many looks are installed)")
+    lk.add_argument("--pack", help="only this extras pack's looks (see ./studio extras)")
+    lk.add_argument("--looks", help="only these looks, comma-separated, e.g. golden,espresso,luxe-mono")
     lk.add_argument("--strength", type=float, help="look strength 0–1 (default: brand GRADE_STRENGTH)")
     lk.add_argument("--no-open", action="store_true")
     it = sub.add_parser("init", help="make a new brand (from the example, or an extras kit)")
@@ -1028,6 +1150,7 @@ def main(argv=None):
     try:
         return {"render": cmd_render, "scripts": cmd_scripts, "watch": cmd_watch, "update": cmd_update, "serve": cmd_serve, "analyze": cmd_analyze, "review": cmd_review,
                 "brands": cmd_brands, "doctor": cmd_doctor, "fonts": cmd_fonts, "looks": cmd_looks,
-                "init": cmd_init, "extras": cmd_extras}[args.cmd](args)
+                "init": cmd_init, "extras": cmd_extras, "users": cmd_users,
+                "storage": cmd_storage}[args.cmd](args)
     except KeyboardInterrupt:
         ui.error("stopped"); return 130

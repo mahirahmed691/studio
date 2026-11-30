@@ -1,0 +1,48 @@
+{
+ "name": "Beauty & Skincare Pack",
+ "version": "1.0",
+ "author": "Prolific Digital Tech",
+ "url": "",
+ "description": "Six film looks, four brand kits and 21 sounds for skincare, makeup, salons and wellness brands.",
+ "sfx_tags": {
+  "spray": [
+   "spray",
+   "mist",
+   "perfume",
+   "spritz",
+   "toner",
+   "setting spray",
+   "fragrance"
+  ],
+  "squish": [
+   "cream",
+   "lotion",
+   "moistur",
+   "pump bottle",
+   "squeeze",
+   "balm",
+   "skincare gel"
+  ],
+  "click": [
+   "compact",
+   "lipstick",
+   "palette",
+   "snaps shut",
+   "click"
+  ],
+  "brush": [
+   "brush",
+   "blend",
+   "powder",
+   "sweep",
+   "contour",
+   "blush"
+  ],
+  "drop": [
+   "dropper",
+   "serum",
+   "pipette",
+   "facial oil"
+  ]
+ }
+}

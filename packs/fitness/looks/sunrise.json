@@ -1,0 +1,25 @@
+{
+ "_about": "Golden early-morning warmth. Yoga, Pilates, morning routines, mobility.",
+ "ev": 0.07,
+ "wb": [
+  1.05,
+  1.0,
+  0.9
+ ],
+ "con": 1.02,
+ "sat": 1.02,
+ "shi": 0.78,
+ "ssh": 0.85,
+ "gold": 0.12,
+ "tsh": [
+  0.0,
+  0.0,
+  0.01
+ ],
+ "thi": [
+  0.035,
+  0.015,
+  -0.03
+ ],
+ "matte": 0.04
+}

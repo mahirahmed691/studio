@@ -1,0 +1,25 @@
+{
+ "_about": "Muted sand, stone and warm neutrals. Modest fashion, linen, earth tones.",
+ "ev": 0.05,
+ "wb": [
+  1.04,
+  1.0,
+  0.94
+ ],
+ "con": 1.0,
+ "sat": 0.85,
+ "shi": 0.75,
+ "ssh": 0.8,
+ "gold": 0.1,
+ "tsh": [
+  0.01,
+  0.005,
+  0.0
+ ],
+ "thi": [
+  0.025,
+  0.012,
+  -0.015
+ ],
+ "matte": 0.05
+}

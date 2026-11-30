@@ -1,4 +1,4 @@
-.PHONY: install test test-fast lint fix check release public sample-pack
+.PHONY: install test test-fast lint fix check release public sample-pack packs
 PY ?= .venv/bin/python
 
 install:            ## set up / refresh this machine
@@ -30,3 +30,6 @@ public:             ## make public DEST=~/studio-public — clean snapshot (no p
 
 sample-pack:        ## build dist/starter-pack.zip from examples/extras/starter-pack (the extras format, for sellers)
 	@mkdir -p dist && rm -f dist/starter-pack.zip && cd examples/extras && zip -qr ../../dist/starter-pack.zip starter-pack && echo "dist/starter-pack.zip"
+
+packs:              ## build the paid extras packs in packs/ (private) into dist/
+	@$(PY) packs/build.py

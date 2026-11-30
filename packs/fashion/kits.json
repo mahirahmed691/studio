@@ -1,0 +1,51 @@
+{
+ "streetwear": {
+  "_header": "Kit: streetwear brand (Fashion & Streetwear Pack). Caps, tees, hoodies, drops.",
+  "SUBJECT": "Streetwear: caps, tees and hoodies",
+  "KOKORO_VOICE": "bm_george",
+  "SCRIPT_PROMPT": "Write a 15-20 second TikTok voiceover for an independent streetwear brand. Line 1 is a hook under 8 words. Talk like the founder, confident and direct, never cringe. Mention the fit, the fabric weight, and that drops are limited. End with a direct call to action.",
+  "ANGLES": "drop announcement|how it fits on different builds|fabric close-up|behind the design|styling three ways|restock is live",
+  "GRADE": "street-punch",
+  "INTRO_TAGLINE": "Limited · Drop · Live",
+  "CTA_TEXT": "Shop the drop",
+  "OUTRO_LINES": "Link in bio|Limited run",
+  "MUSIC_MOOD": "dark",
+  "FACTS": "limited runs|heavyweight cotton"
+ },
+ "modest-fashion": {
+  "_header": "Kit: modest fashion (Fashion & Streetwear Pack). Abayas, thobes, modest menswear and womenswear.",
+  "SUBJECT": "Premium modest fashion",
+  "KOKORO_VOICE": "bf_isabella",
+  "SCRIPT_PROMPT": "Write a 20-25 second TikTok voiceover for a premium modest-fashion brand. Line 1 is a curiosity hook under 10 words. Talk like the founder, calm and confident: the cut, the drape, the fabric, how it moves. Mention occasions like Eid, weddings or everyday wear. End with a direct call to action.",
+  "ANGLES": "curiosity hook|how the fabric moves|made in our own workshop|styling for an occasion|the details up close|new collection",
+  "GRADE": "desert-tone",
+  "INTRO_TAGLINE": "Modest · Modern · Made",
+  "CTA_TEXT": "Shop the collection",
+  "OUTRO_LINES": "Link in bio|UK delivery",
+  "MUSIC_MOOD": "warm",
+  "FACTS": "designed in-house|premium fabrics",
+  "CAPTION_LANG": "en"
+ },
+ "boutique": {
+  "_header": "Kit: clothing boutique (Fashion & Streetwear Pack). Independent shop, new-in, styling.",
+  "SUBJECT": "New-in at an independent clothing boutique",
+  "SCRIPT_PROMPT": "Write a 20-25 second TikTok voiceover for an independent clothing boutique. Line 1 is a curiosity hook under 10 words. Talk like the owner showing a friend around: what just came in, how to style it, who it suits. End with a direct call to action.",
+  "ANGLES": "new-in try-on|style one piece three ways|what's selling fast|outfit for the weekend|behind the counter|customer favourites",
+  "GRADE": "studio-clean",
+  "INTRO_TAGLINE": "New · In · Now",
+  "CTA_TEXT": "Shop new-in",
+  "OUTRO_LINES": "Link in bio|Visit the shop",
+  "MUSIC_MOOD": "bright"
+ },
+ "accessories": {
+  "_header": "Kit: accessories (Fashion & Streetwear Pack). Jewellery, bags, watches, caps.",
+  "SUBJECT": "Handpicked accessories",
+  "SCRIPT_PROMPT": "Write a 15-20 second TikTok voiceover for an accessories brand. Line 1 is a hook under 8 words. Talk like the founder, close and specific: the weight, the finish, the clasp, how it catches the light. Mention it makes a good gift. End with a direct call to action.",
+  "ANGLES": "unboxing|close-up details|how to wear it|gift idea|the finish in sunlight|bestseller",
+  "GRADE": "luxe-mono",
+  "INTRO_TAGLINE": "Detail · Finish · Yours",
+  "CTA_TEXT": "Shop now",
+  "OUTRO_LINES": "Link in bio|Gift wrapped",
+  "MUSIC_MOOD": "dark"
+ }
+}
