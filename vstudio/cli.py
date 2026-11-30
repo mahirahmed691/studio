@@ -669,6 +669,41 @@ def cmd_fonts(args):
     return 0
 
 
+def cmd_looks(args):
+    """Your real frames through every look, side by side: pick a look in seconds, not a render."""
+    from . import lookbook
+    brand = _brand(args.brand, args)
+    if args.strength is not None:
+        brand.GRADE_STRENGTH = max(0.0, min(1.0, args.strength))
+    ui.banner(f"looks · {brand.name}", args.clips)
+    tmp = os.path.join(ROOT, ".cache", "tmp"); os.makedirs(tmp, exist_ok=True)
+    log = Log(os.path.join(tmp, "looks.log"))
+    clips, _ = scan(os.path.abspath(os.path.expanduser(args.clips)), tmp, brand, log)
+    if not clips:
+        die(f"no usable clips in {args.clips}")
+    cdir = os.path.join(ROOT, ".cache", "analysis"); os.makedirs(cdir, exist_ok=True)
+    with ui.progress("reading footage", len(clips)) as advance:
+        for c in clips:
+            A.analyze_clip(c, cdir); advance(c.name)
+    frames = lookbook.pick_frames(clips, args.frames)
+    ctx = {}
+    if brand.COLOR_MATCH:
+        ctx = {"gains": look.color_gains(clips, os.path.join(ROOT, ".cache")),
+               "curves": look.tone_curves(clips, os.path.join(ROOT, ".cache"))}
+    out = os.path.join(ROOT, "output", brand.name, "look-preview.png")
+    cols = lookbook.columns(brand)
+    with ui.progress("grading frames", len(frames) * len(cols)) as advance:
+        lookbook.sheet(frames, brand, os.path.join(ROOT, ".cache", "lookbook"), out, ctx, on_tile=advance)
+    ui.step("frames", " · ".join(c.name for c, _ in frames))
+    ui.step("strength", f"{brand.GRADE_STRENGTH:g}  (try --strength 0.6 for subtler)")
+    info(f"preview: {out}")
+    ui.note("use one", [f'GRADE="golden" in brands/{brand.name}.env (or Brands → Look in the dashboard)',
+                        f"or one render: ./studio render {brand.name} {args.clips} --look golden"])
+    if not args.no_open:
+        open_path(out)
+    return 0
+
+
 def cmd_review(args):
     d = os.path.join(ROOT, "output", args.brand)
     if not os.path.isdir(d):
@@ -881,6 +916,11 @@ def main(argv=None):
     fo = sub.add_parser("fonts", help="preview caption typography, or list fonts to install")
     fo.add_argument("brand", nargs="?"); fo.add_argument("--install", action="store_true")
     fo.add_argument("-c", "--captions", help=argparse.SUPPRESS)
+    lk = sub.add_parser("looks", help="preview every look on your own frames, side by side (seconds, no render)")
+    lk.add_argument("brand"); lk.add_argument("clips")
+    lk.add_argument("--frames", type=int, default=4, help="how many clips to sample (default 4)")
+    lk.add_argument("--strength", type=float, help="look strength 0–1 (default: brand GRADE_STRENGTH)")
+    lk.add_argument("--no-open", action="store_true")
     sub.add_parser("brands", help="list brands + validate settings")
     sub.add_parser("doctor", help="check dependencies")
     args = ap.parse_args(argv)
@@ -888,6 +928,6 @@ def main(argv=None):
         die("--count must be 1–20")
     try:
         return {"render": cmd_render, "scripts": cmd_scripts, "watch": cmd_watch, "update": cmd_update, "serve": cmd_serve, "analyze": cmd_analyze, "review": cmd_review,
-                "brands": cmd_brands, "doctor": cmd_doctor, "fonts": cmd_fonts}[args.cmd](args)
+                "brands": cmd_brands, "doctor": cmd_doctor, "fonts": cmd_fonts, "looks": cmd_looks}[args.cmd](args)
     except KeyboardInterrupt:
         ui.error("stopped"); return 130

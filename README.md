@@ -77,6 +77,7 @@ Use `--vfx off` for a plain edit.
 ### The look
 
 `--look golden` (or `GRADE="golden"`) runs every final through the film look engine, a procedural 3D LUT with highlight roll-off, print-film colour and a honey-amber boost. The other looks are `luxe`, `print`, `noir` and `natural`. Finals also get Rec.709 colour tags, iPhone HDR tone-mapping, clarity and sharpening (`DETAIL`), auto denoise on dark clips (`DENOISE`), exposure and contrast matched across clips (`COLOR_MATCH`), organic grain (`GRAIN`, `GRAIN_SIZE`), hits on the beat (`BEAT_FX`) and a glint across the title (`TITLE_GLINT`).
+Not sure which? `./studio looks honey ~/Desktop/honey-clips` shows your own frames in every look, side by side, in seconds.
 If your brand file sets `GRADE` itself, that wins over `--look`, so remove the line or set it to the look you want.
 
 ## Posting

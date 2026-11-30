@@ -213,6 +213,29 @@ class Language(unittest.TestCase):
         self.assertEqual(say("one two three four five", 3), ["one two three", "four five"])
 
 
+@unittest.skipUnless(FFMPEG, "ffmpeg missing")
+class LookPreview(unittest.TestCase):
+    def test_sheet_has_a_tile_per_frame_and_look(self):
+        from PIL import Image
+        from vstudio import lookbook
+        d = tempfile.mkdtemp()
+        clip = os.path.join(d, "hero-pour.mp4")
+        subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=540x960:r=24:d=2",
+                        "-pix_fmt", "yuv420p", clip], check=True)
+        c = types.SimpleNamespace(id="c1", name="hero-pour.mp4", path=clip, kind="video", duration=2.0, hero=True,
+                                  quality=1.0, analysis={}, transfer="")
+        b = brand('GRADE="warm"\n')
+        frames = lookbook.pick_frames([c], 4)
+        self.assertEqual(len(frames), 1)
+        out = os.path.join(d, "sheet.png")
+        lookbook.sheet(frames, b, os.path.join(d, "cache"), out)
+        cols = lookbook.columns(b)
+        self.assertIn("warm", cols)                                  # the brand's current grade is shown to compare
+        im = Image.open(out)
+        self.assertEqual(im.size[0], 10 + len(cols) * (lookbook.W + 10))
+        self.assertEqual(im.size[1], 40 + lookbook.H + 10)
+
+
 class Presets(unittest.TestCase):
     def test_looks_use_the_film_engine(self):
         self.assertEqual(brand('LOOK="golden"\n').GRADE, "golden")
