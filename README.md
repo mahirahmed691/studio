@@ -35,6 +35,25 @@ With `--from`, it copies your brand files and assets, links the Kokoro voice (no
 Your brand files (`brands/*.env`) are in git, so changes to them are versioned too. Commit them when you're happy with them.
 Media in `brands/assets/` stays local and is git-ignored.
 
+## Dashboard
+
+```bash
+./studio serve        # opens http://127.0.0.1:7860
+```
+
+| Page | What it's for |
+|---|---|
+| Library | every video as a gallery: filter by brand, search hooks, see what's rendering |
+| New video | the render form (clips path or drag-and-drop, script or hook tournament, formats, Arabic, sound) |
+| Activity | the queue: live progress, ETA, logs, stop/retry, drop-folder inbox, disk |
+| Run page | player with format switcher, script plus Arabic, caption copy, pick-to-post, **shot editor** (swap clips and re-cut), **results** entry |
+| Results | what performed, by angle, hook score, caption style, platform, format and language; best openings feed the script writer |
+| Brands | every setting as a form, validated before saving, comments kept, commit to git in one click |
+| System | health, doctor, updates and rollback |
+
+Dark, light or "match my Mac" sits at the bottom of the sidebar. `[` collapses the sidebar, and N, L, A, R, B and S jump between pages.
+The dashboard only listens on this Mac. Renders run one at a time as separate processes, with logs in `.studio/jobs/`.
+
 ## Daily use
 
 ```bash

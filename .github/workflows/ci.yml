@@ -24,6 +24,15 @@ jobs:
       - run: ruff check .
       - name: shell scripts parse
         run: for f in studio install.sh setup-voice.sh make-video.sh; do bash -n "$f"; done
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - name: dashboard JavaScript parses
+        run: |
+          python - <<'PY'
+          s = open("vstudio/web/index.html").read()
+          open("/tmp/dash.js", "w").write(s[s.rindex("<script>") + 8:s.rindex("</script>")])
+          PY
+          node --check /tmp/dash.js
 
   test:
     needs: lint
@@ -67,6 +76,16 @@ jobs:
                       bad += 1; print("FAIL", f, e)
           sys.exit(bad)
           PY
+      - name: dashboard smoke
+        if: runner.os == 'Linux'
+        env: { STUDIO_PLAIN: "1" }
+        run: |
+          ./studio serve --no-open --port 7899 & pid=$!
+          for i in $(seq 1 20); do curl -fs 127.0.0.1:7899/api/state >/dev/null && break; sleep 0.5; done
+          curl -fs 127.0.0.1:7899/ | grep -q 'id="collapse"'
+          curl -fs 127.0.0.1:7899/api/brands/honey | python -c "import json,sys; assert json.load(sys.stdin)['groups']"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example' 127.0.0.1:7899/api/state)" = 421
+          kill $pid
       - name: CLI smoke
         env: { STUDIO_PLAIN: "1" }
         run: ./studio --help >/dev/null && ./studio brands && ./studio doctor || true

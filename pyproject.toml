@@ -24,6 +24,9 @@ studio = "vstudio.cli:main"
 [tool.setuptools]
 packages = ["vstudio"]
 
+[tool.setuptools.package-data]
+vstudio = ["web/*.html"]
+
 [tool.setuptools.dynamic]
 version = { attr = "vstudio.__version__" }
 

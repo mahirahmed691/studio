@@ -20,6 +20,19 @@ class Log:
         self.f = open(path, "a", encoding="utf-8") if path else None
         self.t0 = time.time()
         self.stages = {}
+        self.v, self.count = 0, 1                         # current variation, for progress events
+        self.progress = os.environ.get("STUDIO_PROGRESS_FILE")
+
+    def event(self, **kw):
+        """One JSON line per stage change → the dashboard's live progress (STUDIO_PROGRESS_FILE)."""
+        if not self.progress:
+            return
+        kw.update(t=round(time.time(), 2), v=self.v, count=self.count)
+        try:
+            with open(self.progress, "a", encoding="utf-8") as f:
+                f.write(json.dumps(kw) + "\n")
+        except OSError:
+            pass
 
     def write(self, msg):
         if self.f:
@@ -44,11 +57,13 @@ class _Stage:
     def __enter__(self):
         self.t = time.time()
         self.log.write(f"── stage {self.name} start")
+        self.log.event(stage=self.name, state="start")
 
     def __exit__(self, *exc):
         dt = time.time() - self.t
         self.log.stages[self.name] = round(self.log.stages.get(self.name, 0) + dt, 2)
         self.log.write(f"── stage {self.name} {'failed' if exc[0] else 'done'} in {dt:.1f}s")
+        self.log.event(stage=self.name, state="failed" if exc[0] else "done", seconds=round(dt, 2))
 
 
 def info(msg):

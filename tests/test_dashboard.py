@@ -1,0 +1,157 @@
+"""Dashboard: API, security rails, brand editing, results loop. No renders — those are covered end-to-end elsewhere."""
+import http.client
+import json
+import os
+import shutil
+import sys
+import tempfile
+import threading
+import unittest
+from http.server import ThreadingHTTPServer
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, ROOT)
+
+from vstudio import config, results, server   # noqa: E402
+
+
+def make_root():
+    d = tempfile.mkdtemp()
+    os.makedirs(os.path.join(d, "brands"))
+    shutil.copy(os.path.join(ROOT, "brands", "honey.env"), os.path.join(d, "brands", "honey.env"))
+    run = os.path.join(d, "output", "honey", "20261130-120000")
+    os.makedirs(run)
+    with open(os.path.join(run, "manifest.json"), "w") as f:
+        json.dump({"brand": "honey", "draft": False, "settings": {"CAPTION_LANG": "en"}, "variations": [
+            {"variation": "v1", "file": "honey-v1.mp4", "cover": "cover-v1.jpg", "script": "Line one.\nLine two.",
+             "angle": "origin story", "hook_score": 8.2, "formats": [{"fmt": "9:16", "file": "honey-v1.mp4"},
+                                                                      {"fmt": "1:1", "file": "honey-v1-1x1.mp4"}]}]}, f)
+    with open(os.path.join(run, "honey-v1.mp4"), "wb") as f:
+        f.write(bytes(range(256)) * 40)                       # 10 240 bytes of "video"
+    failed = os.path.join(d, "output", "honey", "20261130-130000")
+    os.makedirs(failed)
+    with open(os.path.join(failed, "manifest.json"), "w") as f:
+        json.dump({"brand": "honey", "variations": [{"variation": "v1", "error": "boom"}]}, f)
+    return d
+
+
+class DashboardAPI(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.root = make_root()
+        server.Handler.studio = server.Studio(cls.root, inbox=os.path.join(cls.root, "inbox"))
+        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        cls.port = cls.httpd.server_address[1]
+        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+
+    def req(self, method, path, body=None, headers=None, raw=False):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        h = {"X-Studio": "1", "Content-Type": "application/json"}
+        h.update(headers or {})
+        c.request(method, path, body=json.dumps(body) if isinstance(body, dict) else body, headers=h)
+        r = c.getresponse()
+        data = r.read()
+        c.close()
+        return r.status, (data if raw else json.loads(data or b"{}")), dict(r.getheaders())
+
+    def test_page_and_state(self):
+        code, html, _ = self.req("GET", "/", raw=True)
+        self.assertEqual(code, 200)
+        self.assertIn(b'data-theme', html)                     # theme switcher ships
+        self.assertIn(b'id="collapse"', html)                  # collapsible sidebar ships
+        code, st, _ = self.req("GET", "/api/state")
+        self.assertEqual(code, 200)
+        self.assertEqual(st["brands"], ["honey"])
+        self.assertEqual(len(st["runs"]), 1)                    # the failed run isn't in the gallery
+        r = st["runs"][0]
+        self.assertEqual((r["best_hook"], r["formats"]), (8.2, ["1:1", "9:16"]))
+
+    def test_security_rails(self):
+        code, _, _ = self.req("GET", "/api/state", headers={"Host": "evil.example"})
+        self.assertEqual(code, 421)                             # DNS-rebinding guard
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        c.request("POST", "/api/pick", body="{}", headers={"Content-Type": "application/json"})
+        self.assertEqual(c.getresponse().status, 403)           # writes need X-Studio
+        c.close()
+        for p in ("/files/../brands/honey.env", "/files/honey/..%2F..%2Fbrands%2Fhoney.env", "/assets/../output/x"):
+            code, _, _ = self.req("GET", p)
+            self.assertEqual(code, 404, p)                       # no path traversal
+
+    def test_video_range_requests(self):
+        code, body, h = self.req("GET", "/files/honey/20261130-120000/honey-v1.mp4", headers={"Range": "bytes=100-199"}, raw=True)
+        self.assertEqual(code, 206)
+        self.assertEqual(len(body), 100)
+        self.assertEqual(h["Content-Range"], "bytes 100-199/10240")
+        self.assertEqual(body[0], 100)
+
+    def test_brand_edit_validates_and_keeps_comments(self):
+        code, err, _ = self.req("POST", "/api/brands/honey", {"values": {"SFX": "loud"}})
+        self.assertEqual(code, 400)
+        self.assertIn("SFX", err["error"])
+        path = os.path.join(self.root, "brands", "honey.env")
+        before = open(path).read()
+        self.assertNotIn('SFX="loud"', before)                   # rejected edit never touched the file
+        code, b, _ = self.req("POST", "/api/brands/honey", {"values": {"SFX": "subtle", "CTA_TEXT": 'Say "hi"'}})
+        self.assertEqual(code, 200)
+        self.assertEqual(config.load_brand(self.root, "honey").CTA_TEXT, 'Say "hi"')
+        line = next(l for l in open(path) if l.startswith("SFX="))
+        self.assertIn("#", line)                                 # its help comment survived
+        code, _, _ = self.req("POST", "/api/brands/honey", {"values": {"NOT_A_KEY": "1"}})
+        self.assertEqual(code, 400)
+
+    def test_results_loop_and_picks(self):
+        for v, views in (("v1", 12000), ("v1", 3000)):
+            code, _, _ = self.req("POST", "/api/results", {"brand": "honey", "run": "20261130-120000", "variation": v,
+                                                           "platform": "tiktok", "views": views, "saves": 40,
+                                                           "angle": "origin story", "opening": f"Opening {views}"})
+            self.assertEqual(code, 200)
+        code, d, _ = self.req("GET", "/api/results?brand=honey")
+        self.assertEqual(d["insights"]["total"]["posts"], 2)
+        self.assertEqual(d["insights"]["top"][0]["opening"], "Opening 12000")
+        self.assertEqual(results.proven_openings(self.root, "honey", n=1), ["Opening 12000"])
+        code, d, _ = self.req("POST", "/api/pick", {"brand": "honey", "run": "20261130-120000", "variation": "v1", "on": True})
+        self.assertEqual(d["picked"], ["v1"])
+
+    def test_render_request_is_validated(self):
+        code, e, _ = self.req("POST", "/api/render", {"brand": "nope", "clips": "/tmp"})
+        self.assertEqual(code, 400)
+        code, e, _ = self.req("POST", "/api/render", {"brand": "honey", "clips": "/definitely/not/here"})
+        self.assertEqual(code, 400)
+        code, e, _ = self.req("PUT", "/api/upload/zzz/x.mov", body=b"x")
+        self.assertEqual(code, 400)                              # bad upload session id
+
+    def test_progress_from_stage_events(self):
+        jobs = server.Handler.studio.jobs
+        j = {"id": "a" * 12, "state": "running", "created": 0}
+        os.makedirs(jobs.path(j["id"], ""), exist_ok=True)
+        with open(jobs.path(j["id"], "progress.jsonl"), "w") as f:
+            for e in ({"stage": "variation", "state": "start", "v": 1, "count": 2},
+                      {"stage": "voice", "state": "done", "v": 1, "count": 2},
+                      {"stage": "edit", "state": "done", "v": 1, "count": 2},
+                      {"stage": "finish", "state": "start", "v": 1, "count": 2}):
+                f.write(json.dumps(e) + "\n")
+        p = jobs.progress(j)
+        self.assertEqual(p["stage"], "finish")
+        self.assertTrue(25 < p["pct"] < 40, p)                   # 12 setup + (10+30)% of one of two videos
+
+
+class ResultsMath(unittest.TestCase):
+    def test_latest_entry_wins_and_deletes(self):
+        d = tempfile.mkdtemp()
+        e = results.record(d, {"brand": "b", "run": "r", "variation": "v1", "views": "100"})
+        results.record(d, {**e, "views": 250})
+        self.assertEqual([x["views"] for x in results.load(d)], [250])
+        results.record(d, {**e, "deleted": True})
+        self.assertEqual(results.load(d), [])
+        with self.assertRaises(ValueError):
+            results.record(d, {"brand": "b"})
+
+
+if __name__ == "__main__":
+    unittest.main()
