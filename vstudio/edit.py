@@ -3,7 +3,7 @@ import os
 
 from . import ramp as R
 from . import vfx
-from .util import ffmpeg, hkey, file_key
+from .util import TAGS, TO_YUV, ffmpeg, file_key, hkey, to_rgb, tonemap_filters
 
 
 def push_filter(amount, frames, push_in=True):
@@ -50,6 +50,17 @@ def _esc(path):
     return path.replace("'", "'\\''")
 
 
+def _denoise(c, brand):
+    """Phone footage in low light is noisy, and grading + sharpening amplifies it. Light temporal denoise when
+    the clip is dark (DENOISE=auto), always (on), or never (off)."""
+    if brand.DENOISE == "off" or c.kind != "video":
+        return []
+    dark = c.analysis.get("bright", 128) < 85
+    if brand.DENOISE == "on" or dark:
+        return ["hqdn3d=1.5:1.2:4:3" if dark else "hqdn3d=1:0.8:3:2"]
+    return []
+
+
 def shot_frames(shots, fps):
     """Frame counts per shot from rounded boundaries, so the sum equals the timeline exactly."""
     return [int(round(s.end * fps)) - int(round(s.start * fps)) for s in shots]
@@ -71,7 +82,7 @@ def render_shot(sh, frames, brand, ctx, push=None):
     key = hkey(file_key(c.path), c.kind, round(sh.src_in, 3), frames, sh.slow, sh.ramp and sorted(sh.ramp.items()),
                push, sh.push, W, H, fps, ctx.quality, interp, brand.STABILIZE,
                c.analysis.get('shake', 0) >= brand.STAB_THRESHOLD, brand.STAB_SMOOTHING,
-               getattr(ctx, 'color_gains', {}).get(c.id), use_rife, 8)
+               getattr(ctx, 'color_gains', {}).get(c.id), getattr(ctx, 'tone_curves', {}).get(c.id), use_rife, getattr(c, "transfer", ""), _denoise(c, brand), 10)
     out = os.path.join(ctx.cache, "shots", key + ".mp4")
     if os.path.exists(out):
         return out
@@ -81,7 +92,8 @@ def render_shot(sh, frames, brand, ctx, push=None):
         vf = []
     else:
         inp = ["-ss", f"{sh.src_in:.3f}", "-t", f"{need + 0.25:.3f}", "-i", c.path]
-        vf = stabilize_filters(c, sh.src_in, need, brand, ctx)
+        # HDR (iPhone HLG) → SDR first, then clean up low-light noise, then stabilise
+        vf = tonemap_filters(getattr(c, "transfer", "")) + _denoise(c, brand) + stabilize_filters(c, sh.src_in, need, brand, ctx)
         if use_rife:                                  # AI in-betweens first: the slow-mo then has real frames to show
             factor = vfx.rife_factor(max_slow, c.fps, fps)
             hfr = vfx.rife_hfr(c.path, sh.src_in, need + 0.25, factor, W, H, c.fps, ctx, ctx.root, vf)
@@ -95,7 +107,10 @@ def render_shot(sh, frames, brand, ctx, push=None):
     vf += [f"scale={W}:{H}:force_original_aspect_ratio=increase", f"crop={W}:{H}", "setsar=1"]
     gains = getattr(ctx, "color_gains", {}).get(c.id)
     if gains and any(abs(g - 1) > 0.01 for g in gains):            # match this clip's colour to the hero's
-        vf.append(f"colorchannelmixer=rr={gains[0]}:gg={gains[1]}:bb={gains[2]}")
+        vf += [to_rgb("gbrp"), f"colorchannelmixer=rr={gains[0]}:gg={gains[1]}:bb={gains[2]}", TO_YUV]
+    curve = getattr(ctx, "tone_curves", {}).get(c.id)
+    if curve:                                                      # ...and its exposure/contrast
+        vf += [to_rgb("gbrp"), f"curves=all='{curve}'", TO_YUV]
     if interp:
         vf.append(f"minterpolate=fps={fps}:mi_mode=blend" if ctx.draft else
                   f"minterpolate=fps={fps}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1")
@@ -103,10 +118,10 @@ def render_shot(sh, frames, brand, ctx, push=None):
         vf.append(f"fps={fps}")
     if push:
         vf.append(push_filter(push, frames, sh.push > 0))
-    vf += ["tpad=stop_mode=clone:stop_duration=1", "format=yuv420p"]   # never short: -frames:v trims exactly
+    vf += ["tpad=stop_mode=clone:stop_duration=1", TO_YUV]   # never short: -frames:v trims exactly
     tmp = out + ".tmp.mp4"
     ffmpeg([*inp, "-vf", ",".join(vf), "-frames:v", str(frames), "-an", "-r", str(fps),
-            "-c:v", "libx264", "-preset", ctx.preset, "-crf", str(ctx.crf_shot), "-g", str(fps), tmp],
+            "-c:v", "libx264", "-preset", ctx.preset, "-crf", str(ctx.crf_shot), "-g", str(fps), *TAGS, tmp],
            ctx.log, f"shot {c.name}")
     os.replace(tmp, out)
     return out

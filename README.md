@@ -74,6 +74,17 @@ Tune it in `brands/<name>.env` or Brands → Effects in the dashboard:
 `CAMERA_3D` `DOF` `RACK_FOCUS` `RELIGHT` `LENS` `FLARE` `TRANSITIONS` `TRANSITION_MAX` `INTERPOLATE`, or pick a `LOOK`.
 Use `--vfx off` for a plain edit.
 
+### The look
+
+`--look golden` (or `GRADE="golden"`) runs every final through the film look engine, a procedural 3D LUT with highlight roll-off, print-film colour and a honey-amber boost. The other looks are `luxe`, `print`, `noir` and `natural`. Finals also get Rec.709 colour tags, iPhone HDR tone-mapping, clarity and sharpening (`DETAIL`), auto denoise on dark clips (`DENOISE`), exposure and contrast matched across clips (`COLOR_MATCH`), organic grain (`GRAIN`, `GRAIN_SIZE`), hits on the beat (`BEAT_FX`) and a glint across the title (`TITLE_GLINT`).
+Not sure which? `./studio looks honey ~/Desktop/honey-clips` shows your own frames in every look, side by side, in seconds.
+If your brand file sets `GRADE` itself, that wins over `--look`, so remove the line or set it to the look you want.
+
+## Posting
+
+Every final video gets a ready-to-post folder, `posts/v1/{tiktok,reels,shorts,…}`, with the file, a caption written for that platform, hashtags and covers. It's also in the dashboard's **Post** tab.
+To post from your phone, set `POST_DIR="~/Library/CloudStorage/GoogleDrive-…/My Drive/ready-to-post"` in the brand file.
+
 ## Daily use
 
 ```bash
@@ -144,6 +155,8 @@ keys: 1–3 play, space pause, P pick. `./studio review <brand>` lists every run
   The voice never reads it out. AI-written scripts may add one themselves (`LABELS="1"`).
 
 ## Smarter scripts and length
+
+Scripts are written to be spoken, not read: `VOICE_STYLE="natural"` (the default), `"story"` or `"punchy"`. Anything that comes back as ad-copy notes gets one rewrite pass.
 
 - `./studio scripts honey -n 3 --clips ~/Desktop/honey-clips` writes hooks around what you actually filmed: the AI sees
   the clip descriptions and is told what isn't in the footage (no toast lines when there's no toast shot).

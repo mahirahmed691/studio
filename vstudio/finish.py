@@ -5,7 +5,7 @@ import random
 
 from . import formats
 from .edit import push_filter
-from .util import StudioError, ffmpeg, file_key, hkey, probe, warn
+from .util import TAGS, TO_YUV, StudioError, ffmpeg, file_key, hkey, overlay_ready, probe, to_rgb, warn
 
 
 def pick_music(brand, seed=0):
@@ -23,15 +23,15 @@ def _hex(c):
 
 def conform(src, dst, ctx, fps):
     ffmpeg(["-i", src, "-vf", f"scale={ctx.W}:{ctx.H}:force_original_aspect_ratio=increase,crop={ctx.W}:{ctx.H},"
-            f"setsar=1,fps={fps},format=yuv420p", "-an", "-c:v", "libx264", "-preset", ctx.preset,
-            "-crf", str(ctx.crf_shot), dst], ctx.log, "conform clip")
+            f"setsar=1,fps={fps},{TO_YUV}", "-an", "-c:v", "libx264", "-preset", ctx.preset,
+            "-crf", str(ctx.crf_shot), *TAGS, dst], ctx.log, "conform clip")
 
 
 def make_intro(brand, ctx):
     fps = brand.FPS
     logo = brand.path("LOGO")
     key = hkey("intro", brand.INTRO, brand.path("INTRO_CLIP"), logo and file_key(logo), brand.INTRO_SECONDS,
-               brand.INTRO_BG, brand.INTRO_TAGLINE, fps, ctx.W, ctx.H, brand.CAPTION_FONT, brand.TAGLINE_TRACKING, 5)
+               brand.INTRO_BG, brand.INTRO_TAGLINE, fps, ctx.W, ctx.H, brand.CAPTION_FONT, brand.TAGLINE_TRACKING, 6)
     out = os.path.join(ctx.cache, "cards", f"intro-{key}.mp4")
     if os.path.exists(out):
         return out
@@ -55,9 +55,9 @@ def make_intro(brand, ctx):
             inputs += ["-loop", "1", "-t", str(D), "-i", tag]
             fc += f";[2:v]format=rgba,scale={ctx.W}:{ctx.H},fade=t=in:st=0.55:d=0.5:alpha=1[tg];[l2][tg]overlay=0:0[l3]"
             last = "l3"
-        fc += f";[{last}]fade=t=out:st={D - 0.3:.2f}:d=0.3,format=yuv420p[v]"
+        fc += f";[{last}]fade=t=out:st={D - 0.3:.2f}:d=0.3,{TO_YUV}[v]"
         ffmpeg([*inputs, "-filter_complex", fc, "-map", "[v]", "-t", str(D), "-c:v", "libx264",
-                "-preset", ctx.preset, "-crf", str(ctx.crf_shot), tmp], ctx.log, "intro")
+                "-preset", ctx.preset, "-crf", str(ctx.crf_shot), *TAGS, tmp], ctx.log, "intro")
     os.replace(tmp, out)
     return out
 
@@ -84,8 +84,8 @@ def make_outro(main, v, brand, ctx):
     W, H = ctx.W, ctx.H
     ffmpeg(["-loop", "1", "-framerate", str(fps), "-t", str(D), "-i", card,
             "-vf", f"scale={W}:{H},{push_filter(0.04, int(D * fps))},setsar=1,"
-                   f"fade=t=out:st={D - 0.6:.2f}:d=0.6,format=yuv420p",
-            "-t", str(D), "-c:v", "libx264", "-preset", ctx.preset, "-crf", str(ctx.crf_shot), out], ctx.log, "outro")
+                   f"fade=t=out:st={D - 0.6:.2f}:d=0.6,{TO_YUV}",
+            "-t", str(D), "-c:v", "libx264", "-preset", ctx.preset, "-crf", str(ctx.crf_shot), *TAGS, out], ctx.log, "outro")
     return out
 
 
@@ -146,13 +146,18 @@ def finish(main, dst, v, words, brand, ctx, seed=0, music=None, intro=None, sfx=
     total = Di + dur + Do
     fade_out_at = max(0.0, dur - brand.FADE_OUT)
 
-    chain = list(GRADES[brand.GRADE])
+    from . import filmlook, look
+    chain = look.detail_filters(brand, ctx.draft)            # clarity + adaptive sharpening, on luma, before the grade
+    film = []                                                 # applied last, so glow and light leaks go "through the film" too
+    if brand.GRADE in filmlook.LOOKS:                         # film look engine: one 3D LUT in 16-bit RGB
+        cube = filmlook.cube_path(brand.GRADE, brand.GRADE_STRENGTH, ctx.cache)
+        film += [to_rgb("gbrp16le"), f"lut3d=file='{cube}':interp=tetrahedral"]
+    else:
+        chain += list(GRADES[brand.GRADE])
     if brand.LUT:
-        chain.append(f"lut3d=file='{brand.path('LUT')}'")
+        film += [to_rgb("gbrp16le"), f"lut3d=file='{brand.path('LUT')}':interp=tetrahedral"]
     if brand.VIGNETTE:
         chain.append("vignette=angle=PI/5")
-    if brand.GRAIN and not ctx.draft:
-        chain.append(f"noise=alls={brand.GRAIN}:allf=t")
     if brand.LETTERBOX:
         lb = float(brand.LETTERBOX)
         chain += [f"drawbox=x=0:y=0:w=iw:h=ih*{lb}:color=black:t=fill",
@@ -164,13 +169,15 @@ def finish(main, dst, v, words, brand, ctx, seed=0, music=None, intro=None, sfx=
     chain.append("setsar=1")
 
     args, n, cur = ["-i", main], 1, "base"
-    from . import look
-    pf = look.punch_filter([t for t in punches if 0.2 < t < dur - 0.3], fps) if brand.BEAT_PUNCH else None
+    hits = [t for t in punches if 0.2 < t < dur - 0.3]
+    pf = look.punch_filter(hits, fps) if brand.BEAT_PUNCH else None
+    fx = look.beat_fx(hits, W, H, brand.BEAT_FX) if brand.BEAT_FX > 0 else []
+    chain = fx + chain                                       # beat hits on the picture, before grade/grain
     if pf:
         chain.insert(0, pf)                                  # punch first, so grain/vignette stay put
     if brand.GLOW and brand.GLOW > 0:                        # halation: highlights bloom warm
         sig = max(4, H // 60)
-        fc = [f"[0:v]{','.join(chain)},format=gbrp,split[ga][gb]",
+        fc = [f"[0:v]{','.join(chain)},{to_rgb('gbrp')},split[ga][gb]",
               f"[gb]curves=all='0/0 0.70/0 1/1',gblur=sigma={sig},colorchannelmixer=rr=1.0:gg=0.78:bb=0.45[gl]",
               f"[ga][gl]blend=all_mode=screen:all_opacity={brand.GLOW}[glowed]"]
         last = "glowed"
@@ -185,11 +192,14 @@ def finish(main, dst, v, words, brand, ctx, seed=0, music=None, intro=None, sfx=
             leak = look.leak_track(os.path.join(ctx.cache, "leaks", hkey(W, H, fps, round(dur, 2), str(windows), seed) + ".mp4"),
                                    W, H, fps, dur, windows, seed=seed + 3)
             args += ["-i", leak]
-            fc.append(f"[{n}:v]format=gbrp,setsar=1[lk];[{last}]format=gbrp[lb];[lb][lk]blend=all_mode=screen:shortest=0:repeatlast=0[leaked]")
+            fc.append(f"[{n}:v]{to_rgb('gbrp')},setsar=1[lk];[{last}]{to_rgb('gbrp')}[lb];[lb][lk]blend=all_mode=screen:shortest=0:repeatlast=0[leaked]")
             last = "leaked"; n += 1
         except Exception as e:
             warn(f"light leaks skipped ({str(e)[:80]})")
-    fc.append(f"[{last}]format=yuv420p[base]")
+    if brand.GRAIN and not ctx.draft:                          # organic film grain, under the film look
+        fc.append(look.grain_graph(last, "grained", W, H, fps, dur, brand.GRAIN, brand.GRAIN_SIZE, seed=seed + 7))
+        last = "grained"
+    fc.append(f"[{last}]{','.join(film + [TO_YUV])}[base]")
 
     gfx = gfx or {}
     title_end = gfx["title"]["start"] + gfx["title"]["dur"] if gfx.get("title") else 0.0
@@ -217,7 +227,7 @@ def finish(main, dst, v, words, brand, ctx, seed=0, music=None, intro=None, sfx=
                      *(["--position", brand.CAPTION_POSITION] if brand.CAPTION_POSITION else []),
                      *(["--case", brand.CAPTION_CASE] if brand.CAPTION_CASE else []))
             args += ["-f", "concat", "-safe", "0", "-i", os.path.join(cdir, "captions.txt")]
-            fc.append(f"[{n}:v]format=rgba[cap];[{cur}][cap]overlay=0:0:eof_action=pass[v{n}]"); cur = f"v{n}"; n += 1
+            fc.append(f"[{n}:v]{overlay_ready()}[cap];[{cur}][cap]overlay=0:0:eof_action=pass[v{n}]"); cur = f"v{n}"; n += 1
         except StudioError as e:
             warn(f"captions failed — rendering without ({str(e).splitlines()[0]})")
 
@@ -226,13 +236,13 @@ def finish(main, dst, v, words, brand, ctx, seed=0, music=None, intro=None, sfx=
         spec = {"w": W, "h": H, "fps": fps, "duration": round(dur, 3), "font": brand.CAPTION_FONT,
                 "font_heavy": brand.TITLE_FONT or brand.CAPTION_FONT_HEAVY, "color": brand.CAPTION_COLOR,
                 "accent": brand.ACCENT, "gradient": brand.CAPTION_GRADIENT,
-                "title": gfx.get("title"), "labels": gfx.get("labels", []),
+                "title": gfx.get("title"), "labels": gfx.get("labels", []), "glint": int(brand.TITLE_GLINT),
                 **formats.graphics_y(ctx.fmt)}
         sp = os.path.join(ctx.stage, f"gfx-v{v}{ctx.tag}.json"); json.dump(spec, open(sp, "w"))
         try:
             ctx.tool("graphics.py", "--spec", sp, "--out-dir", gdir)
             args += ["-f", "concat", "-safe", "0", "-i", os.path.join(gdir, "graphics.txt")]
-            fc.append(f"[{n}:v]format=rgba[gx];[{cur}][gx]overlay=0:0:eof_action=pass[v{n}]"); cur = f"v{n}"; n += 1
+            fc.append(f"[{n}:v]{overlay_ready()}[gx];[{cur}][gx]overlay=0:0:eof_action=pass[v{n}]"); cur = f"v{n}"; n += 1
         except StudioError as e:
             warn(f"title/labels failed — rendering without ({str(e).splitlines()[0]})")
 
@@ -251,10 +261,10 @@ def finish(main, dst, v, words, brand, ctx, seed=0, music=None, intro=None, sfx=
 
     parts = []
     if intro:
-        args += ["-i", intro]; fc.append(f"[{n}:v]scale={W}:{H},fps={fps},setsar=1,format=yuv420p[in]"); parts.append("[in]"); n += 1
-    fc.append(f"[{cur}]fps={fps},format=yuv420p[main]"); parts.append("[main]")
+        args += ["-i", intro]; fc.append(f"[{n}:v]scale={W}:{H},fps={fps},setsar=1,{TO_YUV}[in]"); parts.append("[in]"); n += 1
+    fc.append(f"[{cur}]fps={fps},{TO_YUV}[main]"); parts.append("[main]")
     if outro:
-        args += ["-i", outro]; fc.append(f"[{n}:v]scale={W}:{H},fps={fps},setsar=1,format=yuv420p[out]"); parts.append("[out]"); n += 1
+        args += ["-i", outro]; fc.append(f"[{n}:v]scale={W}:{H},fps={fps},setsar=1,{TO_YUV}[out]"); parts.append("[out]"); n += 1
     fc.append(f"{''.join(parts)}concat=n={len(parts)}:v=1:a=0[vout]" if len(parts) > 1 else "[main]null[vout]")
 
     # ── sound across the whole timeline
@@ -296,6 +306,7 @@ def finish(main, dst, v, words, brand, ctx, seed=0, music=None, intro=None, sfx=
 
     ffmpeg([*args, "-filter_complex", ";".join(fc), "-map", "[vout]", *amap,
             "-c:v", "libx264", "-preset", ctx.preset_final, "-crf", str(ctx.crf_final), "-pix_fmt", "yuv420p",
+            "-profile:v", "high", "-x264-params", "aq-mode=3:aq-strength=0.9:deblock=-1,-1", *TAGS,
             "-r", str(fps), "-t", f"{total:.3f}", "-movflags", "+faststart", dst], ctx.log, "finish")
     return {"intro": Di, "main": dur, "outro": Do, "total": total, "music": os.path.basename(music) if music else None,
             "sfx": len(sfx)}

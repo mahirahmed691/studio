@@ -1,5 +1,6 @@
 """Hook scripts in the brand's voice (one angle per variation) and post captions."""
 import os
+import re
 
 from .llm import LLMUnavailable, clean_script
 from .util import StudioError
@@ -8,9 +9,80 @@ CLICHES = ("savor", "savour", "indulge", "nectar", "liquid gold", "liquid sunshi
            "ancient", "elevate", "unleash", "look no further", "game changer", "experience the", "taste the difference",
            "secret", "journey", "symphony", "divine", "heavenly")
 
-RULES = ("Output ONLY the words to be spoken, one short sentence per line (each line becomes a shot). "
+RULES = ("Output ONLY the words to be spoken, one line per shot (each line becomes a shot). "
          "No titles, labels, stage directions, emojis or hashtags. Minimum 45 words. "
          "Never open with 'Sip', 'Introducing' or 'Look no further'. Never end with 'Try it now'.")
+
+# How the voiceover should sound. "natural" is the default: ad-copy shorthand ("Rich, floral, smooth.") reads
+# as AI-written and makes TTS sound robotic; people talking in full sentences doesn't.
+STYLES = {
+    "natural": ("Write it the way a real person talks to camera, like the founder telling a friend about it, not "
+                "like ad copy. Full sentences that run on naturally with connecting words (and, so, because, but, "
+                "which), contractions (it's, don't, we've), and 'I' or 'we' talking to 'you'. Vary the rhythm: most "
+                "sentences 7-16 words, the odd very short one for emphasis. A line can hold one or two sentences. "
+                "No lists of adjectives, no slogan fragments, no lines starting 'This is'."),
+    "story":   ("Tell it as a tiny true story in the first person: a specific moment or problem, what happened, "
+                "and why it matters to the viewer. Spoken, warm and plain, with full sentences, contractions and "
+                "connecting words, never ad-copy fragments or lists of adjectives. A line can hold one or two sentences."),
+    "punchy":  "One short punchy sentence per line.",
+}
+PRONOUNS = re.compile(r"\b(i|i'm|i've|we|we're|we've|our|us|my|you|you're|you'll|your|yours)\b", re.I)
+
+
+def note_form(script):
+    """Reasons a voiceover reads like notes instead of speech, measured (no model). Empty list = sounds spoken."""
+    lines = [re.sub(r"\[\[.*?\]\]", "", ln).strip() for ln in script.splitlines()]
+    lines = [ln for ln in lines if ln]
+    if not lines:
+        return []
+    out = []
+    body = lines[:-1] if len(lines) > 2 else lines                   # a short call to action at the end is fine
+    short = [ln for ln in body if len(ln.split()) <= 3]
+    if len(short) >= 2:
+        out.append(f"{len(short)} fragment lines")
+    lists = [ln for ln in lines if re.match(r"^\s*[\w'-]+(?:\s[\w'-]+)?,\s*[\w'-]+(?:\s[\w'-]+)?[,.]", ln)]
+    if lists:
+        out.append(f"adjective list (“{lists[0][:40]}”)")
+    if any(re.match(r"^\s*this is\b", ln, re.I) for ln in lines):
+        out.append("a “This is…” line")
+    text = " ".join(lines)
+    if not PRONOUNS.search(text):
+        out.append("nobody talking (no I/we/you)")
+    sentences = [x for x in re.split(r"[.!?]+", text) if x.strip()]
+    avg = sum(len(x.split()) for x in sentences) / max(1, len(sentences))
+    if avg < 6:
+        out.append(f"sentences average {avg:.1f} words")
+    return out
+
+
+REWRITE = ("Rewrite this voiceover so it sounds like one real person talking to camera, the founder telling a friend, "
+           "not ad copy or notes. Keep every fact, the hook idea, the call to action, the order, about {words} words "
+           "and {lines} lines (one line per shot). Turn fragments and adjective lists into full sentences with "
+           "connecting words (and, so, because, but), use contractions and 'I'/'we' talking to 'you'. Keep any "
+           "[[label]] exactly as written. Output only the lines.")
+
+
+def naturalise(llm, brand, script):
+    """One rewrite pass when the script reads like notes. Keeps the original unless the rewrite is measurably better."""
+    if brand.VOICE_STYLE == "punchy":
+        return script
+    before = note_form(script)
+    if not before:
+        return script
+    lines = [ln for ln in script.splitlines() if ln.strip()]
+    budget, _ = words_budget(brand)
+    words = budget or len(script.split())                         # notes usually run short; aim for the time budget
+    try:
+        new = clean_script(llm.chat(REWRITE.format(words=words, lines=len(lines)) + _voice_rules(brand),
+                                    script, temperature=0.5))
+    except LLMUnavailable:
+        return script
+    n = len(new.split())
+    if not new or not 0.75 * words <= n <= 1.3 * words or len(note_form(new)) >= len(before):
+        return script
+    if cliche_hits(new, brand) and not cliche_hits(script, brand):
+        return script
+    return new
 
 
 def load_scripts(src, count):
@@ -67,9 +139,12 @@ def write_scripts(llm, brand, subject, count, clips=None, quiet=False, on_each=N
         try:
             rules = (RULES.replace(" Minimum 45 words.", "") if words else RULES) + budget + (LABEL_RULE if brand.LABELS else "")
             rules += _voice_rules(brand)
-            s = clean_script(llm.chat(f"You write short-form video voiceovers. {rules} {brand.SCRIPT_PROMPT}",
+            style = STYLES.get(brand.VOICE_STYLE, STYLES["natural"])
+            s = clean_script(llm.chat(f"You write short-form video voiceovers. {rules} {style} {brand.SCRIPT_PROMPT}",
                                       f"Subject: {subject}. Creative angle for this version: {angle}.{footage}",
                                       temperature=0.8 + 0.1 * (i // len(angles) % 3)))   # later rounds: bolder
+            if s:
+                s = naturalise(llm, brand, s)
         except LLMUnavailable as e:
             raise StudioError(str(e))
         if not s:

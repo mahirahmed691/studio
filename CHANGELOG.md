@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.7.0
+
+Picture quality: the grade, colour pipeline and finishing now look like a colourist touched them.
+
+- **Film look engine:** `GRADE` can be `golden`, `luxe`, `print`, `noir` or `natural`. Each is a real 3D LUT built on the fly (33-point, tetrahedral, 16-bit): highlights roll off instead of clipping, there is print-film saturation, honey and amber tones get richer, and there's a split tone and a gentle matte. It is applied last, so light leaks and glow are graded too, while titles and captions keep their true brand colours. `GRADE_STRENGTH` sets 0 to 1. The `LOOK` presets now use it: golden→golden, clean-luxe→luxe, film→print, noir→noir.
+- **Colour that matches on every screen:** Rec.709 matrices and tags are applied end to end (shots, effects, slow-mo, formats, intro/outro, overlays, final). Before this, phones could show a slightly different tint and contrast than the preview.
+- **iPhone HDR clips:** HLG and PQ footage is tone-mapped to SDR instead of coming out washed-out and grey.
+- **Shot matching, part 2:** besides white balance, every clip's black point, midtones and highlights are pulled toward the hero clip (at most 10% per point, and skipped when a clip already matches). Mixed iPhone footage now cuts together as if it came from one shoot. The run log shows how many clips were adjusted.
+- **Organic film grain:** grain is generated at a lower resolution and softened so it clumps like real film. It's overlay-blended, so it sits in the midtones and leaves blacks and whites clean. Digital noise used to put the same speckle everywhere. `GRAIN_SIZE` runs from 1 (fine) to 2.5 (16 mm). The film and noir looks use coarser grain.
+- **Scripts that sound spoken, not like notes:** a new `VOICE_STYLE` setting. `natural` is the default and writes the way the founder would talk to a friend: full sentences, contractions, I/we/you. `story` is a first-person mini story, and `punchy` is the old short ad lines. A measured check catches note-form (fragment lines, adjective lists, "This is…" lines, nobody talking, very short average sentences) and asks the model for one rewrite, which is kept only if it measurably sounds more spoken and still fits the time. The hook tournament also penalises note-form and shows the reason.
+- **Captions break where you'd pause:** on-screen phrases no longer end on "a", "the", "with" or "to", and they prefer starting a new line on "and", "because" or "with".
+- **Look preview:** `./studio looks <brand> <clips>` takes your best clips through every look and puts them side by side in one image, prepared and graded exactly like a render (tone-mapping, shot matching, the same LUTs), in seconds. `--strength 0.6` previews subtler looks. Your current grade is outlined.
+- **Dashboard restyle:** black and signal yellow, monospace throughout, square edges, `>` prompts and a blinking cursor on headings, `// section` labels, bracketed tags, striped progress bars and a dot-grid background. Light mode keeps the same style on off-white.
+- **Detail:** clarity plus contrast-adaptive sharpening on finals (`DETAIL` 0 to 1). Dark clips get auto denoise (`DENOISE=auto|on|off`).
+- **Beat hits:** on the music's punch beats you get a light flash, a chroma split and a micro-shake (`BEAT_FX` 0 to 1; 0 turns it off).
+- **Title glint:** a light sweep across the title once it lands (`TITLE_GLINT=0` turns it off).
+- **Encoder:** High profile, psycho-visual adaptive quantisation and lighter deblocking, so gradients (honey, skin, skies) band less and texture holds after Instagram re-encodes.
+- **Fix:** the dashboard no longer dies when the browser stops a video download (1.6.x).
+
+## 1.6.0
+
+- **Match cuts:** each shot's in-point slides (up to `MATCH_SHIFT` s from the quality pick) so the subject sits where the last shot left it, keeps moving the same way and has a similar shape. Pour flows into drip, drip into spoon. A small frame-by-frame read of every clip (subject position, motion, edges) is cached. Ramps, photos and saved plans are left as they are. The dashboard's Shots tab shows a flow score for each cut. `MATCH_CUTS=0` turns it off.
+- **Ready-to-post packs:** every final gets `posts/vN/` with a folder per platform: TikTok, Reels, Shorts, plus the Instagram feed (4:5) and YouTube (16:9) when rendered. Each has the right file (hard-linked, so no extra disk), a caption written for that platform (TikTok hooks in the first 80 characters, Instagram in the first 125, a Shorts title under 40), specific hashtags (generic ones like #fyp are dropped, brand `HASHTAGS` are added), the cover, and a 3:4 grid cover for Reels. There's also a `POSTING.md`.
+- **Post from your phone:** `POST_DIR` (or `--post-dir`) copies each pack there, for example a Google Drive folder. The dashboard has a Post tab with copy buttons and downloads. `PACKS=final|always|off`.
+- **8 GB Macs:** before the picture work, Ollama is asked to unload its models (about 5 GB back), and effects run on at most 3 threads, so nothing swaps.
+
 ## 1.5.0
 
 Cinematic effects, the local version of what makes Runway edits feel shot rather than cut. Install with `./install.sh --vfx` (about 150 MB). Every effect is a setting with a strength, and the dashboard has them under Brands → Effects.

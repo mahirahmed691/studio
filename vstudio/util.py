@@ -119,7 +119,10 @@ def probe(path):
     if v and v.get("avg_frame_rate", "0/0") not in ("0/0", ""):
         n, dd = v["avg_frame_rate"].split("/")
         fps = float(n) / float(dd) if float(dd) else 0.0
-    return {"duration": dur, "width": w, "height": h, "fps": fps, "has_audio": a is not None, "has_video": v is not None}
+    trc = (v or {}).get("color_transfer", "") or ""
+    return {"duration": dur, "width": w, "height": h, "fps": fps, "has_audio": a is not None, "has_video": v is not None,
+            "transfer": trc, "primaries": (v or {}).get("color_primaries", "") or "",
+            "hdr": trc in ("arib-std-b67", "smpte2084")}                 # iPhone HLG / Dolby Vision, PQ
 
 
 def file_key(path, *extra):
@@ -149,3 +152,45 @@ def die(msg, code=1):
     from . import ui
     ui.error(msg)
     sys.exit(code)
+
+
+def ram_gb():
+    """Physical memory in GB (0 if unknown)."""
+    try:
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 1e9
+    except (ValueError, OSError, AttributeError):
+        return 0.0
+
+
+# ── colour: everything studio writes is Rec.709 SDR, converted and tagged so phones show the colours we graded
+TO_YUV = "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"
+TAGS = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
+
+
+def to_rgb(fmt="gbrp"):
+    return f"scale=in_color_matrix=bt709:in_range=tv,format={fmt}"
+
+
+def overlay_ready():
+    """For RGBA PNG layers composited over our YUV picture."""
+    return "scale=out_color_matrix=bt709:out_range=tv,format=yuva420p"
+
+
+_ZSCALE = None
+
+
+def tonemap_filters(transfer):
+    """HDR (HLG/PQ, as iPhones record by default) → SDR Rec.709. Without this the footage looks grey and flat."""
+    global _ZSCALE
+    if transfer not in ("arib-std-b67", "smpte2084"):
+        return []
+    if _ZSCALE is None:
+        out = subprocess.run(["ffmpeg", "-hide_banner", "-filters"], capture_output=True, text=True,
+                             stdin=subprocess.DEVNULL).stdout
+        _ZSCALE = " zscale " in out and " tonemap " in out
+    if _ZSCALE:
+        return [f"zscale=tin={transfer}:min=bt2020nc:pin=bt2020:t=linear:npl=203", "format=gbrpf32le",
+                "zscale=p=bt709", "tonemap=tonemap=mobius:param=0.3:desat=0.5",
+                "zscale=t=bt709:m=bt709:r=tv", "format=yuv420p"]
+    # no zimg: approximate (correct matrix + a lift of the flat HLG curve)
+    return ["colorspace=all=bt709:iall=bt2020:fast=1", "eq=contrast=1.12:saturation=1.1:gamma=0.92"]

@@ -60,10 +60,10 @@ class Planning(unittest.TestCase):
 
     def test_look_preset_fills_only_unset(self):
         b = load_brand(brand_root('LOOK="noir"\nGLOW="0.1"\n'), "t")
-        self.assertEqual(b.GRADE, "mono")                        # from the preset
+        self.assertEqual(b.GRADE, "noir")                        # from the preset (film-engine noir)
         self.assertAlmostEqual(b.GLOW, 0.1)                      # the brand's own value wins
         b = load_brand(brand_root('LOOK="golden"\n'), "t", {"LOOK": "film"})
-        self.assertEqual(b.GRADE, "film")                        # --look overrides the file's LOOK
+        self.assertEqual(b.GRADE, "print")                       # --look overrides the file's LOOK
 
 
 @unittest.skipUnless(HAVE_CV, "opencv/numpy not installed")

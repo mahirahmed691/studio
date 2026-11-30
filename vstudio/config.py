@@ -11,7 +11,7 @@ MAC_FONTS = "/System/Library/Fonts/Supplemental"
 
 DEFAULTS = {
     # content
-    "SUBJECT": "", "SCRIPT_PROMPT": "", "CAPTION_PROMPT": "", "FACTS": "", "BANNED_WORDS": "",
+    "SUBJECT": "", "VOICE_STYLE": "natural", "SCRIPT_PROMPT": "", "CAPTION_PROMPT": "", "FACTS": "", "BANNED_WORDS": "",
     "SPELLING": "British",
     "ANGLES": "curiosity hook|origin story|sensory close-up|problem and solution|bold claim|behind the scenes",
     # voice
@@ -28,7 +28,7 @@ DEFAULTS = {
     "SFX_KIT": 1, "SFX_KIT_LEVEL": 1.0, "ROOM_TONE": 1, "MUSIC_AUTO": 1, "MUSIC_MOOD": "warm",
     "GLOW": 0.35, "LIGHT_LEAKS": 1, "BEAT_PUNCH": 1, "PUNCH_MAX": 4, "COLOR_MATCH": 1,
     # look
-    "GRADE": "none", "LUT": "", "GRAIN": 5, "VIGNETTE": 1, "LETTERBOX": "", "FADE_IN": 0.4, "FADE_OUT": 0.6,
+    "GRADE": "none", "LUT": "", "GRAIN": 5, "GRAIN_SIZE": 1.6, "VIGNETTE": 1, "LETTERBOX": "", "FADE_IN": 0.4, "FADE_OUT": 0.6,
     # sound
     "MUSIC": "", "MUSIC_VOLUME": 0.35, "DUCK": 1, "SFX_INTRO": "", "SFX_CTA": "", "LOUDNESS": -14.0,
     # captions
@@ -51,6 +51,12 @@ DEFAULTS = {
     # vfx: depth camera, depth of field, relight, lens, transitions, AI slow-mo
     "VFX": "auto", "LOOK": "none", "CAMERA_3D": 1.0, "DOF": 0.6, "RACK_FOCUS": 1, "RELIGHT": 0.5, "LENS": 0.5,
     "FLARE": 0.4, "TRANSITIONS": "auto", "TRANSITION_MAX": 3, "INTERPOLATE": "auto",
+    # edit: match cuts
+    "MATCH_CUTS": 1, "MATCH_SHIFT": 1.5,
+    # picture: film look engine, detail, denoise, beat hits, title glint
+    "GRADE_STRENGTH": 1.0, "DETAIL": 0.5, "DENOISE": "auto", "BEAT_FX": 0.35, "TITLE_GLINT": 1,
+    # publishing: ready-to-post packs
+    "PACKS": "final", "POST_DIR": "", "PLATFORMS": "tiktok,reels,shorts", "HASHTAGS": "",
 }
 
 # keys only the old MoneyPrinterTurbo path used — accepted, ignored
@@ -60,7 +66,9 @@ CHOICES = {
     "VOICE_ENGINE": {"kokoro", "none"},
     "VOICE_FX": {"cinematic", "clean", "none"},
     "EDIT_STYLE": {"cinematic", "clean"},
-    "GRADE": {"warm", "cool", "film", "mono", "punch", "none"},
+    "GRADE": {"warm", "cool", "film", "mono", "punch", "none", "golden", "luxe", "print", "noir", "natural"},
+    "DENOISE": {"auto", "on", "off"},
+    "VOICE_STYLE": {"natural", "story", "punchy"},
     "CAPTION_MODE": {"off", "min", "clean", "karaoke", "bold", "max", "mpt"},
     "CAPTION_POSITION": {"", "low", "midlow", "mid", "high"},
     "CAPTION_CASE": {"", "upper", "as-is"},
@@ -76,6 +84,7 @@ CHOICES = {
     "LOOK": {"none", "golden", "clean-luxe", "noir", "film"},
     "TRANSITIONS": {"auto", "whip", "zoom", "off"},
     "INTERPOLATE": {"auto", "rife", "ffmpeg"},
+    "PACKS": {"final", "always", "off"},
 }
 PATH_KEYS = {"LOGO", "LUT", "MUSIC", "SFX_INTRO", "SFX_CTA", "INTRO_CLIP", "OUTRO_CLIP"}
 FONT_KEYS = ("CAPTION_FONT", "CAPTION_FONT_HEAVY", "CTA_FONT", "TITLE_FONT", "ARABIC_FONT")

@@ -10,7 +10,6 @@
 import argparse
 import json
 import os
-import signal
 import shutil
 import sys
 import time
@@ -57,6 +56,10 @@ def _brand(name, args=None):
             ov["OUTRO"] = "off"
         if getattr(args, "voice_engine", None):
             ov["VOICE_ENGINE"] = args.voice_engine
+        if getattr(args, "packs", None):
+            ov["PACKS"] = args.packs
+        if getattr(args, "post_dir", None):
+            ov["POST_DIR"] = args.post_dir
         if getattr(args, "look", None):
             ov["LOOK"] = args.look
         if getattr(args, "vfx", None):
@@ -177,6 +180,9 @@ def cmd_render(args):
     if brand.COLOR_MATCH:
         with ui.status("matching colour across clips…"):
             ctx.color_gains = look.color_gains(clips, os.path.join(ROOT, ".cache"))
+            ctx.tone_curves = look.tone_curves(clips, os.path.join(ROOT, ".cache"))
+        if ctx.tone_curves:
+            ui.step("match", f"exposure/contrast matched on {len(ctx.tone_curves)} of {len(clips)} clips")
     from . import vfx
     ui.step("vfx", vfx.describe(brand, ROOT) + (f" · look {brand.LOOK}" if brand.LOOK != "none" else ""))
     # intro first: its length offsets the music, so cuts can land on the beat
@@ -263,13 +269,20 @@ def cmd_render(args):
                         ranking = plan.rank_lines(llm if any(c.description for c in clips) else None, lines, clips, v, ctx.log)
                     shots = plan.assign(shots, clips, ranking, brand, v, previous, lines)
                     previous.append([s.clip.id for s in shots])
+                    from . import matchcut
+                    if brand.MATCH_CUTS and matchcut.available():
+                        with ui.status(f"v{v} · lining up cuts so motion flows across them…"):
+                            mc = matchcut.apply(shots, brand, ctx.W, ctx.H, os.path.join(ROOT, ".cache"), ctx.log)
+                        rec["match_cuts"] = len(mc)
                 matched = "matched to script" if ranking else "quality order"
                 extra = f" · {on_beat}/{len(shots) - 1} cuts on the beat ({tempo:.0f} BPM)" if tempo else ""
                 ramps_n = sum(1 for s in shots if s.ramp)
-                ui.step(f"v{v} edit", f"{len(shots)} shots · {matched}{extra} · {ramps_n} ramp(s)")
+                mcs = f" · {rec['match_cuts']} match cut(s)" if rec.get("match_cuts") else ""
+                ui.step(f"v{v} edit", f"{len(shots)} shots · {matched}{extra} · {ramps_n} ramp(s){mcs}")
 
             rec["shots"] = [{"start": round(s.start, 2), "end": round(s.end, 2), "clip": s.clip.name,
-                             "desc": s.clip.description, "src_in": s.src_in, "slow": s.slow, "ramp": bool(s.ramp)}
+                             "desc": s.clip.description, "src_in": s.src_in, "slow": s.slow, "ramp": bool(s.ramp),
+                             "match": getattr(s, "match", None)}
                             for s in shots]
             if args.plan:
                 pf = planfile.save(os.path.join(out_dir, f"plan-v{v}.json"), v, script, wav, words, lines, total,
@@ -311,6 +324,11 @@ def cmd_render(args):
                 n_all = len(sfx)
                 sfx = sound.thin(sfx, brand.SFX)
                 ctx.log.write(f"sfx {brand.SFX}: kept {len(sfx)} of {n_all} cues")
+            from .util import ram_gb
+            if 0 < ram_gb() <= 16 and (vfx.enabled(brand) or brand.SMOOTH_SLOWMO):
+                gone = llm.unload()                       # small Mac: give the picture work the AI's memory
+                if gone:
+                    ctx.log.write(f"memory: unloaded {', '.join(gone)} before the edit ({ram_gb():.0f} GB Mac)")
             with ctx.log.stage("edit"):
                 with ui.progress(f"v{v} · rendering shots", len(shots)) as advance:
                     files = edit.render_shots(shots, brand, ctx, lambda m: advance(f"v{v} · {m}"), gfx)
@@ -370,6 +388,14 @@ def cmd_render(args):
             ffmpeg(["-ss", f"{timing.get('intro', 0) + 1.0:.2f}", "-i", final, "-frames:v", "1", "-q:v", "2",
                     os.path.join(out_dir, cover)], ctx.log, "cover")
             rec.update(file=os.path.basename(final), cover=cover, duration=probe(final)["duration"], timing=timing)
+            if not args.no_finish:
+                from . import packs
+                with ui.status(f"v{v} · writing ready-to-post packs…"):
+                    pk = packs.build(out_dir, rec, brand, llm, os.path.join(ROOT, ".cache"), ctx.draft, ctx.log)
+                if pk:
+                    rec["pack"] = pk
+                    ui.step(f"v{v} posts", " · ".join(e["label"] for e in pk["platforms"].values())
+                            + (f" · copied to {pk['exported']}" if pk.get("exported") else ""))
             # keep an editable plan next to every render, so a near-miss can be fixed by hand
             planfile.save(os.path.join(out_dir, f"plan-v{v}.json"), v, script,
                           _keep(wav, out_dir, v), words, lines, total, shots, music,
@@ -643,6 +669,41 @@ def cmd_fonts(args):
     return 0
 
 
+def cmd_looks(args):
+    """Your real frames through every look, side by side: pick a look in seconds, not a render."""
+    from . import lookbook
+    brand = _brand(args.brand, args)
+    if args.strength is not None:
+        brand.GRADE_STRENGTH = max(0.0, min(1.0, args.strength))
+    ui.banner(f"looks · {brand.name}", args.clips)
+    tmp = os.path.join(ROOT, ".cache", "tmp"); os.makedirs(tmp, exist_ok=True)
+    log = Log(os.path.join(tmp, "looks.log"))
+    clips, _ = scan(os.path.abspath(os.path.expanduser(args.clips)), tmp, brand, log)
+    if not clips:
+        die(f"no usable clips in {args.clips}")
+    cdir = os.path.join(ROOT, ".cache", "analysis"); os.makedirs(cdir, exist_ok=True)
+    with ui.progress("reading footage", len(clips)) as advance:
+        for c in clips:
+            A.analyze_clip(c, cdir); advance(c.name)
+    frames = lookbook.pick_frames(clips, args.frames)
+    ctx = {}
+    if brand.COLOR_MATCH:
+        ctx = {"gains": look.color_gains(clips, os.path.join(ROOT, ".cache")),
+               "curves": look.tone_curves(clips, os.path.join(ROOT, ".cache"))}
+    out = os.path.join(ROOT, "output", brand.name, "look-preview.png")
+    cols = lookbook.columns(brand)
+    with ui.progress("grading frames", len(frames) * len(cols)) as advance:
+        lookbook.sheet(frames, brand, os.path.join(ROOT, ".cache", "lookbook"), out, ctx, on_tile=advance)
+    ui.step("frames", " · ".join(c.name for c, _ in frames))
+    ui.step("strength", f"{brand.GRADE_STRENGTH:g}  (try --strength 0.6 for subtler)")
+    info(f"preview: {out}")
+    ui.note("use one", [f'GRADE="golden" in brands/{brand.name}.env (or Brands → Look in the dashboard)',
+                        f"or one render: ./studio render {brand.name} {args.clips} --look golden"])
+    if not args.no_open:
+        open_path(out)
+    return 0
+
+
 def cmd_review(args):
     d = os.path.join(ROOT, "output", args.brand)
     if not os.path.isdir(d):
@@ -793,8 +854,6 @@ def home():
 
 
 def main(argv=None):
-    if hasattr(signal, "SIGPIPE"):
-        signal.signal(signal.SIGPIPE, signal.SIG_DFL)      # `./studio … | head` exits quietly
     argv = sys.argv[1:] if argv is None else argv
     if not argv or argv in (["-h"], ["--help"], ["help"]):
         return home()
@@ -812,6 +871,8 @@ def main(argv=None):
     r.add_argument("--draft", action="store_true", help="fast 540p preview")
     r.add_argument("--candidates", type=int, metavar="N", help="hook tournament: write N scripts, keep the best -n (0 = off)")
     r.add_argument("--lang", choices=["en", "en+ar", "ar"], help="caption language: English, English + Arabic, Arabic")
+    r.add_argument("--packs", choices=["final", "always", "off"], help="ready-to-post folders per platform (default: finals only)")
+    r.add_argument("--post-dir", metavar="FOLDER", help="also copy packs here, e.g. a Google Drive folder")
     r.add_argument("--look", choices=["none", "golden", "clean-luxe", "noir", "film"], help="look preset (grade, glow, lens, light)")
     r.add_argument("--vfx", choices=["auto", "on", "off"], help="depth camera, focus, relight, lens, transitions")
     r.add_argument("--sfx", choices=["off", "subtle", "balanced", "full"], help="how much sound design (default: brand SFX, balanced)")
@@ -855,6 +916,11 @@ def main(argv=None):
     fo = sub.add_parser("fonts", help="preview caption typography, or list fonts to install")
     fo.add_argument("brand", nargs="?"); fo.add_argument("--install", action="store_true")
     fo.add_argument("-c", "--captions", help=argparse.SUPPRESS)
+    lk = sub.add_parser("looks", help="preview every look on your own frames, side by side (seconds, no render)")
+    lk.add_argument("brand"); lk.add_argument("clips")
+    lk.add_argument("--frames", type=int, default=4, help="how many clips to sample (default 4)")
+    lk.add_argument("--strength", type=float, help="look strength 0–1 (default: brand GRADE_STRENGTH)")
+    lk.add_argument("--no-open", action="store_true")
     sub.add_parser("brands", help="list brands + validate settings")
     sub.add_parser("doctor", help="check dependencies")
     args = ap.parse_args(argv)
@@ -862,6 +928,6 @@ def main(argv=None):
         die("--count must be 1–20")
     try:
         return {"render": cmd_render, "scripts": cmd_scripts, "watch": cmd_watch, "update": cmd_update, "serve": cmd_serve, "analyze": cmd_analyze, "review": cmd_review,
-                "brands": cmd_brands, "doctor": cmd_doctor, "fonts": cmd_fonts}[args.cmd](args)
+                "brands": cmd_brands, "doctor": cmd_doctor, "fonts": cmd_fonts, "looks": cmd_looks}[args.cmd](args)
     except KeyboardInterrupt:
         ui.error("stopped"); return 130

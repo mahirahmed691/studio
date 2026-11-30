@@ -84,6 +84,25 @@ class Ollama:
             raise LLMUnavailable(f"LLM call failed ({self.model} at {self.base}): {e}")
         return re.sub(r"(?is)<think>.*?</think>", "", txt).strip()
 
+    def unload(self):
+        """Ask Ollama to drop every loaded model from memory now (keep_alive=0). On an 8 GB Mac this frees
+        ~5 GB before the picture work starts; the next AI call just loads it again."""
+        freed = []
+        try:
+            ps = json.load(urllib.request.urlopen(self.native + "/api/ps", timeout=3)).get("models", [])
+        except Exception:                                    # noqa: BLE001 — Ollama off: nothing to free
+            return freed
+        for m in ps:
+            name = m.get("name") or m.get("model")
+            try:
+                req = urllib.request.Request(self.native + "/api/generate", data=json.dumps(
+                    {"model": name, "keep_alive": 0}).encode(), headers={"Content-Type": "application/json"})
+                urllib.request.urlopen(req, timeout=10).read()
+                freed.append(name)
+            except Exception:                                # noqa: BLE001
+                pass
+        return freed
+
     def chat_json(self, system, user, temperature=0.3):
         txt = self.chat(system + "\nRespond with a single JSON object and nothing else.", user, temperature)
         m = re.search(r"\{.*\}", txt, re.S)
