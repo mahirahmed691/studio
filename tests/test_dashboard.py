@@ -156,6 +156,48 @@ class DashboardAPI(unittest.TestCase):
         self.assertTrue(25 < p["pct"] < 40, p)                   # 12 setup + (10+30)% of one of two videos
 
 
+class ServeSurvivesAbortedVideo(unittest.TestCase):
+    """Browsers abort video downloads all the time (seek, pause, switch format). The real `studio serve`
+    process must shrug that off — it used to die from SIGPIPE."""
+
+    def test_abort_mid_stream_then_keep_serving(self):
+        import socket
+        import subprocess
+        import time
+        root = make_root()
+        big = os.path.join(root, "output", "honey", "20261130-120000", "honey-v1.mp4")
+        with open(big, "wb") as f:
+            f.write(os.urandom(8_000_000))
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        env = dict(os.environ, STUDIO_ROOT=root, STUDIO_PLAIN="1", PYTHONPATH=ROOT)
+        p = subprocess.Popen([sys.executable, "-m", "vstudio", "serve", "--no-open", "--port", str(port)], cwd=root, env=env,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            for _ in range(50):
+                try:
+                    socket.create_connection(("127.0.0.1", port), 0.2).close()
+                    break
+                except OSError:
+                    time.sleep(0.1)
+            for _ in range(5):                                   # start a download, read a little, hang up
+                c = socket.create_connection(("127.0.0.1", port))
+                c.sendall(b"GET /files/honey/20261130-120000/honey-v1.mp4 HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                          b"Range: bytes=0-\r\n\r\n")
+                c.recv(4096)
+                c.close()                                        # server keeps writing → EPIPE (SIGPIPE)
+                time.sleep(0.2)
+            time.sleep(0.5)
+            self.assertIsNone(p.poll(), "dashboard died after a client hung up")
+            c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            c.request("GET", "/api/state")
+            self.assertEqual(c.getresponse().status, 200)
+        finally:
+            p.terminate()
+            p.wait(5)
+
+
 class ExtraLibraries(unittest.TestCase):
     """Runs from an old install's output folder show up, including pre-manifest runs; nothing escapes a library."""
 

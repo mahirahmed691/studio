@@ -10,7 +10,6 @@
 import argparse
 import json
 import os
-import signal
 import shutil
 import sys
 import time
@@ -817,8 +816,6 @@ def home():
 
 
 def main(argv=None):
-    if hasattr(signal, "SIGPIPE"):
-        signal.signal(signal.SIGPIPE, signal.SIG_DFL)      # `./studio … | head` exits quietly
     argv = sys.argv[1:] if argv is None else argv
     if not argv or argv in (["-h"], ["--help"], ["help"]):
         return home()
