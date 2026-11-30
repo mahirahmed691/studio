@@ -550,6 +550,7 @@ def cmd_watch(args):
         ui.note("watch installed", [f"runs at login and restarts if it crashes ({os.path.basename(p)})",
                                     f"drop a folder of clips into {inbox}",
                                     f"log: {os.path.join(inbox, 'watch.log')} · state: status.json",
+                                    f"service log: {watch.log_path(args.brand)} · check: launchctl print gui/$(id -u)/{watch.label(args.brand)}",
                                     f"remove: ./studio watch {args.brand} {args.inbox} --uninstall"])
         return 0
     return watch.run(ROOT, args.brand, inbox, base, settle=args.settle, once=args.once,
