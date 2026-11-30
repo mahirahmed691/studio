@@ -828,6 +828,26 @@ def cmd_init(args):
     dst = os.path.join(ROOT, "brands", f"{name}.env")
     if os.path.exists(dst):
         die(f"brands/{name}.env already exists — edit it, or pick another name")
+    if args.from_site:
+        from . import brandscan
+        ui.banner(f"init · {name}", f"from {args.from_site}")
+        try:
+            r = brandscan.make_brand(ROOT, name, args.from_site, args.kit, args.subject, log=lambda m: ui.step("scan", m))
+        except brandscan.ScanError as e:
+            die(str(e))
+        ui.step("brand", f"{r['name']} · {r['subject']}")
+        ui.step("voice", r["tone"])
+        if r["tagline"]:
+            ui.step("tagline", r["tagline"])
+        ui.step("look", f"{r['grade']} ({r['niche']})" + (f" · accent {r['colours'][0]}" if r["colours"] else ""))
+        ui.step("logo", r["logo"] or "none found: add one to brands/assets/ and set LOGO=")
+        if r["fonts"]:
+            ui.step("fonts", ", ".join(r["fonts"]) + ("" if r["font_used"] else "  (not installed on this Mac: captions use the default)"))
+        for f in r["facts"]:
+            ui.step("fact", f)
+        ui.note("next", [f"check brands/{name}.env (or ./studio serve → Brands): FACTS are what scripts may claim",
+                         f"./studio looks {name} <clips>", f"./studio render {name} <clips> -n 1 --draft"])
+        return 0
     if args.kit:
         kits = extras.kits(ROOT)
         if args.kit not in kits:
@@ -1139,6 +1159,7 @@ def main(argv=None):
     it = sub.add_parser("init", help="make a new brand (from the example, or an extras kit)")
     it.add_argument("name"); it.add_argument("--kit", help="start from a kit in an installed extras pack")
     it.add_argument("-s", "--subject", help="what you sell, e.g. \"handmade soy candles\"")
+    it.add_argument("--from-site", metavar="URL", help="set the brand up from your website: logo, colours, fonts, products, voice, facts")
     ex = sub.add_parser("extras", help="add-on packs: looks, brand kits, sound, music")
     ex.add_argument("action", nargs="?", choices=["list", "install", "remove"], default="list")
     ex.add_argument("target", nargs="?", help="pack.zip to install, or pack name to remove")

@@ -10,7 +10,7 @@ credits, no subscription. Made for small brands that post short-form video every
 git clone https://github.com/mahirahmed691/studio.git ~/studio && cd ~/studio
 ./install.sh --voice                          # ffmpeg, Ollama, Python env, Kokoro voice
 ollama pull qwen2.5:7b && ollama pull qwen3-vl:4b-instruct
-./studio init my-brand -s "handmade soy candles"   # your brand file, from the example
+./studio init my-brand --from-site yourshop.co.uk   # logo, colours, products, voice: read from your site
 ./studio render my-brand ~/Desktop/clips -n 1 --draft
 ./studio serve                                # the dashboard
 ```

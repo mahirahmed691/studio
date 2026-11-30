@@ -26,7 +26,9 @@ def settings(root):
     if os.path.exists(st):
         try:
             with open(st, "rb") as f:
-                return dict(tomllib.load(f).get("ollama", {}))
+                got = dict(tomllib.load(f).get("ollama", {}))
+            if got:                                             # a studio.toml with only other sections ([storage],
+                return got                                      # [render]…) must not hide config.toml's model settings
         except Exception:
             return {}
     cfg = os.path.join(root, "config.toml")

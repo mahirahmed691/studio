@@ -1033,6 +1033,28 @@ class Handler(BaseHTTPRequestHandler):
                 if not j:
                     raise KeyError(a[1])
                 return self._send(200, S.jobs.submit(j["kind"], j["brand"], j["argv"], j["title"], j.get("meta")))
+            if a == ["brands", "new"]:                       # first-run guide: a brand from a website (or the example)
+                b = self._body()
+                name = (b.get("name") or "").strip().lower()
+                name = re.sub(r"[^a-z0-9_-]+", "-", name).strip("-")[:40]
+                if not name:
+                    raise ValueError("give the brand a short name")
+                if b.get("site"):
+                    from . import brandscan
+                    try:
+                        notes = []
+                        r = brandscan.make_brand(S.root, name, b["site"], b.get("kit") or None, b.get("subject") or None, notes.append)
+                    except brandscan.ScanError as e:
+                        raise ValueError(str(e)) from None
+                    return self._send(200, r | {"notes": notes})
+                dst = os.path.join(S.root, "brands", f"{name}.env")
+                if os.path.exists(dst):
+                    raise ValueError(f"a brand called {name} already exists")
+                src = extras.kits(S.root).get(b.get("kit")) if b.get("kit") else os.path.join(S.root, "brands", "example.env")
+                shutil.copy(src, dst)
+                if b.get("subject"):
+                    config.write_values(dst, {"SUBJECT": b["subject"]})
+                return self._send(200, {"brand": name, "name": name, "subject": b.get("subject", ""), "notes": []})
             if a[:1] == ["brands"] and len(a) == 2:
                 return self._send(200, S.save_brand(a[1], self._body().get("values") or {}))
             if a[:1] == ["brands"] and len(a) == 3 and a[2] == "commit":

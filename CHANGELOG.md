@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.10.0
+
+- **Brand from your website:** paste a website and studio sets the brand up. It reads the home and about pages, Shopify's and WooCommerce's public product lists, JSON-LD and the site's CSS, then fills in the logo (downloaded as a PNG), brand colour (caption highlight and accent), fonts (used when installed on the Mac), products and prices, voice, audience, tagline, call to action, video angles, hashtags and a niche-matched look (a pack look when one is installed). The local model writes from the site's text only, and **every claim is checked against the site and dropped if it isn't there**, so scripts can't promise awards or origins the brand never stated. Without Ollama, the logo, colours and fonts still come through. `./studio init my-cafe --from-site https://…`, or in the dashboard.
+- **First-run guide:** a new dashboard opens at "Set up your brand" (step 1: paste your website; see the logo, colours, voice and the claims scripts may use) and hands over to New video (step 2: add clips) with the new brand, one video and draft already chosen. Brands → **+ new brand** opens it any time.
+- Fixes: a `studio.toml` with only `[storage]` or `[render]` no longer hides `config.toml`'s Ollama settings. Turning cloud storage off leaves no empty section behind. Brand-file comments keep a space after long values. `/api/brands/new` is no longer caught by the brand-save route.
+
 ## 1.9.0
 
 - **Accounts, and the dashboard on your phone:** `./studio serve --lan` opens the dashboard to your home Wi-Fi or Tailscale, and every page, video and API call then needs a sign-in. `./studio users add|list|passwd|remove|admin` manages accounts. Admins can also add people, reset passwords and remove accounts in System → Accounts, and anyone can change their own password or sign out everywhere. The first account can be created on the sign-in page, but only from the studio Mac itself and only while no account exists. Members can't manage accounts or update studio.

@@ -264,7 +264,7 @@ def write_values(path, updates):
         tail = rest[end + 1:] if end > 0 else (" #" + rest.split(" #", 1)[1] if " #" in rest else "")
         comment = tail[tail.find("#"):] if "#" in tail else ""
         val = f"{k}={_quote(todo.pop(k))}"
-        lines[i] = (val.ljust(25) + comment) if comment else val
+        lines[i] = (val.ljust(24) + " " + comment) if comment else val   # always a space before the comment
     if todo:
         lines += ["", "# ── set from the dashboard"] + [f"{k}={_quote(v)}" for k, v in todo.items()]
     tmp = path + ".tmp"

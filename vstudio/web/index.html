@@ -370,12 +370,15 @@ async function refresh() {
 function poll(fn, ms = 2000) { clearInterval(timer); timer = setInterval(fn, ms); }
 
 // ───────────────────────────────────── router
-const routes = {library, new: newVideo, activity, run: runPage, insights, brands, system};
+const routes = {library, new: newVideo, activity, run: runPage, insights, brands, system, welcome};
 async function route() {
   clearInterval(timer);
   const [r, ...rest] = (location.hash.replace(/^#\/?/, "") || "library").split("/").map(decodeURIComponent);
   $$("#nav a").forEach(a => a.classList.toggle("on", a.dataset.r === (r === "run" ? "library" : r)));
   await refresh();
+  const onlyExample = STATE.brands.filter(b => b !== "example").length === 0;
+  let seen = false; try { seen = sessionStorage.getItem("studio.welcomed") || localStorage.getItem("studio.welcome.done"); } catch (e) {}
+  if (onlyExample && !seen && r === "library" && !location.hash.includes("library")) { location.hash = "#/welcome"; return; }
   (routes[r] || library)(...rest);
   window.scrollTo(0, 0);
 }
@@ -480,11 +483,13 @@ function library() {
 
 // ───────────────────────────────────── new video
 function newVideo() {
-  const F = {brand: STATE.brands.includes("honey") ? "honey" : STATE.brands[0], count: 3, draft: read("studio.draft", "1") === "1", formats: [], lang: "", sfx: "", captions: "",
+  let fromGuide = null; try { fromGuide = sessionStorage.getItem("studio.guide.brand"); } catch (e) {}
+  const F = {brand: fromGuide && STATE.brands.includes(fromGuide) ? fromGuide : STATE.brands.includes("honey") ? "honey" : STATE.brands[0], count: 3, draft: read("studio.draft", "1") === "1", formats: [], lang: "", sfx: "", captions: "",
              candidates: 8, look: "", vfx: "", clips: localStorage.getItem("studio.clips") || "", upload: null, script: "", no_intro: false, no_outro: false, no_direct: false, no_vision: false};
   const opt = (k, v, title, sub) => `<div class="opt ${F[k] === v ? "on" : ""}" data-k="${k}" data-v="${esc(v)}"><b>${title}</b>${sub ? `<span>${sub}</span>` : ""}</div>`;
   main.innerHTML = `
     <div class="top"><div><h1><span class="serif">New video</span></h1><div class="sub">Pick a brand, point at your clips, choose the outputs.</div></div></div>
+    ${fromGuide ? `<div class="live" style="cursor:default;margin-bottom:18px"><b>step 2 of 2</b><span class="muted">Add a few clips of your product (10–30 seconds each is plenty), then press Render. Your first draft takes a few minutes.</span></div>` : ""}
     <div class="form">
       <div class="sect"><h3>1 · Brand</h3><div class="opts" id="brands">${STATE.brands.map(b => opt("brand", b, cap(b), "")).join("")}</div></div>
       <div class="sect"><h3>2 · Footage</h3>
@@ -578,6 +583,8 @@ function newVideo() {
       await api("/api/render", {method: "POST", body}); toast("Queued — watch it in Activity"); location.hash = "#/activity"; }
     catch (err) { toast(err.message, true); $("#go").disabled = false; }
   };
+  if (fromGuide) { F.count = 1; F.draft = true; $$("#cnt button").forEach(b => b.classList.toggle("on", +b.dataset.n === 1));
+    if ($("#draft")) $("#draft").checked = true; try { sessionStorage.removeItem("studio.guide.brand"); } catch (e) {} }
   sync();
 }
 
@@ -808,6 +815,55 @@ async function insights(brand) {
 }
 
 // ───────────────────────────────────── brands
+// ───────────────────────────────────── first-run guide: a brand from your website, then a first draft
+function welcome() {
+  const slug = s => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
+  main.innerHTML = `
+    <div class="top"><div><h1><span class="serif">Set up your brand</span></h1>
+      <div class="sub">Paste your website and studio reads it: logo, colours, fonts, products, how you talk. About a minute.</div></div></div>
+    <div class="form" style="max-width:720px">
+      <div class="sect"><h3>step 1 of 2 · your brand</h3>
+        <div class="field"><label>Your website</label><input class="in" id="w-site" placeholder="yourshop.co.uk" inputmode="url" autocapitalize="none" spellcheck="false">
+          <div class="hint">Shopify, WooCommerce, Squarespace, Wix, any site. No website? Leave it blank.</div></div>
+        <div class="field"><label>Brand name</label><input class="in" id="w-name" placeholder="e.g. Hive &amp; Crumb"></div>
+        <div class="field"><label>What do you sell? <span class="faint">(optional with a website)</span></label><input class="in" id="w-subject" placeholder="e.g. raw wildflower honey"></div>
+        <div class="row"><button class="btn gold" id="w-go">set up my brand</button><button class="btn ghost" id="w-skip">skip for now</button></div>
+        <div id="w-out"></div></div>
+    </div>`;
+  $("#w-site").oninput = e => { if (!$("#w-name").dataset.touched) { const h = e.target.value.replace(/^https?:\/\//, "").replace(/^www\./, "").split(/[./]/)[0]; $("#w-name").value = h; } };
+  $("#w-name").oninput = e => e.target.dataset.touched = "1";
+  $("#w-skip").onclick = () => { try { localStorage.setItem("studio.welcome.done", "1"); } catch (e) {} location.hash = "#/library"; };
+  $("#w-go").onclick = async () => {
+    const site = $("#w-site").value.trim(), name = slug($("#w-name").value || "");
+    if (!name) return toast("Give your brand a name", true);
+    const out = $("#w-out"), go = $("#w-go");
+    go.disabled = true;
+    const steps = site ? ["reading your website", "finding your logo and colours", "reading your products", "learning how you talk", "checking every claim against your site"] : ["creating your brand"];
+    let k = 0; out.innerHTML = `<div class="live" style="cursor:default;margin-top:16px"><div class="pulse"></div><b id="w-step">${steps[0]}…</b></div>`;
+    const tick = setInterval(() => { k = Math.min(k + 1, steps.length - 1); const el = $("#w-step"); if (el) el.textContent = steps[k] + "…"; }, 4500);
+    try {
+      const r = await api("/api/brands/new", {method: "POST", body: {name, site, subject: $("#w-subject").value.trim()}});
+      clearInterval(tick);
+      try { sessionStorage.setItem("studio.welcomed", "1"); localStorage.setItem("studio.welcome.done", "1"); } catch (e) {}
+      out.innerHTML = `<div class="card" style="margin-top:18px">
+          <div class="row" style="gap:16px;align-items:center">
+            ${r.logo ? `<img src="/assets/${esc(r.logo)}" alt="" style="width:72px;height:72px;object-fit:contain;background:#fff;border-radius:4px;padding:6px">` : ""}
+            <div style="flex:1;min-width:0"><h2 style="margin:0">${esc(r.name || name)}</h2><div class="muted">${esc(r.subject || "")}</div>
+              ${r.tagline ? `<div class="small" style="margin-top:4px;letter-spacing:2px">${esc(r.tagline)}</div>` : ""}</div>
+            <div class="row" style="gap:6px">${(r.colours || []).slice(0, 4).map(c => `<span title="${esc(c)}" style="width:26px;height:26px;border-radius:3px;background:${esc(c)};border:1px solid var(--line2)"></span>`).join("")}</div></div>
+          ${r.tone ? `<div class="small" style="margin-top:14px"><span class="faint">voice</span> ${esc(r.tone)}</div>` : ""}
+          ${r.grade ? `<div class="small"><span class="faint">look</span> ${esc(r.grade)}${r.font_used ? ` · <span class="faint">font</span> ${esc(r.font_used)}` : (r.fonts || []).length ? ` · <span class="faint">your font ${esc(r.fonts[0])} isn't on this Mac, so captions use the default</span>` : ""}</div>` : ""}
+          ${(r.facts || []).length ? `<div class="small faint" style="margin-top:12px">what scripts may say (taken from your site):</div>
+            ${r.facts.map(f => `<div class="small">✓ ${esc(f)}</div>`).join("")}` : site ? `<div class="small faint" style="margin-top:12px">No claims set yet: add true facts in Brands → Story so scripts can mention them.</div>` : ""}
+          ${(r.notes || []).filter(n => /dropped|isn't running|couldn't/.test(n)).map(n => `<div class="small faint" style="margin-top:6px">· ${esc(n)}</div>`).join("")}
+          <div class="row" style="margin-top:16px;gap:8px;flex-wrap:wrap"><button class="btn gold" id="w-next">looks right · add footage →</button>
+            <a class="btn" href="#/brands/${encodeURIComponent(r.brand)}">fine-tune it</a></div></div>`;
+      $("#w-next").onclick = () => { try { sessionStorage.setItem("studio.guide.brand", r.brand); } catch (e) {} location.hash = "#/new"; };
+    } catch (e) { clearInterval(tick); out.innerHTML = ""; toast(e.message, true); }
+    finally { go.disabled = false; }
+  };
+}
+
 async function brands(name) {
   name = name || STATE.brands[0];
   let B; try { B = await api("/api/brands/" + encodeURIComponent(name)); } catch (e) { main.innerHTML = esc(e.message); return; }
@@ -824,7 +880,8 @@ async function brands(name) {
   };
   main.innerHTML = `
     <div class="top"><div><h1><span class="serif">Brands</span></h1><div class="sub">Settings are saved to <span class="kbd">brands/${esc(name)}.env</span> — still hand-editable, and versioned in git.</div></div>
-      <div class="seg" id="bs">${STATE.brands.map(b => `<button data-b="${esc(b)}" class="${b === name ? "on" : ""}">${esc(cap(b))}</button>`).join("")}</div></div>
+      <div class="seg" id="bs">${STATE.brands.map(b => `<button data-b="${esc(b)}" class="${b === name ? "on" : ""}">${esc(cap(b))}</button>`).join("")}</div>
+      <a class="btn sm" href="#/welcome" title="Set up a new brand from its website">+ new brand</a></div>
     ${B.error ? `<div class="card" style="border-color:var(--bad-line);color:var(--bad);margin-bottom:14px">${esc(B.error)}</div>` : ""}
     ${B.warnings.length ? `<div class="card" style="margin-bottom:14px">${B.warnings.map(w => `<div class="small" style="color:var(--warn)">⚠ ${esc(w)}</div>`).join("")}</div>` : ""}
     <div class="row" style="margin-bottom:16px;position:sticky;top:0;z-index:5;background:var(--bg);padding:10px 0">
