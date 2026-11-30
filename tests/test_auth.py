@@ -75,9 +75,11 @@ class LanDashboard(unittest.TestCase):
         self.httpd.shutdown(); self.httpd.server_close()
         server.Handler.lan = server.Handler.require_login = False
 
-    def req(self, method, path, body=None, cookie=None, host="127.0.0.1"):
+    def req(self, method, path, body=None, cookie=None, host="127.0.0.1", via=None):
         c = http.client.HTTPConnection("127.0.0.1", self.httpd.server_address[1], timeout=10)
         h = {"X-Studio": "1", "Content-Type": "application/json", "Host": host}
+        if via:                                                             # as relayed by a Cloudflare tunnel
+            h["CF-Connecting-IP"] = via
         if cookie:
             h["Cookie"] = cookie
         c.request(method, path, body=json.dumps(body) if body is not None else None, headers=h)
@@ -144,6 +146,40 @@ class LanDashboard(unittest.TestCase):
         c = http.client.HTTPConnection("127.0.0.1", self.httpd.server_address[1], timeout=10)
         c.request("POST", "/api/login", body=json.dumps({"name": "mahir", "password": PW}), headers={"Content-Type": "application/json"})
         self.assertEqual(c.getresponse().status, 403)                       # a cross-site form can't sign anyone in
+
+
+class Tunnel(LanDashboard):
+    def test_visitors_through_a_tunnel_are_told_apart_and_cant_set_up(self):
+        self.assertEqual(self.req("POST", "/api/setup", {"name": "eve", "password": PW}, host="localhost", via="203.0.113.9")[0], 403)
+        self.assertFalse(self.req("GET", "/api/me", via="203.0.113.9")[1]["setup"])
+        server.Handler.auth.add("mahir", PW)
+        for _ in range(auth.MAX_FAILS):                                     # an attacker on the internet…
+            self.req("POST", "/api/login", {"name": "mahir", "password": "guessing guess"}, host="x.trycloudflare.com", via="203.0.113.9")
+        self.assertEqual(self.req("POST", "/api/login", {"name": "mahir", "password": PW}, host="x.trycloudflare.com", via="203.0.113.9")[0], 429)
+        code, _, ck, _ = self.req("POST", "/api/login", {"name": "mahir", "password": PW}, host="x.trycloudflare.com", via="198.51.100.7")
+        self.assertEqual(code, 200)                                         # …doesn't lock the owner out on their phone
+        self.req("GET", "/api/state", cookie=ck.split(";")[0], host="x.trycloudflare.com", via="198.51.100.7")
+
+    def test_tunnel_reports_its_link(self):
+        import stat
+        import time
+        d = tempfile.mkdtemp()
+        fake = os.path.join(d, "cloudflared")
+        open(fake, "w").write("#!/bin/sh\necho 'INF Requesting new quick Tunnel'\n"
+                              "echo 'INF |  https://brave-honey-video.trycloudflare.com  |'\nsleep 5\n")
+        os.chmod(fake, os.stat(fake).st_mode | stat.S_IEXEC)
+        got = []
+        with mock.patch.object(server, "_cloudflared", return_value=fake):
+            p = server.start_tunnel(7860, on_url=got.append)
+        for _ in range(50):
+            if got:
+                break
+            time.sleep(0.1)
+        p.terminate()
+        self.assertEqual(got, ["https://brave-honey-video.trycloudflare.com"])
+        with mock.patch.object(server, "_cloudflared", return_value=None):
+            with self.assertRaises(RuntimeError):
+                server.start_tunnel(7860)
 
 
 class LocalOnly(unittest.TestCase):

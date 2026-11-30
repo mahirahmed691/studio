@@ -555,7 +555,7 @@ def cmd_scripts(args):
 def cmd_serve(args):
     from . import server
     return server.serve(ROOT, port=args.port, inbox=args.inbox, open_browser=not args.no_open, libraries=args.library,
-                        lan=args.lan, login=args.login)
+                        lan=args.lan, login=args.login, tunnel=args.tunnel)
 
 
 def cmd_users(args):
@@ -1042,6 +1042,9 @@ def main(argv=None):
     sv.add_argument("--no-open", action="store_true", help="don't open the browser")
     sv.add_argument("--lan", action="store_true", help="open it to other devices (home Wi-Fi, Tailscale): sign-in required")
     sv.add_argument("--login", action="store_true", help="require sign-in even on this Mac")
+    sv.add_argument("--tunnel", nargs="?", const=True, metavar="NAME",
+                    help="a live https link that works anywhere (Cloudflare; sign-in required). "
+                         "No NAME: a free random trycloudflare.com link. NAME: your own named tunnel on your domain")
     sv.add_argument("--library", action="append", default=[], metavar="FOLDER",
                     help="also show runs from this output folder (repeatable), e.g. ~/MoneyPrinterTurbo/output")
     u = sub.add_parser("update", help="get the latest version (rolls back if it fails its checks)")

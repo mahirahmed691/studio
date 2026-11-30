@@ -84,6 +84,28 @@ wrong passwords lock that device out for 15 minutes. It's plain http, so use it 
 through [Tailscale](https://tailscale.com) (encrypted, free for personal use). Don't port-forward it to the internet.
 On a phone, the dashboard switches to a bottom tab bar.
 
+**A live link that works anywhere** (4G, work, a client's laptop) through a free Cloudflare tunnel, with no
+router changes:
+
+```bash
+brew install cloudflared
+./studio serve --tunnel              # prints https://<random>.trycloudflare.com and copies it
+```
+
+Sign-in is required, and you need an account before it will start. The link changes each time you run it. For a fixed
+address on your own domain (e.g. `studio.yourdomain.com`, with the domain's DNS on Cloudflare):
+
+```bash
+cloudflared tunnel login
+cloudflared tunnel create studio
+cloudflared tunnel route dns studio studio.yourdomain.com
+printf 'tunnel: studio\ncredentials-file: %s\ningress:\n  - hostname: studio.yourdomain.com\n    service: http://127.0.0.1:7860\n  - service: http_status:404\n' \
+  "$(ls ~/.cloudflared/*.json | head -1)" > ~/.cloudflared/config.yml
+./studio serve --tunnel studio
+```
+
+The Mac has to be on and awake for the link to work: `caffeinate -i ./studio serve --tunnel` keeps it awake while it runs.
+
 ## Cinematic effects
 
 ```bash

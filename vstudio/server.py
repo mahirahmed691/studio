@@ -742,9 +742,26 @@ class Handler(BaseHTTPRequestHandler):
         host = (self.headers.get("Host") or "").split(":")[0]
         return host in ("127.0.0.1", "localhost", "[::1]")
 
+    FORWARD = ("CF-Connecting-IP", "X-Forwarded-For", "X-Real-IP", "Tailscale-User-Login")
+
+    def _forwarded(self):
+        return any(self.headers.get(h) for h in self.FORWARD)
+
     def _local(self):
+        """A person at this Mac: loopback, a localhost Host, and not relayed by a tunnel."""
         host = (self.headers.get("Host") or "").split(":")[0]
-        return self.client_address[0] in LOOPBACK and host in ("127.0.0.1", "localhost", "[::1]")
+        return self.client_address[0] in LOOPBACK and host in ("127.0.0.1", "localhost", "[::1]") and not self._forwarded()
+
+    def _ip(self):
+        """The visitor's address. A tunnel (cloudflared, Tailscale Funnel) connects from this Mac and passes the
+        real address in a header; only trust that header from a local peer, never from the network."""
+        peer = self.client_address[0]
+        if peer in LOOPBACK:
+            fwd = self.headers.get("CF-Connecting-IP") or (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip() \
+                or self.headers.get("X-Real-IP")
+            if fwd and len(fwd) <= 64:
+                return fwd
+        return peer
 
     def _token(self):
         try:
@@ -855,7 +872,7 @@ class Handler(BaseHTTPRequestHandler):
         if a == ["login"] and method == "POST":
             b = self._body()
             try:
-                token = A.login(b.get("name", ""), b.get("password", ""), self.client_address[0], self.headers.get("User-Agent", ""))
+                token = A.login(b.get("name", ""), b.get("password", ""), self._ip(), self.headers.get("User-Agent", ""))
             except auth.Locked as e:
                 self._err(429, str(e))
                 return True
@@ -871,7 +888,7 @@ class Handler(BaseHTTPRequestHandler):
                 return True
             b = self._body()
             A.add(b.get("name", ""), b.get("password", ""), admin=True)
-            token = A.login(b.get("name", ""), b.get("password", ""), self.client_address[0], self.headers.get("User-Agent", ""))
+            token = A.login(b.get("name", ""), b.get("password", ""), self._ip(), self.headers.get("User-Agent", ""))
             self._send(200, {"ok": True}, headers=self._cookie(token, auth.SESSION_DAYS * 86400))
             return True
         if a == ["logout"] and method == "POST":
@@ -891,7 +908,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._err(403, "your current password isn't right")
                 return True
             A.set_password(me["name"], b.get("new", ""))
-            token = A.login(me["name"], b.get("new", ""), self.client_address[0], self.headers.get("User-Agent", ""))
+            token = A.login(me["name"], b.get("new", ""), self._ip(), self.headers.get("User-Agent", ""))
             self._send(200, {"ok": True}, headers=self._cookie(token, auth.SESSION_DAYS * 86400))
             return True
         if a[:1] == ["users"]:
@@ -1118,12 +1135,47 @@ def lan_addresses(port):
     return out
 
 
-def serve(root, port=7860, inbox=None, open_browser=True, libraries=(), lan=False, login=False):
+def _cloudflared():
+    for c in (shutil.which("cloudflared"), "/opt/homebrew/bin/cloudflared", "/usr/local/bin/cloudflared"):
+        if c and os.path.exists(c):
+            return c
+    return None
+
+
+def start_tunnel(port, name=None, on_url=None):
+    """A Cloudflare tunnel to this dashboard. name=None: a free quick tunnel with a random
+    https://….trycloudflare.com link (new each time). name: your own named tunnel (a fixed address on your domain)."""
+    cf = _cloudflared()
+    if not cf:
+        raise RuntimeError("cloudflared isn't installed: brew install cloudflared")
+    args = [cf, "tunnel", "--no-autoupdate"] + (["run", name] if name else ["--url", f"http://127.0.0.1:{port}"])
+    p = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+    pat = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
+
+    def watch():
+        told = False
+        for line in p.stdout:
+            m = pat.search(line)
+            if m and not told and on_url:
+                told = True
+                on_url(m.group(0))
+            elif name and not told and "Registered tunnel connection" in line and on_url:
+                told = True
+                on_url(None)
+    threading.Thread(target=watch, daemon=True).start()
+    return p
+
+
+def serve(root, port=7860, inbox=None, open_browser=True, libraries=(), lan=False, login=False, tunnel=None):
     import errno
     from . import ui
     url = f"http://127.0.0.1:{port}/"
-    Handler.lan, Handler.require_login = bool(lan), bool(lan or login)
+    # --tunnel: still bound to this Mac only, but reached through Cloudflare by any address, so sign-in is required
+    Handler.lan, Handler.require_login = bool(lan or tunnel), bool(lan or login or tunnel)
     Handler.auth = auth.Auth(root)
+    if tunnel and not Handler.auth.has_users():
+        ui.error("a live link needs an account first (it's reachable from the internet): ./studio users add <name> --admin")
+        return 1
     try:                                                       # bind before touching the job queue
         httpd = ThreadingHTTPServer(("0.0.0.0" if lan else "127.0.0.1", port), Handler)
     except OSError as e:
@@ -1159,6 +1211,23 @@ def serve(root, port=7860, inbox=None, open_browser=True, libraries=(), lan=Fals
         ui.info("only open it on networks you trust (home Wi-Fi, Tailscale): it's plain http, so use Tailscale away from home")
     elif login:
         ui.step("sign-in", f"required · {len(Handler.auth.users())} account(s)")
+    tunnel_proc = None
+    if tunnel:
+        def told(link):
+            if link:
+                ui.step("live link", f"{link}   (works anywhere · sign-in required · new link each time)")
+                if shutil.which("pbcopy"):
+                    subprocess.run(["pbcopy"], input=link, text=True)
+                    ui.info("copied to your clipboard")
+            else:
+                ui.step("live link", f"your tunnel {tunnel!r} is connected (its address is the hostname you routed to it)")
+        try:
+            tunnel_proc = start_tunnel(port, None if tunnel is True else tunnel, told)
+            ui.step("sign-in", f"required · {len(Handler.auth.users())} account(s) · 5 wrong passwords lock a visitor out")
+        except RuntimeError as e:
+            ui.error(str(e))
+            httpd.server_close()
+            return 1
     ui.info("Ctrl-C to stop · renders started here keep their logs in .studio/jobs/")
     st = Handler.studio
     runs = st.runs()
@@ -1176,6 +1245,8 @@ def serve(root, port=7860, inbox=None, open_browser=True, libraries=(), lan=Fals
         pass
     finally:
         httpd.server_close()
+        if tunnel_proc:
+            tunnel_proc.terminate()                            # the link dies with the dashboard
     return 0
 
 
