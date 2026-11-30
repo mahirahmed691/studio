@@ -7,8 +7,9 @@ Passwords are stored as scrypt hashes, never as text. A session token lives only
 HttpOnly cookie, and only its SHA-256 is stored here, so a copy of this folder can't be used to log in.
 Five wrong passwords in 15 minutes lock that address out for 15 minutes (by address, not by account, so
 nobody can lock you out of your own account from another device). There's no public
-sign-up: accounts are made with `./studio users add`, by an admin in the dashboard, or once, from this
-Mac, when no account exists yet.
+sign-up: accounts are made with `./studio users add`, by an admin in the dashboard, with a one-time invite
+link (the person picks their own username and password; 48 h by default), or once, from this Mac, when no
+account exists yet.
 """
 import hashlib
 import hmac
@@ -53,6 +54,7 @@ class Auth:
         self.dir = os.path.join(root, ".studio")
         self.users_path = os.path.join(self.dir, "users.json")
         self.sessions_path = os.path.join(self.dir, "sessions.json")
+        self.invites_path = os.path.join(self.dir, "invites.json")
         self.lock = threading.Lock()
         self.fails = {}                                         # key ("user:x" / "ip:y") -> [timestamps]
         self.locked_until = {}
@@ -154,6 +156,70 @@ class Auth:
             if len(ts) >= MAX_FAILS:
                 self.locked_until[k] = now + LOCKOUT
                 self.fails[k] = []
+
+    # invites: one-time links that let someone choose their own username and password
+    def invite(self, by, admin=False, hours=48, note=""):
+        """A new invite. Returns the token (shown once, as a link). Only its hash is stored."""
+        token = secrets.token_urlsafe(24)
+        now = time.time()
+        hours = max(1, min(int(hours or 48), 24 * 14))
+        with self.lock:
+            inv = {h: i for h, i in self._load(self.invites_path).items() if i.get("expires", 0) > now}
+            inv[hashlib.sha256(token.encode()).hexdigest()] = {"by": by, "admin": bool(admin), "created": now,
+                                                              "expires": now + hours * 3600, "note": str(note or "")[:80]}
+            self._save(self.invites_path, inv)
+        return token
+
+    def invites(self):
+        now = time.time()
+        return sorted(({"id": h[:12], "by": i.get("by"), "admin": bool(i.get("admin")), "note": i.get("note", ""),
+                        "created": i.get("created"), "expires": i.get("expires")}
+                       for h, i in self._load(self.invites_path).items() if i.get("expires", 0) > now),
+                      key=lambda i: i["created"], reverse=True)
+
+    def revoke(self, iid):
+        with self.lock:
+            inv = self._load(self.invites_path)
+            hits = [h for h in inv if h.startswith(iid or "-")]
+            if len(hits) != 1:
+                raise KeyError(iid)
+            del inv[hits[0]]
+            self._save(self.invites_path, inv)
+
+    def check_invite(self, token, ip=""):
+        """The invite behind a link {by, admin, expires}, or None. Bad tokens count as failed sign-ins."""
+        if not token or len(token) > 100:
+            return None
+        with self.lock:
+            self._check_lock(f"ip:{ip}")
+        i = self._load(self.invites_path).get(hashlib.sha256(token.encode()).hexdigest())
+        if not i or i.get("expires", 0) < time.time():
+            with self.lock:
+                self._fail(f"ip:{ip}")
+            return None
+        return {"by": i.get("by"), "admin": bool(i.get("admin")), "expires": i["expires"], "note": i.get("note", "")}
+
+    def join(self, token, name, password, ip="", agent=""):
+        """Use an invite: make the account, burn the invite, sign them in. Returns a session token."""
+        inv = self.check_invite(token, ip)
+        if not inv:
+            raise AuthError("this invite link has expired or was already used: ask for a new one")
+        h = hashlib.sha256(token.encode()).hexdigest()
+        with self.lock:                                         # burn it first: two tabs can't both use it
+            all_inv = self._load(self.invites_path)
+            if h not in all_inv:
+                raise AuthError("this invite link was just used")
+            del all_inv[h]
+            self._save(self.invites_path, all_inv)
+        try:
+            self.add(name, password, admin=inv["admin"])
+        except AuthError:
+            with self.lock:                                     # a taken name or weak password: give the invite back
+                all_inv = self._load(self.invites_path)
+                all_inv[h] = {"by": inv["by"], "admin": inv["admin"], "created": time.time(), "expires": inv["expires"], "note": inv["note"]}
+                self._save(self.invites_path, all_inv)
+            raise
+        return self.login(name, password, ip, agent)
 
     # sessions
     def login(self, name, password, ip="", agent=""):

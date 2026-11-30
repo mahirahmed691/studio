@@ -838,7 +838,7 @@ class Handler(BaseHTTPRequestHandler):
                 if method == "GET" and (not parts or parts[0] not in ("api", "files", "thumb", "clip", "assets")):
                     return self._send(303, b"", "text/plain", {"Location": "/login?next=" + quote(self.path, safe="")})
                 return self._err(401, "sign in first")
-            if (parts[:2] == ["api", "update"] or parts[:2] == ["api", "users"]) and not self.user.get("admin"):
+            if parts[:2] in (["api", "update"], ["api", "users"], ["api", "invites"]) and not self.user.get("admin"):
                 return self._err(403, "only an admin can do that")
             return self._route(method, parts, q)
         except KeyError as e:
@@ -853,7 +853,7 @@ class Handler(BaseHTTPRequestHandler):
     def _auth_route(self, method, parts):
         """Login, logout, accounts. Returns True when it handled the request."""
         A = self.auth
-        if method == "GET" and parts == ["login"]:
+        if method == "GET" and (parts == ["login"] or (len(parts) == 2 and parts[0] == "join")):   # sign-in / invite page
             with open(os.path.join(os.path.dirname(__file__), "web", "login.html"), "rb") as f:
                 self._send(200, f.read(), "text/html")
             return True
@@ -879,6 +879,24 @@ class Handler(BaseHTTPRequestHandler):
             except auth.AuthError as e:
                 time.sleep(0.4)                                   # slow down guessing, a little
                 self._err(401, str(e))
+                return True
+            self._send(200, {"ok": True}, headers=self._cookie(token, auth.SESSION_DAYS * 86400))
+            return True
+        if len(a) == 2 and a[0] == "invite" and method == "GET":   # public: is this invite link still good?
+            try:
+                inv = A.check_invite(a[1], self._ip())
+            except auth.Locked as e:
+                self._err(429, str(e))
+                return True
+            self._send(200, {"valid": bool(inv), "by": inv and inv["by"], "admin": bool(inv and inv["admin"]),
+                             "expires": inv and inv["expires"]})
+            return True
+        if a == ["join"] and method == "POST":                  # public: redeem an invite
+            b = self._body()
+            try:
+                token = A.join(b.get("token", ""), b.get("name", ""), b.get("password", ""), self._ip(), self.headers.get("User-Agent", ""))
+            except auth.Locked as e:
+                self._err(429, str(e))
                 return True
             self._send(200, {"ok": True}, headers=self._cookie(token, auth.SESSION_DAYS * 86400))
             return True
@@ -910,6 +928,22 @@ class Handler(BaseHTTPRequestHandler):
             A.set_password(me["name"], b.get("new", ""))
             token = A.login(me["name"], b.get("new", ""), self._ip(), self.headers.get("User-Agent", ""))
             self._send(200, {"ok": True}, headers=self._cookie(token, auth.SESSION_DAYS * 86400))
+            return True
+        if a[:1] == ["invites"]:
+            if not me.get("admin"):
+                self._err(403, "only an admin can invite people")
+                return True
+            if a == ["invites"] and method == "GET":
+                self._send(200, {"invites": A.invites()})
+            elif a == ["invites"] and method == "POST":
+                b = self._body()
+                tok = A.invite(me["name"], bool(b.get("admin")), b.get("hours") or 48, b.get("note", ""))
+                self._send(200, {"path": f"/join/{tok}", "expires": A.invites()[0]["expires"]})
+            elif len(a) == 3 and a[2] == "revoke" and method == "POST":
+                A.revoke(a[1])
+                self._send(200, {"ok": True})
+            else:
+                raise KeyError("/".join(parts))
             return True
         if a[:1] == ["users"]:
             if not me.get("admin"):

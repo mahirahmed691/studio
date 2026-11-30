@@ -148,6 +148,40 @@ class LanDashboard(unittest.TestCase):
         self.assertEqual(c.getresponse().status, 403)                       # a cross-site form can't sign anyone in
 
 
+class Invites(LanDashboard):
+    def test_invite_link_once_own_password_expiry_and_revoke(self):
+        A = server.Handler.auth
+        A.add("mahir", PW)
+        boss = self.login("mahir", PW)
+        code, r, _, _ = self.req("POST", "/api/invites", {"note": "sam from the shop"}, cookie=boss)
+        self.assertEqual(code, 200)
+        token = r["path"].split("/")[-1]
+        self.assertNotIn(token, open(os.path.join(self.root, ".studio", "invites.json")).read())   # only the hash is kept
+        self.assertEqual(self.req("GET", r["path"])[0], 200)                                     # public page
+        self.assertTrue(self.req("GET", f"/api/invite/{token}")[1]["valid"])
+        code, err, _, _ = self.req("POST", "/api/join", {"token": token, "name": "mahir", "password": "blue river lamp 99"})
+        self.assertEqual(code, 400)                                                              # name taken…
+        self.assertTrue(self.req("GET", f"/api/invite/{token}")[1]["valid"])                    # …invite still usable
+        code, _, ck, _ = self.req("POST", "/api/join", {"token": token, "name": "sam", "password": "blue river lamp 99"})
+        self.assertEqual(code, 200)
+        sam = ck.split(";")[0]
+        self.assertEqual(self.req("GET", "/api/state", cookie=sam)[0], 200)                     # signed straight in
+        self.assertEqual(self.req("GET", "/api/users", cookie=sam)[0], 403)                     # as a member
+        self.assertEqual(self.req("POST", "/api/join", {"token": token, "name": "sam2", "password": "blue river lamp 99"})[0], 400)  # once
+        self.assertEqual(self.req("POST", "/api/invites", {}, cookie=sam)[0], 403)              # members can't invite
+        _, r2, _, _ = self.req("POST", "/api/invites", {"admin": True}, cookie=boss)
+        iid = self.req("GET", "/api/invites", cookie=boss)[1]["invites"][0]["id"]
+        self.assertEqual(self.req("POST", f"/api/invites/{iid}/revoke", cookie=boss)[0], 200)
+        self.assertFalse(self.req("GET", f"/api/invite/{r2['path'].split('/')[-1]}")[1]["valid"])
+        tok3 = A.invite("mahir", hours=1)
+        with mock.patch("time.time", return_value=__import__("time").time() + 3601):
+            self.assertIsNone(A.check_invite(tok3))                                              # expired
+        A.locked_until.clear()
+        for _ in range(auth.MAX_FAILS):
+            self.req("GET", "/api/invite/made-up-token-123", via="203.0.113.50")
+        self.assertEqual(self.req("GET", f"/api/invite/{tok3}", via="203.0.113.50")[0], 429)   # guessing invites locks out too
+
+
 class Tunnel(LanDashboard):
     def test_visitors_through_a_tunnel_are_told_apart_and_cant_set_up(self):
         self.assertEqual(self.req("POST", "/api/setup", {"name": "eve", "password": PW}, host="localhost", via="203.0.113.9")[0], 403)

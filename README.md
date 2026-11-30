@@ -77,8 +77,9 @@ The dashboard only listens on this Mac. Renders run one at a time as separate pr
 ./studio serve --lan                 # prints the addresses to open, e.g. http://my-mac.local:7860
 ```
 
-With `--lan`, every page, video and action needs a sign-in. Admins add more people in System → Accounts (or with
-`./studio users add`). Members can render and post, while only admins manage accounts and update studio. There's no public
+With `--lan`, every page, video and action needs a sign-in. To add someone, send them an **invite link**
+(System → Accounts → create invite link): they choose their own username and password, and the link works once
+within 48 hours. Admins can also add accounts directly (System → Accounts, or `./studio users add`). Members can render and post, while only admins manage accounts and update studio. There's no public
 sign-up. Passwords are stored as scrypt hashes, sessions are HttpOnly cookies that expire after 30 days, and five
 wrong passwords lock that device out for 15 minutes. It's plain http, so use it on your home Wi-Fi, or anywhere
 through [Tailscale](https://tailscale.com) (encrypted, free for personal use). Don't port-forward it to the internet.

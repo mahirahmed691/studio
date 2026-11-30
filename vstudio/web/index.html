@@ -871,20 +871,44 @@ async function accountsCard() {
   const intro = ME.local
     ? `<div class="small muted">Accounts are for using the dashboard from your phone or another computer: <span class="kbd">./studio serve --lan</span>. Right now it only opens on this Mac, so no sign-in is needed.</div>`
     : `<div class="small muted">Signed in as <b>${esc(ME.user)}</b>${ME.admin ? " (admin)" : ""}${ME.lan ? " · open to other devices" : ""}.</div>`;
-  let users = [];
-  if (ME.admin) { try { users = (await api("/api/users")).users; } catch (e) {} }
+  let users = [], invites = [];
+  if (ME.admin) { try { users = (await api("/api/users")).users; invites = (await api("/api/invites")).invites; } catch (e) {} }
   el.innerHTML = `<h2>Accounts</h2>${intro}
     ${ME.admin ? users.map(u => `<div class="check" style="margin-top:8px"><div style="flex:1"><b>${esc(u.name)}</b> <span class="chip ${u.admin ? "gold" : ""}">${u.admin ? "admin" : "member"}</span>
         <div class="small faint">last sign-in ${u.last_login ? esc(ago(u.last_login)) : "never"}</div></div>
         <button class="btn sm" data-reset="${esc(u.name)}">new password</button>
         ${u.name !== ME.user ? `<button class="btn sm ghost bad" data-del="${esc(u.name)}" title="Remove account">✕</button>` : ""}</div>`).join("") : ""}
-    ${ME.admin ? `<div class="row" style="margin-top:12px;flex-wrap:wrap;gap:8px">
+    ${ME.admin ? `<div class="check" style="margin-top:14px;display:block"><b>invite someone</b>
+        <div class="small faint">They get a one-time link and choose their own username and password. Works once, for 48 hours.</div>
+        <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">
+          <input class="in" id="inote" placeholder="who it's for (optional)" style="flex:1;min-width:140px">
+          <label class="switch small muted"><input type="checkbox" id="iadmin"><i></i>admin</label>
+          <button class="btn sm gold" id="mkinvite">create invite link</button></div>
+        <div id="invout"></div>
+        ${invites.map(i => `<div class="row small" style="margin-top:8px;gap:8px"><span class="chip">${i.admin ? "admin" : "member"}</span>
+          <span style="flex:1">${esc(i.note || "invite")} · by ${esc(i.by)} · expires ${esc(new Date(i.expires * 1000).toLocaleString([], {weekday: "short", hour: "2-digit", minute: "2-digit"}))}</span>
+          <button class="btn sm ghost bad" data-revoke="${esc(i.id)}">revoke</button></div>`).join("")}</div>
+      <div class="small faint" style="margin-top:14px">or add an account directly:</div>
+      <div class="row" style="margin-top:8px;flex-wrap:wrap;gap:8px">
         <input class="in" id="nu" placeholder="username" autocapitalize="none" style="flex:1;min-width:120px">
         <input class="in" id="np" type="password" placeholder="password (10+ characters)" autocomplete="new-password" style="flex:2;min-width:160px">
         <label class="switch small muted"><input type="checkbox" id="na"><i></i>admin</label>
         <button class="btn sm gold" id="adduser">add account</button></div>` : ""}
     ${ME.local ? "" : `<div class="row" style="margin-top:14px;gap:8px;flex-wrap:wrap">
         <button class="btn sm" id="chpw">change my password</button><button class="btn sm" id="outall">sign out everywhere</button></div>`}`;
+  if ($("#mkinvite")) $("#mkinvite").onclick = async () => {
+    try {
+      const r = await api("/api/invites", {method: "POST", body: {admin: $("#iadmin").checked, note: $("#inote").value}});
+      const link = location.origin + r.path;
+      $("#invout").innerHTML = `<div class="row" style="margin-top:10px;gap:8px"><input class="in" id="invlink" readonly value="${esc(link)}" style="flex:1;font-size:12px">
+        <button class="btn sm" id="cpinv">copy</button></div>
+        <div class="small faint" style="margin-top:6px">Send it to them directly. It's shown once, works once, and expires in 48 h.${location.hostname === "127.0.0.1" || location.hostname === "localhost"
+          ? " ⚠ This is a this-Mac-only address: open the dashboard through your live link or LAN address to make an invite that works for them." : ""}</div>`;
+      $("#cpinv").onclick = () => { $("#invlink").select(); navigator.clipboard?.writeText(link).then(() => toast("Invite link copied"), () => document.execCommand("copy")); };
+      $("#invlink").select();
+    } catch (e) { toast(e.message, true); } };
+  $$("[data-revoke]", el).forEach(b => b.onclick = async () => {
+    try { await api(`/api/invites/${b.dataset.revoke}/revoke`, {method: "POST"}); toast("Invite revoked"); accountsCard(); } catch (e) { toast(e.message, true); } });
   if ($("#adduser")) $("#adduser").onclick = async () => {
     try { await api("/api/users", {method: "POST", body: {name: $("#nu").value, password: $("#np").value, admin: $("#na").checked}});
       toast(`Added ${$("#nu").value}`); accountsCard(); } catch (e) { toast(e.message, true); } };

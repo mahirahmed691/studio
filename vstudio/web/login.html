@@ -51,7 +51,21 @@ const next = (() => { const n = new URLSearchParams(location.search).get("next")
   const safe = n.startsWith("/") && !n.startsWith("//") && !n.startsWith("/\\") ? n : "/";   // same-site paths only
   return safe.includes("#") ? safe : safe + location.hash; })();          // a redirect keeps #/page on this URL
 let setup = false;
-fetch("/api/me").then(r => r.json()).then(me => {
+const invite = (location.pathname.match(/^\/join\/([\w-]{10,100})$/) || [])[1];
+const joinMode = () => {
+  $("#confirm").hidden = false; $("#pw").autocomplete = "new-password"; $("#u").autocomplete = "off";
+  $("#go").textContent = "create account";
+  $("#hint").textContent = "username: lowercase letters, numbers, . _ - · password: 10+ characters";
+};
+if (invite) {
+  $("#title").textContent = "join studio"; $("#sub").textContent = "checking your invite…"; $("#go").disabled = true;
+  fetch(`/api/invite/${invite}`).then(r => r.json()).then(i => {
+    if (!i.valid) { $("#sub").textContent = "this invite link has expired or was already used"; $("#f").querySelectorAll("input").forEach(x => x.disabled = true);
+      $("#hint").textContent = "ask whoever sent it for a new link"; return; }
+    $("#sub").textContent = `${i.by} invited you${i.admin ? " as an admin" : ""} · choose your username and password`;
+    joinMode(); $("#go").disabled = false; $("#u").focus();
+  }).catch(() => { $("#sub").textContent = "couldn't check the invite: try again"; });
+} else fetch("/api/me").then(r => r.json()).then(me => {
   if (me.user) return location.replace(next);
   if (me.setup) {                                   // no accounts yet, and this is the studio Mac itself
     setup = true;
@@ -63,14 +77,15 @@ fetch("/api/me").then(r => r.json()).then(me => {
 $("#f").onsubmit = async e => {
   e.preventDefault();
   const err = $("#err"); err.style.display = "none";
-  if (setup && $("#pw").value !== $("#pw2").value) { err.textContent = "the passwords don't match"; err.style.display = "block"; return; }
+  if ((setup || invite) && $("#pw").value !== $("#pw2").value) { err.textContent = "the passwords don't match"; err.style.display = "block"; return; }
   $("#go").disabled = true;
   try {
-    const r = await fetch(setup ? "/api/setup" : "/api/login", {method: "POST", headers: {"Content-Type": "application/json", "X-Studio": "1"},
-      body: JSON.stringify({name: $("#u").value, password: $("#pw").value})});
+    const r = await fetch(invite ? "/api/join" : setup ? "/api/setup" : "/api/login", {method: "POST",
+      headers: {"Content-Type": "application/json", "X-Studio": "1"},
+      body: JSON.stringify({name: $("#u").value, password: $("#pw").value, token: invite})});
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || `error ${r.status}`);
-    location.replace(next);
+    location.replace(invite ? "/" : next);
   } catch (x) { err.textContent = x.message; err.style.display = "block"; $("#pw").select(); }
   finally { $("#go").disabled = false; }
 };

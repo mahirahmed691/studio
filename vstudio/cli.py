@@ -579,6 +579,14 @@ def cmd_users(args):
             if not us:
                 ui.say("No accounts yet. ./studio users add <name> --admin, then ./studio serve --lan")
             return 0
+        if args.action == "invite":
+            tok = A.invite("this mac", args.admin, args.hours, args.name or "")
+            base = (args.url or "").rstrip("/")
+            ui.banner("users", "invite link · works once · expires in %d h" % args.hours)
+            ui.step("link", f"{base}/join/{tok}" if base else f"<your live link>/join/{tok}")
+            if not base:
+                ui.info("add it to the address people use: e.g. https://xyz.trycloudflare.com/join/… (or pass --url)")
+            return 0
         if not args.name:
             die(f"usage: ./studio users {args.action} <name>")
         if args.action == "add":
@@ -1031,11 +1039,13 @@ def main(argv=None):
     s.add_argument("brand"); s.add_argument("-n", "--count", type=int, default=3); s.add_argument("-s", "--subject")
     s.add_argument("--clips", help="footage folder: write scripts around what you actually filmed")
     s.add_argument("--candidates", type=int, metavar="N", help="hook tournament: write N, keep the best -n (0 = off)")
-    us = sub.add_parser("users", help="dashboard accounts (for serve --lan): list | add | remove | passwd | admin")
-    us.add_argument("action", nargs="?", choices=["list", "add", "remove", "passwd", "admin"], default="list")
+    us = sub.add_parser("users", help="dashboard accounts (for serve --lan/--tunnel): list | add | invite | remove | passwd | admin")
+    us.add_argument("action", nargs="?", choices=["list", "add", "invite", "remove", "passwd", "admin"], default="list")
     us.add_argument("name", nargs="?")
     us.add_argument("--admin", action="store_true", help="with add: can manage accounts and update studio")
     us.add_argument("--revoke", action="store_true", help="with admin: take admin away")
+    us.add_argument("--hours", type=int, default=48, help="with invite: how long the link works (default 48)")
+    us.add_argument("--url", help="with invite: your dashboard's address, e.g. https://studio.example.com")
     sv = sub.add_parser("serve", help="open the dashboard in your browser")
     sv.add_argument("--port", type=int, default=7860)
     sv.add_argument("--inbox", default="~/Movies/studio-inbox", help="drop-folder inbox to show (studio watch)")
