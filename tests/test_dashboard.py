@@ -126,6 +126,21 @@ class DashboardAPI(unittest.TestCase):
         code, e, _ = self.req("PUT", "/api/upload/zzz/x.mov", body=b"x")
         self.assertEqual(code, 400)                              # bad upload session id
 
+    def test_final_needs_saved_plans_and_jobs_are_prepared_before_queueing(self):
+        code, e, _ = self.req("POST", "/api/final", {"brand": "honey", "run": "20261130-120000"})
+        self.assertEqual(code, 400)
+        self.assertIn("plans", e["error"])
+        jobs = server.Handler.studio.jobs
+        seen = {}
+
+        def prepare(jd, job):
+            seen["state"] = jobs.get(job["id"])["state"] if jobs.get(job["id"]) else "unsaved"
+            job["argv"].append("--ready")
+        j = jobs.submit("render", "honey", ["doctor"], "t", prepare=prepare)
+        self.assertEqual(seen["state"], "unsaved")              # the worker can't see a half-made job
+        self.assertEqual(jobs.get(j["id"])["argv"], ["doctor", "--ready"])
+        jobs.cancel(j["id"])
+
     def test_progress_from_stage_events(self):
         jobs = server.Handler.studio.jobs
         j = {"id": "a" * 12, "state": "running", "created": 0}

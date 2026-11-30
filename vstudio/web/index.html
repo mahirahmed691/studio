@@ -297,7 +297,7 @@ function library() {
 
 // ───────────────────────────────────── new video
 function newVideo() {
-  const F = {brand: STATE.brands.includes("honey") ? "honey" : STATE.brands[0], count: 3, draft: true, formats: [], lang: "", sfx: "", captions: "",
+  const F = {brand: STATE.brands.includes("honey") ? "honey" : STATE.brands[0], count: 3, draft: read("studio.draft", "1") === "1", formats: [], lang: "", sfx: "", captions: "",
              candidates: 8, look: "", vfx: "", clips: localStorage.getItem("studio.clips") || "", upload: null, script: "", no_intro: false, no_outro: false, no_direct: false, no_vision: false};
   const opt = (k, v, title, sub) => `<div class="opt ${F[k] === v ? "on" : ""}" data-k="${k}" data-v="${esc(v)}"><b>${title}</b>${sub ? `<span>${sub}</span>` : ""}</div>`;
   main.innerHTML = `
@@ -315,7 +315,7 @@ function newVideo() {
       </div>
       <div class="sect"><h3>4 · Output</h3>
         <div class="row"><label class="small muted" style="width:170px">Variations</label><div class="seg" id="cnt">${[1, 2, 3, 4, 5].map(n => `<button data-n="${n}" class="${n === F.count ? "on" : ""}">${n}</button>`).join("")}</div>
-          <label class="switch" style="margin-left:20px"><input type="checkbox" id="draft" checked><i></i>Draft (fast 540p preview)</label></div>
+          <label class="switch" style="margin-left:20px"><input type="checkbox" id="draft" ${F.draft ? "checked" : ""}><i></i>Draft (fast 540p preview — make it final later in one click)</label></div>
         <div class="field"><label>Formats <span class="faint small">· 9:16 is always made</span></label><div class="opts" id="fmts">
           ${[["4:5", "Instagram feed"], ["1:1", "square · ads"], ["16:9", "YouTube · web"]].map(([f, s]) => `<div class="opt" data-f="${f}"><b>${f}</b><span>${s}</span></div>`).join("")}</div></div>
         <div class="field"><label>Captions</label><div class="opts">${opt("lang", "", "Brand default", "")}${opt("lang", "en", "English", "")}${opt("lang", "en+ar", "English + عربي", "Arabic line under")}${opt("lang", "ar", "عربي only", "")}</div></div>
@@ -341,7 +341,7 @@ function newVideo() {
   $(".form").addEventListener("click", e => { const o = e.target.closest(".opt[data-k]"); if (o) { F[o.dataset.k] = o.dataset.v; sync(); }
     const f = e.target.closest("#fmts .opt"); if (f) { const v = f.dataset.f; F.formats = F.formats.includes(v) ? F.formats.filter(x => x !== v) : [...F.formats, v]; sync(); } });
   $$("#cnt button").forEach(b => b.onclick = () => { F.count = +b.dataset.n; $$("#cnt button").forEach(x => x.classList.toggle("on", x === b)); sync(); });
-  $("#draft").onchange = e => { F.draft = e.target.checked; sync(); };
+  $("#draft").onchange = e => { F.draft = e.target.checked; store("studio.draft", F.draft ? "1" : "0"); sync(); };
   $("#cand").oninput = e => { F.candidates = +e.target.value; $("#candv").textContent = F.candidates; sync(); };
   $("#clips").oninput = e => { F.clips = e.target.value; F.upload = null; sync(); };
   $$("[data-sw]").forEach(s => s.onchange = () => F[s.dataset.sw] = s.checked);
@@ -407,7 +407,7 @@ async function activity() {
           return `<div class="job"><div class="head"><span class="chip ${ok ? "ok" : j.state === "cancelled" ? "" : "bad"}">${esc(j.state)}</span><b>${esc(j.title)}</b>
             <span class="faint small">${ago(j.ended || j.created)}${j.started && j.ended ? " · took " + dur(j.ended - j.started) : ""}</span>
             <span style="margin-left:auto;display:flex;gap:6px">${ok && runId ? `<a class="btn sm" href="#/run/${encodeURIComponent(j.brand)}/${encodeURIComponent(runId)}">Open</a>` : ""}
-            ${!ok ? `<button class="btn sm" onclick="retryJob('${j.id}')">Retry</button>` : ""}<button class="btn sm ghost" onclick="showLog('${j.id}')">Log</button></span></div>
+            ${!ok ? `<button class="btn sm" onclick="retryJob('${j.id}')">Retry</button>` : ""}${ok && runId && /-draft$/.test(runId) ? `<button class="btn sm gold" onclick="makeFinal('${esc(j.brand)}','${esc(runId)}')">Make final</button>` : ""}<button class="btn sm ghost" onclick="showLog('${j.id}')">Log</button></span></div>
             ${j.error ? `<div class="small" style="color:var(--bad);margin-top:8px">${esc(j.error)}</div>` : ""}<pre class="log" id="log-${j.id}" hidden></pre></div>`; }).join("")
           : `<div class="faint small">No renders from the dashboard yet.</div>`}
       </div>
@@ -430,6 +430,7 @@ async function activity() {
   poll(() => { if (!document.querySelector("pre.log:not([hidden])[id^='log-']")) draw(); }, 2500);
 }
 async function cancelJob(id) { try { await api(`/api/jobs/${id}/cancel`, {method: "POST"}); toast("Stopped"); route(); } catch (e) { toast(e.message, true); } }
+async function makeFinal(brand, run) { try { await api("/api/final", {method: "POST", body: {brand, run}}); toast("Final queued — full quality"); route(); } catch (e) { toast(e.message, true); } }
 async function retryJob(id) { try { await api(`/api/jobs/${id}/retry`, {method: "POST"}); toast("Queued again"); route(); } catch (e) { toast(e.message, true); } }
 async function showLog(id) { const el = $("#log-" + id); if (!el.hidden) { el.hidden = true; return; } el.hidden = false; el.textContent = "loading…";
   try { el.textContent = (await api(`/api/jobs/${id}?n=200`)).log || "(empty)"; el.scrollTop = el.scrollHeight; } catch (e) { el.textContent = e.message; } }
@@ -449,6 +450,10 @@ async function runPage(brand, run, vsel) {
         <h1><span class="serif">${esc(cap(brand))}</span> <span class="muted" style="font-size:18px">· ${esc(runDate(run))}</span></h1>
         <div class="sub">${vs.length} video${vs.length > 1 ? "s" : ""}${m.draft ? " · draft" : ""}${m.elapsed_seconds ? " · made in " + dur(m.elapsed_seconds) : ""}</div></div>
         <div class="row">${m.review ? `<a class="btn" href="${base}review.html" target="_blank">Review page ↗</a>` : ""}<button class="btn" id="openf">Show in Finder</button></div></div>
+      ${m.draft ? `<div class="live" style="cursor:default"><span class="chip">draft · 540p</span><div style="flex:1"><b>Happy with this cut?</b>
+        <div class="small muted">Make the final at full quality — same script, voice, shots and settings, nothing re-decided.</div></div>
+        ${(m.picked || []).length && (m.picked || []).length < vs.length ? `<button class="btn" id="finpicked">Final of ★ picked (${m.picked.length})</button>` : ""}
+        <button class="btn gold" id="finall">Make final${vs.length > 1 ? ` (all ${vs.length})` : ""} ▸</button></div>` : ""}
       <div class="vtabs">${vs.map(v => `<div class="vtab ${v === cur ? "on" : ""}" data-v="${v.variation}"><b>${(m.picked || []).includes(v.variation) ? "★ " : ""}${esc(v.variation.toUpperCase())}${v.hook_score != null ? ` · ${v.hook_score.toFixed(1)}` : ""}</b><span>${esc(v.angle || "your script")}</span></div>`).join("")}</div>
       <div class="detail">
         <div><div class="phone"><video id="vid" src="${base + esc(cur.file)}" controls playsinline preload="metadata" poster="${cur.cover ? base + esc(cur.cover) : ""}"></video></div>
@@ -467,6 +472,10 @@ async function runPage(brand, run, vsel) {
     $$(".fmt").forEach(f => f.onclick = () => { const vd = $("#vid"), t = vd.currentTime; vd.src = f.dataset.src; vd.classList.toggle("wide", f.dataset.fmt !== "9:16");
       vd.currentTime = t; vd.play().catch(() => {}); $$(".fmt").forEach(x => x.classList.toggle("on", x === f)); });
     $("#pick").onclick = async () => { const r = await api("/api/pick", {method: "POST", body: {brand, run, variation: cur.variation, on: !picked}}); m.picked = r.picked; draw(); };
+    const fin = async which => { try { await api("/api/final", {method: "POST", body: {brand, run, variations: which}}); toast("Final queued — full quality"); location.hash = "#/activity"; }
+      catch (e) { toast(e.message, true); } };
+    if ($("#finall")) $("#finall").onclick = () => fin(null);
+    if ($("#finpicked")) $("#finpicked").onclick = () => fin(m.picked);
     $("#openf").onclick = () => api("/api/open", {method: "POST", body: {brand, run}}).catch(e => toast(e.message, true));
     pane();
   };
