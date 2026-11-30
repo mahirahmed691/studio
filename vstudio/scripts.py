@@ -53,6 +53,11 @@ def write_scripts(llm, brand, subject, count, clips=None, quiet=False, on_each=N
         footage = ("\nThe footage that will play under the voiceover shows:\n- " + "\n- ".join(shots) +
                    "\nWrite lines these shots can illustrate." +
                    (" Do not mention " + ", ".join(missing) + " — none of that was filmed." if missing else ""))
+    from .results import proven_openings
+    proven = proven_openings(brand.root, brand.name)
+    if proven:                                           # results loop: learn from what actually performed
+        footage += ("\nOpening lines that performed best for this brand on social (learn the pattern — "
+                    "concrete, surprising — never copy them):\n- " + "\n- ".join(proven))
     out = []
     for i in range(count):
         angle = angles[i % len(angles)]

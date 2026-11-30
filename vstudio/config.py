@@ -202,3 +202,47 @@ def load_brand(root, name, overrides=None):
     if b.values["OUTRO"] == "clip" and not b.values["OUTRO_CLIP"]:
         b.warnings.append("OUTRO=clip needs OUTRO_CLIP — outro off"); b.values["OUTRO"] = "off"
     return b
+
+
+# ── editing brand files (dashboard): keep the file hand-editable — comments, order and layout survive
+def _quote(v):
+    return '"' + str(v).replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def help_text(path):
+    """{KEY: comment} from 'KEY="v"   # comment' lines, for form hints."""
+    out = {}
+    if not os.path.exists(path):
+        return out
+    for raw in open(path, encoding="utf-8").read().splitlines():
+        m = LINE.match(raw)
+        if m and "#" in raw:
+            rest = m.group(2)
+            q = rest[:1]
+            tail = rest[rest.find(q, 1) + 1:] if q in ('"', "'") and rest.find(q, 1) > 0 else rest
+            if "#" in tail:
+                out[m.group(1)] = tail.split("#", 1)[1].strip()
+    return out
+
+
+def write_values(path, updates):
+    """Set KEY=value in a brand file in place (keeps trailing comments); new keys go in a dashboard block."""
+    lines = open(path, encoding="utf-8").read().splitlines() if os.path.exists(path) else []
+    todo = dict(updates)
+    for i, raw in enumerate(lines):
+        m = LINE.match(raw)
+        if not m or m.group(1) not in todo:
+            continue
+        k, rest = m.group(1), m.group(2)
+        q = rest[:1]
+        end = rest.find(q, 1) if q in ('"', "'") else -1
+        tail = rest[end + 1:] if end > 0 else (" #" + rest.split(" #", 1)[1] if " #" in rest else "")
+        comment = tail[tail.find("#"):] if "#" in tail else ""
+        val = f"{k}={_quote(todo.pop(k))}"
+        lines[i] = (val.ljust(25) + comment) if comment else val
+    if todo:
+        lines += ["", "# ── set from the dashboard"] + [f"{k}={_quote(v)}" for k, v in todo.items()]
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    os.replace(tmp, path)

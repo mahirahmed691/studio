@@ -1,0 +1,749 @@
+"""`studio serve`: the local dashboard (http://127.0.0.1:7860).
+
+Standard library only. Binds to localhost; rejects other Host headers (DNS rebinding) and any write
+without the X-Studio header (a cross-site page can't set it without a CORS preflight we never answer).
+Renders run one at a time as child processes, so the dashboard and a render can't take each other down;
+jobs, logs and progress live in .studio/jobs/ and survive a restart (a running job is marked interrupted).
+"""
+import json
+import mimetypes
+import os
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import uuid
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, unquote, urlparse
+
+from . import __version__, config, results
+
+MEDIA = {".mp4", ".mov", ".m4v", ".jpg", ".jpeg", ".png", ".heic", ".webp", ".gif"}
+VIDEO = {".mp4", ".mov", ".m4v"}
+SAFE_NAME = re.compile(r"[^A-Za-z0-9._ -]+")
+WEIGHTS = {"voice": 10, "plan": 10, "edit": 30, "finish": 25, "director": 10, "formats": 15}
+GROUPS = [
+    ("Story", ["SUBJECT", "SCRIPT_PROMPT", "CAPTION_PROMPT", "FACTS", "BANNED_WORDS", "ANGLES", "SPELLING",
+               "TARGET_SECONDS", "HOOK_CANDIDATES"]),
+    ("Voice", ["VOICE_ENGINE", "KOKORO_VOICE", "VOICE_SPEED", "LINE_PAUSE", "VOICE_FX"]),
+    ("Captions & text", ["CAPTION_MODE", "CAPTION_LANG", "CAPTION_FONT", "CAPTION_FONT_HEAVY", "CAPTION_COLOR",
+                         "CAPTION_HIGHLIGHT", "CAPTION_GRADIENT", "CAPTION_STYLE", "CAPTION_POSITION", "CAPTION_CASE",
+                         "CAPTION_SCALE", "CAPTION_TRACKING", "TITLE_MODE", "TITLE_FONT", "HOOK_TITLE", "LABELS",
+                         "ARABIC_FONT", "ARABIC_GLOSSARY"]),
+    ("Edit", ["EDIT_STYLE", "FPS", "MAX_SHOT", "MIN_SHOT", "MATCH_SHOTS", "VISION_MODEL", "RAMPS", "SMOOTH_SLOWMO",
+              "BEAT_SYNC", "STABILIZE", "PUSH", "HERO_SLOWMO", "DIRECTOR"]),
+    ("Look", ["GRADE", "LUT", "GLOW", "LIGHT_LEAKS", "BEAT_PUNCH", "COLOR_MATCH", "GRAIN", "VIGNETTE", "LETTERBOX"]),
+    ("Sound", ["SFX", "MUSIC_AUTO", "MUSIC_MOOD", "MUSIC", "MUSIC_VOLUME", "SFX_VOLUME", "SFX_KIT_LEVEL",
+               "ROOM_TONE", "LOUDNESS"]),
+    ("Brand & formats", ["LOGO", "WATERMARK", "INTRO", "INTRO_TAGLINE", "OUTRO", "OUTRO_LINES", "OUTRO_ASSETS",
+                         "CTA_TEXT", "ACCENT", "FORMATS", "SAFE_ZONES", "CROP_FOCUS"]),
+]
+
+
+def _now():
+    return time.time()
+
+
+def _read_json(p, default=None):
+    try:
+        with open(p, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def _write_json(p, d):
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    tmp = p + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(d, f, indent=1, ensure_ascii=False)
+    os.replace(tmp, p)
+
+
+def _usable(path):
+    """Same bar as the scanner for photos (≥480px); videos are checked when the render scans them."""
+    if os.path.splitext(path)[1].lower() in VIDEO:
+        return True
+    try:
+        from PIL import Image
+        with Image.open(path) as im:
+            return min(im.size) >= 480
+    except Exception:
+        return os.path.splitext(path)[1].lower() == ".heic"      # Pillow can't open HEIC; the scanner converts it
+
+
+# ───────────────────────────────────────────────────────── jobs
+class Jobs:
+    """A single-worker render queue. One render at a time keeps the Mac responsive and ffmpeg fast."""
+
+    def __init__(self, root):
+        self.root = root
+        self.dir = os.path.join(root, ".studio", "jobs")
+        os.makedirs(self.dir, exist_ok=True)
+        self.lock = threading.Lock()
+        self.wake = threading.Event()
+        self.proc = None
+        for j in self.all():                              # a restart interrupts whatever was running
+            if j["state"] == "running":
+                j.update(state="interrupted", ended=_now())
+                self.save(j)
+        threading.Thread(target=self._worker, daemon=True).start()
+
+    def path(self, jid, name="job.json"):
+        return os.path.join(self.dir, jid, name)
+
+    def save(self, j):
+        _write_json(self.path(j["id"]), j)
+
+    def get(self, jid):
+        if not re.fullmatch(r"[a-f0-9]{12}", jid or ""):
+            return None
+        return _read_json(self.path(jid))
+
+    def all(self):
+        out = []
+        for jid in os.listdir(self.dir):
+            j = _read_json(self.path(jid))
+            if j:
+                out.append(j)
+        return sorted(out, key=lambda j: j["created"], reverse=True)
+
+    def submit(self, kind, brand, argv, title, meta=None):
+        jid = uuid.uuid4().hex[:12]
+        j = {"id": jid, "kind": kind, "brand": brand, "argv": argv, "title": title, "state": "queued",
+             "created": _now(), "meta": meta or {}}
+        os.makedirs(os.path.join(self.dir, jid), exist_ok=True)
+        self.save(j)
+        self.wake.set()
+        return j
+
+    def cancel(self, jid):
+        j = self.get(jid)
+        if not j:
+            return None
+        if j["state"] == "queued":
+            j.update(state="cancelled", ended=_now())
+            self.save(j)
+        elif j["state"] == "running" and self.proc and self.proc.poll() is None:
+            j["cancel"] = True
+            self.save(j)
+            try:
+                os.killpg(self.proc.pid, signal.SIGTERM)
+            except (ProcessLookupError, PermissionError):
+                self.proc.terminate()
+        return self.get(jid)
+
+    def _next(self):
+        q = [j for j in self.all() if j["state"] == "queued"]
+        return sorted(q, key=lambda j: j["created"])[0] if q else None
+
+    def _worker(self):
+        while True:
+            j = self._next()
+            if not j:
+                self.wake.wait(2.0)
+                self.wake.clear()
+                continue
+            self._run(j)
+
+    def _run(self, j):
+        jid = j["id"]
+        res = self.path(jid, "result.json")
+        env = dict(os.environ, STUDIO_PLAIN="1", STUDIO_NO_NOTIFY="1", PYTHONUNBUFFERED="1",
+                   STUDIO_RESULT_FILE=res, STUDIO_PROGRESS_FILE=self.path(jid, "progress.jsonl"),
+                   PYTHONPATH=self.root, STUDIO_ROOT=self.root)
+        j.update(state="running", started=_now())
+        self.save(j)
+        with open(self.path(jid, "output.log"), "w", encoding="utf-8") as out:
+            try:
+                self.proc = subprocess.Popen([sys.executable, "-m", "vstudio", *j["argv"]], cwd=self.root, env=env,
+                                             stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+                                             start_new_session=True)
+                code = self.proc.wait()
+            except OSError as e:
+                out.write(f"could not start: {e}\n")
+                code = -1
+        self.proc = None
+        j = self.get(jid) or j
+        r = _read_json(res, {}) or {}
+        j.update(ended=_now(), code=code, result=r)
+        j["state"] = "cancelled" if j.get("cancel") else ("done" if code == 0 or r.get("ok") else "failed")
+        if j["state"] == "failed":
+            lines = [l.strip() for l in self.tail(jid, 40).splitlines() if l.strip()]
+            key = [l for l in lines if l.startswith(("✖", "Traceback", "⚠")) or "Error" in l]
+            j["error"] = (key or lines or [f"exit {code}"])[-1][:300]
+        self.save(j)
+        try:
+            from .util import notify
+            notify(f"studio · {j['brand']}", f"{j['title']} — {j['state']}")
+        except Exception:
+            pass
+
+    def tail(self, jid, n=60):
+        p = self.path(jid, "output.log")
+        if not os.path.exists(p):
+            return ""
+        with open(p, encoding="utf-8", errors="replace") as f:
+            return "".join(f.readlines()[-n:])
+
+    def progress(self, j):
+        """0–100 plus the current stage, from the render's stage events."""
+        ev = []
+        p = self.path(j["id"], "progress.jsonl")
+        if os.path.exists(p):
+            with open(p, encoding="utf-8") as f:
+                for line in f:
+                    try:
+                        ev.append(json.loads(line))
+                    except ValueError:
+                        pass
+        if j["state"] == "done":
+            return {"pct": 100, "stage": "done", "v": None, "count": None}
+        if not ev:
+            return {"pct": 0 if j["state"] == "queued" else 2, "stage": "starting", "v": 0, "count": 0}
+        count = max(1, ev[-1].get("count") or 1)
+        done_w = {}
+        for e in ev:
+            if e.get("state") == "done" and e["stage"] in WEIGHTS and e.get("v"):
+                done_w[(e["v"], e["stage"])] = WEIGHTS[e["stage"]]
+        setup = 12 if any(e["stage"] == "variation" for e in ev) else 6
+        per = (100 - 12) / count / 100
+        pct = setup + sum(w * per for w in done_w.values())
+        cur = ev[-1]
+        return {"pct": round(min(99, pct), 1), "stage": cur["stage"] if cur.get("state") == "start" else cur["stage"] + " ✓",
+                "v": cur.get("v"), "count": count, "events": ev[-30:]}
+
+
+# ───────────────────────────────────────────────────────── data
+class Studio:
+    def __init__(self, root, inbox=None):
+        self.root = root
+        self.inbox = os.path.abspath(os.path.expanduser(inbox or "~/Movies/studio-inbox"))
+        self.jobs = Jobs(root)
+        self.uploads = os.path.join(root, ".studio", "uploads")
+
+    # brands
+    def brand_names(self):
+        d = os.path.join(self.root, "brands")
+        return sorted(f[:-4] for f in os.listdir(d) if f.endswith(".env"))
+
+    def brand(self, name):
+        if name not in self.brand_names():
+            raise KeyError(name)
+        p = os.path.join(self.root, "brands", f"{name}.env")
+        raw = config.parse_env(open(p, encoding="utf-8").read())
+        hints = config.help_text(p)
+        try:
+            b = config.load_brand(self.root, name)
+            values, warnings, error = b.values, b.warnings, None
+        except config.ConfigError as e:
+            values, warnings, error = dict(config.DEFAULTS), [], str(e)
+        grouped, seen = [], set()
+        for title, keys in GROUPS + [("Everything else", [k for k in config.DEFAULTS])]:
+            fields = []
+            for k in keys:
+                if k in seen or k not in config.DEFAULTS:
+                    continue
+                seen.add(k)
+                d = config.DEFAULTS[k]
+                kind = ("choice" if k in config.CHOICES else "bool" if isinstance(d, int) and not isinstance(d, float)
+                        and str(d) in ("0", "1") and k not in ("FPS", "HOOK_CANDIDATES", "GRAIN", "PUNCH_MAX", "RAMP_MAX",
+                                                               "STAB_SMOOTHING", "DIRECTOR_MIN_QUALITY")
+                        else "number" if isinstance(d, (int, float)) else "color" if k.endswith(("COLOR", "HIGHLIGHT"))
+                        or k == "ACCENT" else "long" if k in ("SCRIPT_PROMPT", "CAPTION_PROMPT", "FACTS", "ANGLES",
+                                                              "ARABIC_GLOSSARY", "OUTRO_LINES") else "text")
+                fields.append({"key": k, "value": raw.get(k, ""), "effective": values.get(k), "default": d,
+                               "set": k in raw, "kind": kind, "hint": hints.get(k, ""),
+                               "choices": sorted(config.CHOICES[k]) if k in config.CHOICES else None})
+            if fields:
+                grouped.append({"title": title, "fields": fields})
+        logo = values.get("LOGO") or ""
+        return {"name": name, "groups": grouped, "warnings": warnings, "error": error, "logo": logo,
+                "git": self.git_status(f"brands/{name}.env")}
+
+    def save_brand(self, name, updates):
+        if name not in self.brand_names():
+            raise KeyError(name)
+        bad = [k for k in updates if k not in config.DEFAULTS]
+        if bad:
+            raise ValueError(f"unknown setting(s): {', '.join(bad)}")
+        src = os.path.join(self.root, "brands", f"{name}.env")
+        with tempfile.TemporaryDirectory() as t:                  # validate on a copy first
+            os.makedirs(os.path.join(t, "brands"))
+            shutil.copy(src, os.path.join(t, "brands", f"{name}.env"))
+            config.write_values(os.path.join(t, "brands", f"{name}.env"), updates)
+            config.load_brand(t, name)                           # raises ConfigError → 400
+        shutil.copy(src, src + ".bak")
+        config.write_values(src, updates)
+        return self.brand(name)
+
+    def git_status(self, rel):
+        try:
+            p = subprocess.run(["git", "-C", self.root, "status", "--porcelain", "--", rel], capture_output=True,
+                               text=True, timeout=5)
+            if p.returncode != 0:
+                return {"tracked": False}
+            last = subprocess.run(["git", "-C", self.root, "log", "-1", "--format=%h %ar · %s", "--", rel],
+                                  capture_output=True, text=True, timeout=5).stdout.strip()
+            return {"tracked": True, "dirty": bool(p.stdout.strip()), "last": last}
+        except (OSError, subprocess.TimeoutExpired):
+            return {"tracked": False}
+
+    def commit_brand(self, name, message):
+        rel = f"brands/{name}.env"
+        msg = (message or f"{name}: brand settings from the dashboard").strip()[:200]
+        subprocess.run(["git", "-C", self.root, "add", "--", rel], check=True, capture_output=True)
+        p = subprocess.run(["git", "-C", self.root, "commit", "-m", msg, "--", rel], capture_output=True, text=True)
+        if p.returncode != 0:
+            raise ValueError((p.stderr or p.stdout).strip().splitlines()[-1] if (p.stderr or p.stdout) else "commit failed")
+        return self.git_status(rel)
+
+    # runs
+    def runs(self):
+        out = []
+        base = os.path.join(self.root, "output")
+        if not os.path.isdir(base):
+            return out
+        for brand in os.listdir(base):
+            bd = os.path.join(base, brand)
+            if not os.path.isdir(bd):
+                continue
+            for run in os.listdir(bd):
+                m = _read_json(os.path.join(bd, run, "manifest.json"))
+                if not m:
+                    continue
+                vs = m.get("variations", [])
+                ok = [v for v in vs if v.get("file")]
+                if not ok:
+                    continue                                    # failed runs live in Activity, not the gallery
+                scores = [v["hook_score"] for v in vs if v.get("hook_score") is not None]
+                fmts = sorted({f["fmt"] for v in vs for f in (v.get("formats") or [])}) or ["9:16"]
+                cover = next((v.get("cover") for v in ok if v.get("cover")), None)
+                st = os.stat(os.path.join(bd, run, "manifest.json")).st_mtime
+                out.append({"brand": brand, "run": run, "time": st, "draft": bool(m.get("draft")),
+                            "variations": len(vs), "ok": len(ok), "cover": f"/files/{brand}/{run}/{cover}" if cover else None,
+                            "best_hook": max(scores) if scores else None, "formats": fmts,
+                            "lang": (m.get("settings") or {}).get("CAPTION_LANG", "en"),
+                            "first": (ok[0].get("script") or "").split("\n")[0] if ok else "",
+                            "picked": self.picks().get(f"{brand}/{run}", [])})
+        return sorted(out, key=lambda r: r["time"], reverse=True)
+
+    def run(self, brand, run):
+        d = os.path.join(self.root, "output", brand, run)
+        m = _read_json(os.path.join(d, "manifest.json"))
+        if not m or os.path.realpath(d) != os.path.join(os.path.realpath(os.path.join(self.root, "output")), brand, run):
+            raise KeyError(f"{brand}/{run}")
+        for v in m.get("variations", []):
+            n = v["variation"].lstrip("v")
+            v["plan"] = os.path.exists(os.path.join(d, f"plan-v{n}.json"))
+            ar = os.path.join(d, f"arabic-v{n}.txt")
+            if os.path.exists(ar) and not v.get("arabic"):
+                v["arabic"] = [l for l in open(ar, encoding="utf-8").read().splitlines() if l.strip()]
+        m["review"] = os.path.exists(os.path.join(d, "review.html"))
+        m["tournament"] = _read_json(os.path.join(d, "tournament.json"))
+        m["results"] = [e for e in results.load(self.root, brand) if e.get("run") == run]
+        m["picked"] = self.picks().get(f"{brand}/{run}", [])
+        return m
+
+    def picks(self):
+        return _read_json(os.path.join(self.root, ".studio", "picks.json"), {}) or {}
+
+    def set_pick(self, brand, run, variation, on):
+        p = self.picks()
+        k = f"{brand}/{run}"
+        cur = set(p.get(k, []))
+        (cur.add if on else cur.discard)(variation)
+        p[k] = sorted(cur)
+        _write_json(os.path.join(self.root, ".studio", "picks.json"), p)
+        return p[k]
+
+    def plan(self, brand, run, v):
+        d = os.path.join(self.root, "output", brand, run)
+        p = os.path.join(d, f"plan-v{int(v)}.json")
+        plan = _read_json(p)
+        if not plan:
+            raise KeyError("plan")
+        clips_dir = plan.get("clips_dir") or ""
+        clips = []
+        if os.path.isdir(clips_dir):
+            clips = sorted(f for f in os.listdir(clips_dir) if os.path.splitext(f)[1].lower() in MEDIA
+                           and not f.startswith(".") and _usable(os.path.join(clips_dir, f)))
+        return {"plan": plan, "clips": clips, "clips_dir": clips_dir, "clips_ok": os.path.isdir(clips_dir)}
+
+    def rerender_plan(self, brand, run, v, shots, draft=True):
+        info = self.plan(brand, run, v)
+        plan = info["plan"]
+        if len(shots) != len(plan["shots"]):
+            raise ValueError("shot count changed — cut times follow the voice, so keep one entry per shot")
+        clipset = set(info["clips"])
+        for i, (old, new) in enumerate(zip(plan["shots"], shots)):
+            if new.get("clip") not in clipset:
+                raise ValueError(f"shot {i + 1}: '{new.get('clip')}' isn't in the clips folder")
+            old["clip"] = new["clip"]
+            src = new.get("src_in", "auto")
+            old["src_in"] = "auto" if src in (None, "", "auto") else max(0.0, float(src))
+            old["ramp"] = bool(new.get("ramp"))
+            old["slow"] = max(1.0, min(4.0, float(new.get("slow") or 1.0)))
+        d = os.path.join(self.root, "output", brand, run)
+        stamp = time.strftime("%H%M%S")
+        out = os.path.join(d, f"plan-v{int(v)}-edit-{stamp}.json")
+        _write_json(out, plan)
+        argv = ["render", brand, info["clips_dir"], "--use-plan", out, "--no-open"] + (["--draft"] if draft else [])
+        return self.jobs.submit("re-render", brand, argv, f"{brand} · re-cut v{v} of {run}",
+                                {"from": f"{brand}/{run}", "variation": f"v{v}"})
+
+    # renders
+    def start_render(self, req):
+        brand = req.get("brand")
+        if brand not in self.brand_names():
+            raise ValueError("pick a brand")
+        clips = req.get("clips") or ""
+        if req.get("upload"):
+            if not re.fullmatch(r"[a-f0-9]{12}", req["upload"]):
+                raise ValueError("bad upload id")
+            clips = os.path.join(self.uploads, req["upload"])
+        clips = os.path.abspath(os.path.expanduser(clips))
+        if not os.path.isdir(clips):
+            raise ValueError(f"clips folder not found: {clips}")
+        n = max(1, min(10, int(req.get("count") or 3)))
+        argv = ["render", brand, clips, "-n", str(n), "--no-open"]
+        if req.get("draft"):
+            argv.append("--draft")
+        fmts = [f for f in (req.get("formats") or []) if f in ("4:5", "1:1", "16:9")]
+        if fmts:
+            argv += ["--formats", ",".join(fmts)]
+        for flag, key, ok in (("--lang", "lang", ("en", "en+ar", "ar")), ("--sfx", "sfx", ("off", "subtle", "balanced", "full")),
+                              ("-c", "captions", ("off", "min", "clean", "karaoke", "bold", "max"))):
+            if req.get(key) in ok:
+                argv += [flag, req[key]]
+        if req.get("candidates") is not None and str(req["candidates"]).strip() != "":
+            argv += ["--candidates", str(max(0, min(16, int(req["candidates"]))))]
+        for k in ("no_intro", "no_outro", "no_direct", "no_vision"):
+            if req.get(k):
+                argv.append("--" + k.replace("_", "-"))
+        script = (req.get("script") or "").strip()
+        meta = {"clips": clips, "count": n}
+        job = self.jobs.submit("render", brand, argv, f"{brand} · {n} video{'s' if n > 1 else ''}"
+                               + (" · draft" if req.get("draft") else ""), meta)
+        if script:
+            parts = [p.strip() for p in re.split(r"^\s*---+\s*$", script, flags=re.M) if p.strip()]
+            sd = self.jobs.path(job["id"], "scripts")
+            os.makedirs(sd, exist_ok=True)
+            for i, p in enumerate(parts, 1):
+                with open(os.path.join(sd, f"script-{i}.txt"), "w", encoding="utf-8") as f:
+                    f.write(p + "\n")
+            job["argv"] += ["-t", sd]
+            job["argv"][3] = str(max(n, len(parts)))
+            self.jobs.save(job)
+        return job
+
+    def upload(self, session, name, stream, length):
+        if not re.fullmatch(r"[a-f0-9]{12}", session):
+            raise ValueError("bad upload session")
+        name = SAFE_NAME.sub("_", os.path.basename(unquote(name))).strip(" .") or "clip"
+        if os.path.splitext(name)[1].lower() not in MEDIA:
+            raise ValueError(f"{name}: not a video or photo")
+        if shutil.disk_usage(self.root).free - length < 2e9:
+            raise ValueError("not enough free disk for this upload (keeping 2 GB spare)")
+        d = os.path.join(self.uploads, session)
+        os.makedirs(d, exist_ok=True)
+        tmp = os.path.join(d, "." + name + ".part")
+        left = length
+        with open(tmp, "wb") as f:
+            while left > 0:
+                chunk = stream.read(min(1 << 20, left))
+                if not chunk:
+                    break
+                f.write(chunk)
+                left -= len(chunk)
+        if left:
+            os.remove(tmp)
+            raise ValueError("upload interrupted")
+        os.replace(tmp, os.path.join(d, name))
+        return {"session": session, "name": name, "files": sorted(x for x in os.listdir(d) if not x.startswith("."))}
+
+    # system
+    def system(self, deep=False):
+        from .llm import Ollama
+        du = shutil.disk_usage(self.root)
+        llm = Ollama(self.root)
+        up = llm.up()
+        models = sorted(llm.models()) if up else []
+        sys_ = {"version": __version__, "root": self.root,
+                "disk": {"free_gb": round(du.free / 1e9, 1), "total_gb": round(du.total / 1e9, 1)},
+                "ffmpeg": bool(shutil.which("ffmpeg")), "voice": os.path.exists(os.path.join(self.root, ".venv-tts", "bin", "python")),
+                "ollama": {"up": up, "base": llm.base, "model": llm.model, "models": models,
+                           "has_model": llm.model in models if up else False}}
+        try:
+            p = subprocess.run(["git", "-C", self.root, "log", "-1", "--format=%h · %s · %ar"], capture_output=True,
+                               text=True, timeout=5)
+            sys_["git"] = p.stdout.strip()
+        except (OSError, subprocess.TimeoutExpired):
+            sys_["git"] = ""
+        st = _read_json(os.path.join(self.inbox, "status.json"))
+        plist = os.path.expanduser("~/Library/LaunchAgents")
+        agents = sorted(f for f in os.listdir(plist) if f.startswith("com.studio.watch.")) if os.path.isdir(plist) else []
+        log = os.path.join(self.inbox, "watch.log")
+        tail = ""
+        if os.path.exists(log):
+            with open(log, encoding="utf-8", errors="replace") as f:
+                tail = "".join(f.readlines()[-12:])
+        sys_["watch"] = {"inbox": self.inbox, "status": st, "installed": agents, "log": tail}
+        if deep:
+            try:
+                sys.path.insert(0, os.path.join(self.root, "tools"))
+                import arabic_text
+                f, raqm = arabic_text.load("", 30)
+                sys_["arabic"] = {"font": os.path.basename(f.spec), "shaping": "raqm" if raqm else "built-in"}
+            except Exception as e:                                  # noqa: BLE001 — report, don't fail
+                sys_["arabic"] = {"error": str(e)}
+        cache = os.path.join(self.root, ".cache")
+        sys_["cache_gb"] = round(sum(os.path.getsize(os.path.join(dp, f)) for dp, _, fs in os.walk(cache) for f in fs) / 1e9, 2) \
+            if deep and os.path.isdir(cache) else None
+        return sys_
+
+    def run_cli(self, *args, timeout=120):
+        env = dict(os.environ, STUDIO_PLAIN="1", PYTHONPATH=self.root, STUDIO_ROOT=self.root)
+        p = subprocess.run([sys.executable, "-m", "vstudio", *args], cwd=self.root, env=env, capture_output=True,
+                           text=True, timeout=timeout)
+        return {"code": p.returncode, "output": (p.stdout + p.stderr)[-6000:]}
+
+
+# ───────────────────────────────────────────────────────── http
+class Handler(BaseHTTPRequestHandler):
+    studio: Studio = None
+    server_version = "studio"
+
+    def log_message(self, fmt, *a):                           # quiet; errors still surface in responses
+        if os.environ.get("STUDIO_HTTP_LOG"):
+            sys.stderr.write("%s %s\n" % (self.address_string(), fmt % a))
+
+    # helpers
+    def _host_ok(self):
+        host = (self.headers.get("Host") or "").split(":")[0]
+        return host in ("127.0.0.1", "localhost", "[::1]")
+
+    def _send(self, code, body=b"", ctype="application/json", headers=None):
+        if isinstance(body, (dict, list)):
+            body = json.dumps(body, ensure_ascii=False, default=str).encode()
+        elif isinstance(body, str):
+            body = body.encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype + ("; charset=utf-8" if ctype.startswith(("text/", "application/json")) else ""))
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _err(self, code, msg):
+        self._send(code, {"error": msg})
+
+    def _body(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > 2_000_000:
+            raise ValueError("request too large")
+        return json.loads(self.rfile.read(n) or b"{}")
+
+    def _guard_write(self):
+        if self.headers.get("X-Studio") != "1":
+            self._err(403, "missing X-Studio header")
+            return False
+        return True
+
+    # routing
+    def do_GET(self):
+        self._dispatch("GET")
+
+    def do_HEAD(self):
+        self._dispatch("GET")
+
+    def do_POST(self):
+        self._dispatch("POST")
+
+    def do_PUT(self):
+        self._dispatch("PUT")
+
+    def _dispatch(self, method):
+        if not self._host_ok():
+            return self._err(421, "studio only answers on localhost")
+        u = urlparse(self.path)
+        parts = [unquote(p) for p in u.path.strip("/").split("/") if p]
+        q = {k: v[-1] for k, v in parse_qs(u.query).items()}
+        if method != "GET" and not self._guard_write():
+            return
+        try:
+            return self._route(method, parts, q)
+        except KeyError as e:
+            return self._err(404, f"not found: {e}")
+        except (ValueError, config.ConfigError) as e:
+            return self._err(400, str(e))
+        except (BrokenPipeError, ConnectionResetError):
+            return
+        except Exception as e:                                   # noqa: BLE001 — never kill the server
+            return self._err(500, f"{type(e).__name__}: {e}")
+
+    def _route(self, method, parts, q):
+        S = self.studio
+        if method == "GET" and not parts:
+            return self._send(200, _page(), "text/html")
+        if parts[0] == "files" and method == "GET":
+            return self._file(os.path.join(S.root, "output", *parts[1:]), os.path.join(S.root, "output"))
+        if parts[0] == "assets" and method == "GET":
+            return self._file(os.path.join(S.root, "brands", *parts[1:]), os.path.join(S.root, "brands"))
+        if parts[0] == "clip" and method == "GET":                   # a clip from a plan's clips folder (shot editor)
+            d = S.plan(parts[1], parts[2], parts[3])["clips_dir"]
+            return self._file(os.path.join(d, parts[4]), d)
+        if parts[0] != "api":
+            raise KeyError("/".join(parts))
+        a = parts[1:]
+        if method == "GET":
+            if a == ["state"]:
+                jobs = S.jobs.all()[:40]
+                for j in jobs:
+                    if j["state"] in ("running", "queued"):
+                        j["progress"] = S.jobs.progress(j)
+                return self._send(200, {"version": __version__, "brands": S.brand_names(), "jobs": jobs,
+                                        "runs": S.runs()})
+            if a == ["system"]:
+                return self._send(200, S.system(deep=q.get("deep") == "1"))
+            if a[:1] == ["brands"] and len(a) == 2:
+                return self._send(200, S.brand(a[1]))
+            if a[:1] == ["runs"] and len(a) == 3:
+                return self._send(200, S.run(a[1], a[2]))
+            if a[:1] == ["plan"] and len(a) == 4:
+                return self._send(200, S.plan(a[1], a[2], a[3]))
+            if a[:1] == ["jobs"] and len(a) == 2:
+                j = S.jobs.get(a[1])
+                if not j:
+                    raise KeyError(a[1])
+                j["progress"] = S.jobs.progress(j)
+                j["log"] = S.jobs.tail(a[1], int(q.get("n", 80)))
+                return self._send(200, j)
+            if a == ["results"]:
+                es = results.load(S.root, q.get("brand") or None)
+                return self._send(200, {"entries": es, "insights": results.insights(es)})
+        if method == "POST":
+            if a == ["render"]:
+                return self._send(200, S.start_render(self._body()))
+            if a[:1] == ["jobs"] and len(a) == 3 and a[2] == "cancel":
+                return self._send(200, S.jobs.cancel(a[1]) or {})
+            if a[:1] == ["jobs"] and len(a) == 3 and a[2] == "retry":
+                j = S.jobs.get(a[1])
+                if not j:
+                    raise KeyError(a[1])
+                return self._send(200, S.jobs.submit(j["kind"], j["brand"], j["argv"], j["title"], j.get("meta")))
+            if a[:1] == ["brands"] and len(a) == 2:
+                return self._send(200, S.save_brand(a[1], self._body().get("values") or {}))
+            if a[:1] == ["brands"] and len(a) == 3 and a[2] == "commit":
+                return self._send(200, S.commit_brand(a[1], self._body().get("message")))
+            if a[:1] == ["plan"] and len(a) == 4:
+                b = self._body()
+                return self._send(200, S.rerender_plan(a[1], a[2], a[3], b.get("shots") or [], bool(b.get("draft", True))))
+            if a == ["pick"]:
+                b = self._body()
+                return self._send(200, {"picked": S.set_pick(b["brand"], b["run"], b["variation"], bool(b.get("on")))})
+            if a == ["results"]:
+                return self._send(200, results.record(S.root, self._body()))
+            if a == ["open"]:
+                b = self._body()
+                p = os.path.realpath(os.path.join(S.root, "output", b.get("brand", ""), b.get("run", "")))
+                if not p.startswith(os.path.realpath(os.path.join(S.root, "output")) + os.sep) or not os.path.isdir(p):
+                    raise KeyError("run folder")
+                from .util import open_path
+                open_path(p)
+                return self._send(200, {"opened": p})
+            if a == ["doctor"]:
+                return self._send(200, S.run_cli("doctor"))
+            if a == ["update"]:
+                b = self._body()
+                args = ["update"] + (["--check"] if b.get("check", True) else []) + (["--rollback"] if b.get("rollback") else [])
+                return self._send(200, S.run_cli(*args, timeout=900))
+            if a == ["upload", "new"]:
+                return self._send(200, {"session": uuid.uuid4().hex[:12]})
+        if method == "PUT" and a[:1] == ["upload"] and len(a) == 3:
+            n = int(self.headers.get("Content-Length") or 0)
+            return self._send(200, S.upload(a[1], a[2], self.rfile, n))
+        raise KeyError("/".join(parts))
+
+    def _file(self, path, base):
+        real, base = os.path.realpath(path), os.path.realpath(base)
+        if not real.startswith(base + os.sep) or not os.path.isfile(real):
+            raise KeyError(os.path.basename(path))
+        size = os.path.getsize(real)
+        ctype = mimetypes.guess_type(real)[0] or "application/octet-stream"
+        if real.endswith(".html"):
+            ctype = "text/html"
+        rng = self.headers.get("Range")
+        start, end = 0, size - 1
+        if rng:
+            m = re.match(r"bytes=(\d*)-(\d*)", rng)
+            if m:
+                if m.group(1):
+                    start = int(m.group(1))
+                    end = int(m.group(2)) if m.group(2) else end
+                elif m.group(2):
+                    start = max(0, size - int(m.group(2)))
+            if start > end or start >= size:
+                self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.end_headers()
+                return
+        n = end - start + 1
+        self.send_response(206 if rng else 200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(n))
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Cache-Control", "private, max-age=300")
+        if rng:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.end_headers()
+        if self.command == "HEAD":
+            return
+        with open(real, "rb") as f:
+            f.seek(start)
+            left = n
+            while left > 0:
+                chunk = f.read(min(1 << 18, left))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                left -= len(chunk)
+
+
+def _page():
+    with open(os.path.join(os.path.dirname(__file__), "web", "index.html"), encoding="utf-8") as f:
+        return f.read()
+
+
+def serve(root, port=7860, inbox=None, open_browser=True):
+    Handler.studio = Studio(root, inbox)
+    httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    httpd.daemon_threads = True
+    url = f"http://127.0.0.1:{port}/"
+    from . import ui
+    ui.banner("dashboard", url)
+    ui.info("Ctrl-C to stop · renders started here keep their logs in .studio/jobs/")
+    if open_browser:
+        from .util import open_path
+        threading.Timer(0.6, lambda: open_path(url)).start()
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        httpd.server_close()
+    return 0
+
+
+def argv_preview(job):
+    return "./studio " + " ".join(shlex.quote(x) for x in job["argv"])

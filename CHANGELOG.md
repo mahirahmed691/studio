@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.4.0
+
+The dashboard: `./studio serve` opens a local web app at http://127.0.0.1:7860.
+
+- **Library:** a gallery of every run, with covers, hook scores, formats, Arabic and picked badges. It has brand filters, hook search and a live strip for whatever is rendering.
+- **Run page:** a phone player with format switching, per-variation tabs, script with Arabic, a copy-caption button and pick-to-post.
+- **New video:** brand, clips (a folder path or drag-and-drop upload), your own script(s) or the hook tournament, variations, draft, formats, caption language and style, and sound level. It shows the equivalent CLI command.
+- **Activity:** a one-at-a-time render queue with live progress (per-stage events from the renderer, an ETA, the log tail). You can stop, retry and see the history, alongside the drop-folder inbox status, its log, and disk and service status.
+- **Shot editor:** swap clips, set in-points and toggle ramps or slow-mo per shot, then re-cut as a new run (the original is kept).
+- **Results loop:** log views, likes, saves, shares, comments and orders per post. Insights break results down by angle, hook score, caption style, platform, format and language. The best openings are fed to the script writer.
+- **Brands:** a form editor for every setting, with defaults, hints, colour pickers and validation before writing. Comments in the `.env` survive, and one click commits the file to git.
+- **System:** health checks (ffmpeg, Ollama and models, voice, Arabic, disk), the full doctor, and update or rollback buttons.
+- **Look and layout:** dark and light themes plus "match my Mac", and a collapsible sidebar (`[`). Keyboard shortcuts: N, L, A, R, B, S.
+- **Security:** binds to localhost only, rejects foreign Host headers, requires an `X-Studio` header for writes, guards paths on every file route, and keeps 2 GB of disk free on upload.
+- Renders now write stage events (`STUDIO_PROGRESS_FILE`) that the dashboard reads for progress.
+
 ## 1.3.0
 
 The first release from git, the same code as the v13 zip plus repo tooling.

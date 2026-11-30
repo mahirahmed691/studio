@@ -185,7 +185,10 @@ def cmd_render(args):
     exclude = {brand.path("SFX_INTRO"), brand.path("SFX_CTA")}
 
     results, previous = [], []
+    ctx.log.count = args.count
     for v in range(1, args.count + 1):
+        ctx.log.v = v
+        ctx.log.event(stage="variation", state="start")
         rec = {"variation": f"v{v}"}
         grid = []
         try:
@@ -511,6 +514,11 @@ def cmd_scripts(args):
     return 0
 
 
+def cmd_serve(args):
+    from . import server
+    return server.serve(ROOT, port=args.port, inbox=args.inbox, open_browser=not args.no_open)
+
+
 def cmd_update(args):
     from . import update
     return update.run(ROOT, check=args.check, rollback=args.rollback)
@@ -720,6 +728,7 @@ def cmd_doctor(args):
 
 
 COMMANDS = [
+    ("serve", "the dashboard: library, new renders, live progress", "./studio serve"),
     ("render", "make videos", "./studio render honey ~/Desktop/honey-clips -t hook.txt --draft"),
     ("scripts", "write hook scripts to review", "./studio scripts honey -n 3 --clips ~/Desktop/honey-clips"),
     ("watch", "auto-render folders dropped in an inbox", "./studio watch honey ~/Movies/studio-inbox --install"),
@@ -798,6 +807,10 @@ def main(argv=None):
     s.add_argument("brand"); s.add_argument("-n", "--count", type=int, default=3); s.add_argument("-s", "--subject")
     s.add_argument("--clips", help="footage folder: write scripts around what you actually filmed")
     s.add_argument("--candidates", type=int, metavar="N", help="hook tournament: write N, keep the best -n (0 = off)")
+    sv = sub.add_parser("serve", help="open the dashboard in your browser")
+    sv.add_argument("--port", type=int, default=7860)
+    sv.add_argument("--inbox", default="~/Movies/studio-inbox", help="drop-folder inbox to show (studio watch)")
+    sv.add_argument("--no-open", action="store_true", help="don't open the browser")
     u = sub.add_parser("update", help="get the latest version (rolls back if it fails its checks)")
     u.add_argument("--check", action="store_true", help="show what's new, change nothing")
     u.add_argument("--rollback", action="store_true", help="go back to the version before the last update")
@@ -824,7 +837,7 @@ def main(argv=None):
     if (getattr(args, "count", 1) or 1) < 1 or (getattr(args, "count", 1) or 1) > 20:
         die("--count must be 1–20")
     try:
-        return {"render": cmd_render, "scripts": cmd_scripts, "watch": cmd_watch, "update": cmd_update, "analyze": cmd_analyze, "review": cmd_review,
+        return {"render": cmd_render, "scripts": cmd_scripts, "watch": cmd_watch, "update": cmd_update, "serve": cmd_serve, "analyze": cmd_analyze, "review": cmd_review,
                 "brands": cmd_brands, "doctor": cmd_doctor, "fonts": cmd_fonts}[args.cmd](args)
     except KeyboardInterrupt:
         ui.error("stopped"); return 130
