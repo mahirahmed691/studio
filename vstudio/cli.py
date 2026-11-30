@@ -150,6 +150,12 @@ def cmd_render(args):
     ui.banner(f"render · {brand.name}", f"{args.count} variation(s)" + (" · draft 540p" if args.draft else "")
               + (" · plan only" if args.plan else "") + (" · from plan" if args.use_plan else ""))
     ui.step("output", os.path.relpath(out_dir, ROOT))
+    if not args.plan:
+        from . import estimate
+        per, n_hist, same_brand = estimate.per_video(os.path.join(ROOT, "output"), brand.name, bool(args.draft))
+        if per:
+            ui.step("estimate", f"{estimate.say(per * args.count)} for {args.count} video{'s' if args.count > 1 else ''} "
+                    f"(from your last {n_hist} {'draft' if args.draft else 'final'}s{'' if same_brand else ', any brand'})")
 
     clips = prepare_clips(os.path.abspath(os.path.expanduser(args.clips)), brand, ctx.log, ctx.stage,
                           not args.no_vision and not args.use_plan, llm)

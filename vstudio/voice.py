@@ -2,8 +2,44 @@
 import json
 import os
 import re
+import shutil
+import subprocess
 
-from .util import StudioError, probe, run, warn
+from .util import StudioError, file_key, hkey, probe, run, warn
+
+
+def _cache_dir(ctx, *parts):
+    return os.path.join(ctx.root, ".cache", "voice", hkey(*parts))
+
+
+def _place(src, dst):
+    """Put a cached file in the run folder: a hard link (no extra disk) when possible, else a copy."""
+    if os.path.exists(dst):
+        os.remove(dst)
+    try:
+        os.link(src, dst)
+    except OSError:
+        shutil.copy2(src, dst)
+
+
+def _cached(cdir, outs):
+    names = [os.path.basename(o) for o in outs]
+    if all(os.path.exists(os.path.join(cdir, n)) for n in names):
+        os.makedirs(os.path.dirname(outs[0]), exist_ok=True)
+        for n, o in zip(names, outs):
+            _place(os.path.join(cdir, n), o)
+        return True
+    return False
+
+
+def _store(cdir, outs):
+    tmp = cdir + f".tmp{os.getpid()}"
+    os.makedirs(tmp, exist_ok=True)
+    for o in outs:
+        if os.path.exists(o):
+            shutil.copy2(o, os.path.join(tmp, os.path.basename(o)))
+    shutil.rmtree(cdir, ignore_errors=True)
+    os.replace(tmp, cdir)
 
 
 def _split_lines(script):
@@ -20,10 +56,19 @@ def kokoro(script, out_dir, v, brand, ctx):
     txt = os.path.join(ctx.stage, f"vo-v{v}.txt")
     open(txt, "w", encoding="utf-8").write("\n".join(_split_lines(script)) + "\n")
     wav, wj, lj = (os.path.join(out_dir, f"v{v}{ext}") for ext in (".wav", ".words.json", ".lines.json"))
-    env = dict(os.environ, PYTORCH_ENABLE_MPS_FALLBACK="1")
-    run([tts_py, os.path.join(ctx.root, "tools", "tts.py"), "--text-file", txt, "--out", wav,
-         "--voice", brand.KOKORO_VOICE, "--speed", str(brand.VOICE_SPEED), "--pause", str(brand.LINE_PAUSE),
-         "--timings-out", wj, "--lines-out", lj], ctx.log, "kokoro", env=env)
+    tool = os.path.join(ctx.root, "tools", "tts.py")
+    # the same words in the same voice are never synthesised twice: draft → final, or a caption/look/edit tweak,
+    # reuses the read (Kokoro is the slowest stage on an 8 GB Mac after the effects)
+    cdir = _cache_dir(ctx, "kokoro", 1, open(txt, encoding="utf-8").read(), brand.KOKORO_VOICE, brand.VOICE_SPEED,
+                      brand.LINE_PAUSE, file_key(tool))
+    if _cached(cdir, [wav, wj, lj]):
+        ctx.log.write(f"voice v{v}: cached read ({os.path.basename(cdir)})")
+    else:
+        env = dict(os.environ, PYTORCH_ENABLE_MPS_FALLBACK="1")
+        run([tts_py, tool, "--text-file", txt, "--out", wav,
+             "--voice", brand.KOKORO_VOICE, "--speed", str(brand.VOICE_SPEED), "--pause", str(brand.LINE_PAUSE),
+             "--timings-out", wj, "--lines-out", lj], ctx.log, "kokoro", env=env)
+        _store(cdir, [wav, wj, lj])
     words = json.load(open(wj))
     lines = json.load(open(lj)) if os.path.exists(lj) else []
     if not lines:
@@ -31,23 +76,86 @@ def kokoro(script, out_dir, v, brand, ctx):
     return wav, words, lines, probe(wav)["duration"]
 
 
+# ── dead air: long pauses in a recorded voiceover are shortened before anything is timed against it
+SILENCE_DB = -38
+
+
+def silences(wav, min_len):
+    """[(start, end)] of silences at least min_len long (ffmpeg silencedetect)."""
+    p = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-i", wav, "-af",
+                        f"silencedetect=noise={SILENCE_DB}dB:d={min_len}", "-f", "null", "-"], capture_output=True, text=True)
+    out, start = [], None
+    for m in re.finditer(r"silence_(start|end): (-?[\d.]+)", p.stderr):
+        if m.group(1) == "start":
+            start = max(0.0, float(m.group(2)))
+        elif start is not None:
+            out.append((start, float(m.group(2))))
+            start = None
+    if start is not None:                                    # silent to the end
+        out.append((start, probe(wav)["duration"]))
+    return out
+
+
+def dead_air(gaps, total, max_pause, keep=0.3, edge=0.15):
+    """Spans to cut so no pause is longer than max_pause: inner pauses shrink to `keep` (half each side, so
+    breaths and word tails survive); silence before the first word and after the last shrinks to `edge`."""
+    cuts = []
+    for s, e in gaps:
+        if s <= 0.05:                                        # leading silence
+            if e - edge > 0.05:
+                cuts.append((0.0, round(e - edge, 3)))
+        elif e >= total - 0.05:                              # trailing silence
+            if total - s > edge + 0.05:
+                cuts.append((round(s + edge, 3), round(total, 3)))
+        elif e - s > max_pause:
+            cuts.append((round(s + keep / 2, 3), round(e - keep / 2, 3)))
+    return [(a, b) for a, b in cuts if b - a > 0.05]
+
+
+def tighten(src, dst, brand, log):
+    """Write dst with dead air removed; returns seconds removed (0 = nothing to do, dst is just src)."""
+    max_pause = float(brand.DEAD_AIR or 0)
+    total = probe(src)["duration"]
+    cuts = dead_air(silences(src, min(0.35, max_pause) if max_pause else 0.35), total, max_pause) if max_pause > 0 else []
+    if not cuts:
+        if src != dst:
+            shutil.copy2(src, dst)
+        return 0.0
+    expr = "+".join(f"between(t,{a},{b})" for a, b in cuts)
+    tmp = dst + ".tight.wav"
+    run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", src, "-af",
+         f"aselect='not({expr})',asetpts=N/SR/TB,afade=t=in:d=0.01", tmp], log, "tighten voice")
+    os.replace(tmp, dst)
+    return round(sum(b - a for a, b in cuts), 2)
+
+
 def own_voice(voice_file, script, out_dir, v, brand, ctx):
+    os.makedirs(out_dir, exist_ok=True)
     wj = os.path.join(out_dir, f"v{v}.words.json")
-    args = [ctx.py, os.path.join(ctx.root, "tools", "align.py"), "--audio", voice_file, "--out", wj,
-            "--model", brand.ALIGN_MODEL]
+    wav = os.path.join(out_dir, f"v{v}.wav")
+    run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", voice_file, "-ac", "1", "-ar", "48000", wav],
+        ctx.log, "convert voice")
+    cut = tighten(wav, wav, brand, ctx.log)                  # your file is never touched; this is the run's copy
+    if cut:
+        from . import ui
+        ui.step(f"v{v} voice", f"tightened {cut:.1f}s of dead air (pauses over {float(brand.DEAD_AIR):g}s)")
+    tool = os.path.join(ctx.root, "tools", "align.py")
+    args = [ctx.py, tool, "--audio", wav, "--out", wj, "--model", brand.ALIGN_MODEL]
     if script:
         sp = os.path.join(ctx.stage, f"al-v{v}.txt")
         open(sp, "w", encoding="utf-8").write(script)
         args += ["--script", sp]
     words = []
+    cdir = _cache_dir(ctx, "align", 1, file_key(voice_file), script or "", brand.ALIGN_MODEL, brand.DEAD_AIR, file_key(tool))
     try:
-        run(args, ctx.log, "align (faster-whisper)")
+        if _cached(cdir, [wj]):
+            ctx.log.write(f"voice v{v}: cached alignment")
+        else:
+            run(args, ctx.log, "align (faster-whisper)")
+            _store(cdir, [wj])
         words = json.load(open(wj))
     except StudioError as e:
         warn(f"couldn't align your voiceover — captions/cuts will be estimated ({str(e).splitlines()[0]})")
-    wav = os.path.join(out_dir, f"v{v}.wav")
-    run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", voice_file, "-ac", "1", "-ar", "48000", wav],
-        ctx.log, "convert voice")
     total = probe(wav)["duration"]
     if not words:
         words = estimate_words(script or "", total)

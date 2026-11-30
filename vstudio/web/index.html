@@ -469,7 +469,7 @@ function newVideo() {
         <div class="field"><label>Sound design</label><div class="opts">${opt("sfx", "", "Brand default", "")}${opt("sfx", "subtle", "Subtle", "big moments only")}${opt("sfx", "balanced", "Balanced", "")}${opt("sfx", "full", "Full", "everything")}${opt("sfx", "off", "Off", "")}</div></div>
         <div class="row">${[["no_intro", "Skip logo intro"], ["no_outro", "Skip end card"], ["no_direct", "Skip AI director"], ["no_vision", "No vision matching"]].map(([k, t]) => `<label class="switch small"><input type="checkbox" data-sw="${k}"><i></i>${t}</label>`).join("")}</div>
       </div>
-      <div class="row"><button class="btn gold" id="go">Render ▸</button><span class="small faint" id="cmd"></span></div>
+      <div class="row"><button class="btn gold" id="go">Render ▸</button><span class="chip" id="eta" hidden></span><span class="small faint" id="cmd"></span></div>
     </div>`;
   F.mode = "ai";
   const sync = () => {
@@ -481,6 +481,14 @@ function newVideo() {
     if (F.lang) parts.push("--lang", F.lang); if (F.look) parts.push("--look", F.look); if (F.vfx) parts.push("--vfx", F.vfx); if (F.sfx) parts.push("--sfx", F.sfx); if (F.captions) parts.push("-c", F.captions);
     if (F.mode === "ai") parts.push("--candidates", F.candidates);
     $("#cmd").textContent = parts.join(" ");
+    // estimate from your own recent runs: same brand + draft/final first, then any brand
+    const med = a => { const x = [...a].sort((p, q) => p - q); return x.length ? x[Math.floor((x.length - 1) / 2)] : null; };
+    const pick = rs => rs.filter(r => r.per_video && r.draft === !!F.draft).slice(0, 12).map(r => r.per_video);
+    let h = pick(STATE.runs.filter(r => r.brand === F.brand)); if (h.length < 2) h = pick(STATE.runs);
+    const per = med(h), eta = $("#eta");
+    if (per) { const t = per * F.count; eta.hidden = false;
+      eta.textContent = t < 90 ? `≈ ${Math.max(10, Math.round(t / 10) * 10)} s` : `≈ ${Math.round(t / 60)} min`;
+      eta.title = `median of your last ${h.length} ${F.draft ? "drafts" : "finals"} × ${F.count}`; } else eta.hidden = true;
   };
   $(".form").addEventListener("click", e => { const o = e.target.closest(".opt[data-k]"); if (o) { F[o.dataset.k] = o.dataset.v; sync(); }
     const f = e.target.closest("#fmts .opt"); if (f) { const v = f.dataset.f; F.formats = F.formats.includes(v) ? F.formats.filter(x => x !== v) : [...F.formats, v]; sync(); } });

@@ -47,7 +47,7 @@ WEIGHTS = {"voice": 10, "plan": 10, "edit": 30, "finish": 25, "director": 10, "f
 GROUPS = [
     ("Story", ["SUBJECT", "VOICE_STYLE", "SCRIPT_PROMPT", "CAPTION_PROMPT", "FACTS", "BANNED_WORDS", "ANGLES", "SPELLING",
                "TARGET_SECONDS", "HOOK_CANDIDATES"]),
-    ("Voice", ["VOICE_ENGINE", "KOKORO_VOICE", "VOICE_SPEED", "LINE_PAUSE", "VOICE_FX"]),
+    ("Voice", ["VOICE_ENGINE", "KOKORO_VOICE", "VOICE_SPEED", "LINE_PAUSE", "VOICE_FX", "DEAD_AIR"]),
     ("Captions & text", ["CAPTION_MODE", "CAPTION_LANG", "CAPTION_FONT", "CAPTION_FONT_HEAVY", "CAPTION_COLOR",
                          "CAPTION_HIGHLIGHT", "CAPTION_GRADIENT", "CAPTION_STYLE", "CAPTION_POSITION", "CAPTION_CASE",
                          "CAPTION_SCALE", "CAPTION_TRACKING", "TITLE_MODE", "TITLE_FONT", "HOOK_TITLE", "LABELS",
@@ -447,6 +447,7 @@ class Studio:
                 "best_hook": max(scores) if scores else None, "formats": fmts,
                 "lang": (m.get("settings") or {}).get("CAPTION_LANG", "en") if isinstance(m.get("settings"), dict) else "en",
                 "first": (ok[0].get("script") or "").strip().split("\n")[0],
+                "per_video": round(m["elapsed_seconds"] / len(ok), 1) if m.get("elapsed_seconds") else None,
                 "library": "studio" if lib == self.libraries[0] else lib,
                 "picked": self.picks().get(f"{brand}/{run}", [])}
 

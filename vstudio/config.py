@@ -30,7 +30,7 @@ DEFAULTS = {
     # look
     "GRADE": "none", "LUT": "", "GRAIN": 5, "GRAIN_SIZE": 1.6, "VIGNETTE": 1, "LETTERBOX": "", "FADE_IN": 0.4, "FADE_OUT": 0.6,
     # sound
-    "MUSIC": "", "MUSIC_VOLUME": 0.35, "DUCK": 1, "SFX_INTRO": "", "SFX_CTA": "", "LOUDNESS": -14.0,
+    "MUSIC": "", "MUSIC_VOLUME": 0.35, "DUCK": 1, "SFX_INTRO": "", "SFX_CTA": "", "LOUDNESS": -14.0, "DEAD_AIR": 0.6,
     # captions
     "CAPTION_MODE": "bold", "CAPTION_FONT": f"{MAC_FONTS}/Arial Bold.ttf", "CAPTION_FONT_HEAVY": f"{MAC_FONTS}/Arial Black.ttf",
     "CAPTION_COLOR": "#FFFFFF", "CAPTION_HIGHLIGHT": "#F5A623", "CAPTION_POSITION": "", "CAPTION_CASE": "",
