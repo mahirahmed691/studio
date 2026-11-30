@@ -57,6 +57,10 @@ def _brand(name, args=None):
             ov["OUTRO"] = "off"
         if getattr(args, "voice_engine", None):
             ov["VOICE_ENGINE"] = args.voice_engine
+        if getattr(args, "look", None):
+            ov["LOOK"] = args.look
+        if getattr(args, "vfx", None):
+            ov["VFX"] = args.vfx
         if getattr(args, "lang", None):
             ov["CAPTION_LANG"] = args.lang
         if getattr(args, "sfx", None):
@@ -173,6 +177,8 @@ def cmd_render(args):
     if brand.COLOR_MATCH:
         with ui.status("matching colour across clips…"):
             ctx.color_gains = look.color_gains(clips, os.path.join(ROOT, ".cache"))
+    from . import vfx
+    ui.step("vfx", vfx.describe(brand, ROOT) + (f" · look {brand.LOOK}" if brand.LOOK != "none" else ""))
     # intro first: its length offsets the music, so cuts can land on the beat
     intro = None
     if brand.INTRO != "off" and not args.plan:
@@ -306,12 +312,8 @@ def cmd_render(args):
                 sfx = sound.thin(sfx, brand.SFX)
                 ctx.log.write(f"sfx {brand.SFX}: kept {len(sfx)} of {n_all} cues")
             with ctx.log.stage("edit"):
-                frames = edit.shot_frames(shots, brand.FPS)
-                files = []
                 with ui.progress(f"v{v} · rendering shots", len(shots)) as advance:
-                    for i, (s, f) in enumerate(zip(shots, frames), 1):
-                        files.append(edit.render_shot(s, f, brand, ctx))
-                        advance(f"v{v} · shot {i}/{len(shots)} · {s.clip.name}" + (" (slow-mo)" if s.ramp or s.slow > 1.01 else ""))
+                    files = edit.render_shots(shots, brand, ctx, lambda m: advance(f"v{v} · {m}"), gfx)
                 main = edit.assemble(files, wav, total, brand, ctx, os.path.join(ctx.stage, f"main-v{v}.mov"))
             final = os.path.join(out_dir, f"{brand.name}-{stamp}-v{v}.mp4")
             with ctx.log.stage("finish"):
@@ -334,8 +336,7 @@ def cmd_render(args):
                     ui.note(f"v{v} director's notes", notes + [f"✓ {f}" for f in fixes] + [f"· {f}" for f in all_fixes if f not in fixes])
                     if fixes:
                         ui.step(f"v{v} recut", f"{len(fixes)} fix(es) — re-rendering")
-                        frames = edit.shot_frames(shots, brand.FPS)
-                        files = [edit.render_shot(s_, f_, brand, ctx) for s_, f_ in zip(shots, frames)]
+                        files = edit.render_shots(shots, brand, ctx, gfx=gfx)
                         main = edit.assemble(files, wav, total, brand, ctx, os.path.join(ctx.stage, f"main-v{v}.mov"))
                         sfx = sound.events(shots, brand, sfx_dir, os.path.join(ROOT, ".cache"), exclude) + \
                             sound.kit_events(shots, brand, os.path.join(ROOT, ".cache"), gfx, Di, total, outro=brand.OUTRO != "off")
@@ -708,6 +709,18 @@ def cmd_doctor(args):
                f"  ✓ Arabic captions · {os.path.basename(f.spec)} · " + ("raqm" if raqm else "built-in shaping"))
     except Exception as e:
         ui.say(f"  [{ui.DIM}]· Arabic captions unavailable: {ui.e(str(e))}[/]", f"  · Arabic captions unavailable: {e}")
+    from . import vfx as _vfx
+    vs = _vfx.status(ROOT)
+    if vs["opencv"] and vs["onnxruntime"] and vs["depth_model"]:
+        check("VFX: depth model (camera moves, focus, relight)", True)
+    else:
+        ui.say(f"  [{ui.DIM}]· VFX depth effects off — ./install.sh --vfx adds them (~150 MB)[/]",
+               "  · VFX depth effects off — ./install.sh --vfx adds them (~150 MB)")
+    if vs["rife"]:
+        check("RIFE AI slow-mo", True)
+    else:
+        ui.say(f"  [{ui.DIM}]· slow-mo uses ffmpeg interpolation — ./install.sh --vfx adds RIFE[/]",
+               "  · slow-mo uses ffmpeg interpolation — ./install.sh --vfx adds RIFE")
     llm = Ollama(ROOT)
     up = llm.up()
     check(f"Ollama at {llm.base}", up, "open the Ollama app or run: ollama serve")
@@ -794,6 +807,8 @@ def main(argv=None):
     r.add_argument("--draft", action="store_true", help="fast 540p preview")
     r.add_argument("--candidates", type=int, metavar="N", help="hook tournament: write N scripts, keep the best -n (0 = off)")
     r.add_argument("--lang", choices=["en", "en+ar", "ar"], help="caption language: English, English + Arabic, Arabic")
+    r.add_argument("--look", choices=["none", "golden", "clean-luxe", "noir", "film"], help="look preset (grade, glow, lens, light)")
+    r.add_argument("--vfx", choices=["auto", "on", "off"], help="depth camera, focus, relight, lens, transitions")
     r.add_argument("--sfx", choices=["off", "subtle", "balanced", "full"], help="how much sound design (default: brand SFX, balanced)")
     r.add_argument("--formats", metavar="LIST", help="extra aspect ratios, e.g. 4:5,1:1,16:9 or all (9:16 is always made)")
     r.add_argument("--hq", action="store_true", help="slower, higher-quality final encode")

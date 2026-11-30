@@ -57,6 +57,8 @@ GROUPS = [
     ("Look", ["GRADE", "LUT", "GLOW", "LIGHT_LEAKS", "BEAT_PUNCH", "COLOR_MATCH", "GRAIN", "VIGNETTE", "LETTERBOX"]),
     ("Sound", ["SFX", "MUSIC_AUTO", "MUSIC_MOOD", "MUSIC", "MUSIC_VOLUME", "SFX_VOLUME", "SFX_KIT_LEVEL",
                "ROOM_TONE", "LOUDNESS"]),
+    ("Effects (VFX)", ["VFX", "LOOK", "CAMERA_3D", "DOF", "RACK_FOCUS", "RELIGHT", "LENS", "FLARE", "TRANSITIONS",
+                       "TRANSITION_MAX", "INTERPOLATE"]),
     ("Brand & formats", ["LOGO", "WATERMARK", "INTRO", "INTRO_TAGLINE", "OUTRO", "OUTRO_LINES", "OUTRO_ASSETS",
                          "CTA_TEXT", "ACCENT", "FORMATS", "SAFE_ZONES", "CROP_FOCUS"]),
 ]
@@ -528,7 +530,8 @@ class Studio:
         fmts = [f for f in (req.get("formats") or []) if f in ("4:5", "1:1", "16:9")]
         if fmts:
             argv += ["--formats", ",".join(fmts)]
-        for flag, key, ok in (("--lang", "lang", ("en", "en+ar", "ar")), ("--sfx", "sfx", ("off", "subtle", "balanced", "full")),
+        for flag, key, ok in (("--look", "look", ("none", "golden", "clean-luxe", "noir", "film")),
+                              ("--vfx", "vfx", ("auto", "on", "off")), ("--lang", "lang", ("en", "en+ar", "ar")), ("--sfx", "sfx", ("off", "subtle", "balanced", "full")),
                               ("-c", "captions", ("off", "min", "clean", "karaoke", "bold", "max"))):
             if req.get(key) in ok:
                 argv += [flag, req[key]]
@@ -613,6 +616,8 @@ class Studio:
                 sys_["arabic"] = {"font": os.path.basename(f.spec), "shaping": "raqm" if raqm else "built-in"}
             except Exception as e:                                  # noqa: BLE001 — report, don't fail
                 sys_["arabic"] = {"error": str(e)}
+        from . import vfx
+        sys_["vfx"] = vfx.status(self.root)
         cache = os.path.join(self.root, ".cache")
         sys_["cache_gb"] = round(sum(os.path.getsize(os.path.join(dp, f)) for dp, _, fs in os.walk(cache) for f in fs) / 1e9, 2) \
             if deep and os.path.isdir(cache) else None

@@ -54,6 +54,26 @@ Media in `brands/assets/` stays local and is git-ignored.
 Dark, light or "match my Mac" sits at the bottom of the sidebar. `[` collapses the sidebar, and N, L, A, R, B and S jump between pages.
 The dashboard only listens on this Mac. Renders run one at a time as separate processes, with logs in `.studio/jobs/`.
 
+## Cinematic effects
+
+```bash
+./install.sh --vfx                                   # depth model + RIFE, ~150 MB, all local
+./studio render honey ~/Desktop/honey-clips --look golden
+```
+
+With the depth model installed, every shot gets:
+
+- a real camera move with parallax (dolly, orbit or crane)
+- depth of field, with a focus pull on hero shots
+- a key light on the subject
+- lens fringing and anamorphic flare
+
+Up to three cuts become whip pans or zoom-throughs, and slow-mo uses RIFE's AI in-between frames.
+
+Tune it in `brands/<name>.env` or Brands → Effects in the dashboard:
+`CAMERA_3D` `DOF` `RACK_FOCUS` `RELIGHT` `LENS` `FLARE` `TRANSITIONS` `TRANSITION_MAX` `INTERPOLATE`, or pick a `LOOK`.
+Use `--vfx off` for a plain edit.
+
 ## Daily use
 
 ```bash
