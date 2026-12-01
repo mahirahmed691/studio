@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.28.1
+
+- **A proper phone layout** for the dashboard and installed app:
+  - Library: the stats are one compact strip; filters sit on a tidy grid (brands, search, then sort · drafts · select); card hooks clamp to two lines and the brand and time stack instead of being cut off.
+  - One video: the video fills the width instead of sitting in a phone frame inside your phone; the actions are one swipeable row; "Show in Finder" is hidden on phones.
+  - Brands: the settings fold into sections (one open at a time, with a field count), so the page is about a sixth as long; the Save bar sticks under the app bar, and the `.env` key names are hidden.
+  - System health rows keep their icon beside the text; long commands and paths wrap instead of widening the page; search fields no longer make iOS zoom in; buttons and cards respond to a press instead of a hover lift.
+  - "What studio has learned" says it once when nothing is learned yet, instead of one empty line per brand.
+- Fixed: a bold word inside an empty-state message ("…under **Results**.") was drawn as a second heading with its own `$` prompt.
+
 ## 1.28.0
 
 - **Captions stay off the product.** A caption look's position is now a starting point: before the captions are drawn, studio maps where the product sits across the whole video (the subject matte when the model is installed, otherwise a quick edge-and-contrast map) and moves the words to the band the product covers least. It keeps the look's own position while that stays mostly clear. A position you choose yourself is never moved; `CAPTION_AUTOPLACE=0` turns it off for a brand. `run.log` records each band's coverage and the decision.

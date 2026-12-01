@@ -77,7 +77,7 @@ h2{font-size:17px;margin:0 0 12px;font-weight:600}
 .chip.bad{color:var(--bad);border-color:var(--bad-line);background:var(--bad-bg)}.chip.blue{color:var(--blue);border-color:var(--blue-line);background:var(--blue-bg)}
 .muted{color:var(--mute)}.faint{color:var(--faint)}.small{font-size:12.5px}
 .empty{padding:60px 20px;text-align:center;color:var(--mute);border:1px dashed var(--line2);border-radius:var(--r)}
-.empty b{display:block;color:var(--ink);font-size:16px;margin-bottom:6px}
+.empty>b:first-child{display:block;color:var(--ink);font-size:16px;margin-bottom:6px}
 /* stats */
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:24px}
 details.more{border-top:1px solid var(--line);margin-top:6px;padding-top:4px}
@@ -251,7 +251,7 @@ pre.log{border-left:2px solid #ffd60a}
 .job.running{background:var(--panel);border-color:#ffd60a}
 .toast{border-left:3px solid #ffd60a}
 .star{color:#ffd60a}[data-theme=light] .star{color:#b89600}
-.empty{border-style:dashed}.empty b:before{content:"$ ";color:#ffd60a}
+.empty{border-style:dashed}.empty>b:first-child:before{content:"$ ";color:#ffd60a}
 .kbd{border-radius:2px;background:var(--panel2)}
 .f .dot{background:#ffd60a;border-radius:1px}
 .kv{align-items:start}.f .in:not(textarea){height:38px}
@@ -400,6 +400,63 @@ body:not(.customer) .cust-only{display:none!important}
 @keyframes pop{from{transform:scale(.85);opacity:0}to{transform:none;opacity:1}}
 .livefr{width:34px;height:60px;object-fit:cover;border-radius:3px;border:1px solid #ffd60a;flex:none}
 @media(prefers-reduced-motion:reduce){.filmstrip img.new{animation:none}}
+/* ───────────── phone layout pass: tighter, thumb-first, nothing overflowing ───────────── */
+@media(max-width:680px){
+  /* rhythm: less padding, so content gets the width */
+  .card,.sect{padding:16px 14px}.top{margin-bottom:14px}.sub{margin-top:2px}
+  .top .row{gap:8px}
+  /* press feedback instead of hover lifts (no hover on glass) */
+  .run:hover,.run:active{transform:none;box-shadow:none}
+  .btn:active,.opt:active,.run:active .cov{transform:scale(.97)}.btn,.opt,.run .cov{transition:transform .08s}
+  input.search,select.search{font-size:16px}               /* iOS zooms into anything smaller */
+  /* library: stats as one compact strip */
+  .stats{display:flex;gap:0;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);overflow:hidden}
+  .stats .stat{flex:1;border:0;border-top:0;border-right:1px solid var(--line);border-radius:0;padding:9px 8px;background:none;min-width:0}
+  .stats .stat:last-child{border-right:0}.stats .stat b{font-size:18px;display:block;line-height:1.2}
+  .stats .stat span{font-size:8.5px;line-height:1.25;display:block;min-height:2.5em}
+  /* library: filters on a clean grid: brands / search / sort + drafts + select */
+  .filters{display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center}
+  .filters>.seg{grid-column:1/-1;justify-self:start}.filters>#q{grid-column:1/-1;width:100%;min-width:0}
+  .filters>#sort{width:100%!important;order:1}.filters>.switch{order:2}.filters>#selmode{order:3}.filters>span{display:none}
+  /* library cards: hook clamped to two lines, brand + time stacked, never cut off */
+  .gallery{gap:8px}
+  .run .cov .first{font-size:12px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .run .meta{display:block;padding:8px 10px}.run .meta b,.run .meta span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .run .meta span{font-size:11px}
+  .run .cov .tl .chip{font-size:10px;padding:1px 5px}
+  #selbar .small{display:none}
+  /* one video: the picture itself, full width, no phone-in-a-phone */
+  .phone{padding:0;border:0;border-radius:var(--r);background:#000;box-shadow:none!important;max-width:none}
+  .phone video{border-radius:var(--r)}
+  .top .row:has(#delrun){flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -14px;padding:0 14px}
+  .top .row:has(#delrun)::-webkit-scrollbar{display:none}.top .row:has(#delrun) .btn{flex:none;min-height:36px}
+  #openf{display:none}                                     /* Finder lives on the Mac, not in your hand */
+  .vtabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.vtab{flex:none}
+  /* brands: sections fold; the save bar sits under the app bar */
+  .form .sect.fold>h3{display:flex;align-items:center;gap:8px;cursor:pointer;margin:0;min-height:28px;-webkit-tap-highlight-color:transparent}
+  .form .sect.fold>h3 small{margin-left:auto;font-size:10px;color:var(--faint);letter-spacing:0}
+  .form .sect.fold>h3:after{content:"−";font:700 15px var(--mono);color:#ffd60a;width:14px;text-align:center}
+  .form .sect.fold.shut>h3:after{content:"+"}
+  .form .sect.fold>.kv{margin-top:12px}.form .sect.fold.shut>.kv{display:none}
+  .form .sect.fold.shut{padding-top:12px;padding-bottom:12px}
+  .row:has(>#save){top:calc(52px + env(safe-area-inset-top))!important;margin:0 -14px 12px!important;padding:8px 14px!important;
+    border-bottom:1px solid var(--line);flex-wrap:nowrap}
+  .row:has(>#save) .team-only{display:none}
+  .kv{grid-template-columns:1fr!important}
+  .f label code{display:none}                              /* the .env key: useful at a desk, noise on a phone */
+  /* health checks: icon stays beside its text */
+  .check{flex-wrap:nowrap;align-items:flex-start}.check>.s{flex:none;margin-top:1px}.check>*:not(.s){min-width:0}
+  .check .btn{flex:none}
+  /* long commands and paths wrap instead of pushing the page wide */
+  .kbd{white-space:normal;overflow-wrap:anywhere}
+  /* scenes: the product field and its button share a row properly */
+  .row>.in{flex:1 1 140px;min-width:0}
+  /* sticky render bar: lifted off the content */
+  .form>.row:last-child{box-shadow:0 -10px 18px -12px var(--shadow);margin:0 -14px;padding:10px 14px}
+  /* bottom sheet + toasts clear of the home indicator; tab labels never wrap */
+  .tabbar a,.tabbar button{white-space:nowrap}
+}
+@media(max-width:680px) and (prefers-reduced-motion:reduce){.btn:active,.opt:active,.run:active .cov{transform:none}}
 </style>
 </head>
 <body>
@@ -450,6 +507,7 @@ body:not(.customer) .cust-only{display:none!important}
 <script>
 "use strict";
 const $ = (s, el = document) => el.querySelector(s), $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const PHONE = matchMedia("(max-width:680px)");
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const main = $("#main");
 let STATE = {runs: [], jobs: [], brands: []}, timer = null, selecting = false, selected = new Set();
@@ -1273,6 +1331,10 @@ async function insights(brand) {
     const el = $("#taste"); if (!el) return;
     let t; try { t = await api("/api/taste"); } catch (e) { el.remove(); return; }
     const rows = t.brands.filter(b => !brand || b.brand === brand);
+    if (!rows.some(b => b.votes)) {
+      el.innerHTML = `<h2>What studio has learned</h2><div class="small muted">Nothing yet. Pick (★), make final or delete a few videos${rows.length > 1 ? " in any brand" : ""} and studio starts to learn what you keep.</div>`;
+      return;
+    }
     el.innerHTML = `<h2>What studio has learned</h2><div class="small muted" style="margin-bottom:8px">From the videos you pick (★), make final, delete, and the results you log here. Its judge leans toward these when choosing between cuts.</div>` +
       rows.map(b => `<div style="padding:8px 0;border-top:1px solid var(--line)"><b>${esc(bname(b.brand))}</b> <span class="small faint">· ${b.votes} vote(s)${b.posted ? ` · ${b.posted} with results` : ""}</span>
         <div class="small" style="margin-top:4px">${b.note ? `<span class="muted">${esc(b.note)}</span>` : (b.likes.length ? "You keep " + b.likes.map(l => `<b>${esc(l.text)}</b>`).join(", ") : `<span class="muted">no strong pattern yet</span>`) + (b.look ? ` · captions: <b>${esc(b.look)}</b>` : "")}</div></div>`).join("");
@@ -1381,6 +1443,13 @@ async function brands(name) {
       ${g.fields.map(f => `<div class="f" data-f="${f.key}"><label>${esc(cap(f.key.toLowerCase().replace(/_/g, " ")))}<code>${f.key}</code>${f.set ? "" : `<span class="faint small">· default</span>`}</label>${input(f)}
         ${f.hint ? `<div class="hint">${esc(f.hint)}</div>` : ""}</div>`).join("")}</div></div>`).join("")}</div>`;
   $$("#bs button").forEach(b => b.onclick = () => location.hash = "#/brands/" + encodeURIComponent(b.dataset.b));
+  if (PHONE.matches) {                                     // phones: one section open at a time, tap a heading to switch
+    const sects = $$(".form .sect");
+    sects.forEach((sc, i) => { sc.classList.add("fold"); if (i) sc.classList.add("shut");
+      const h = sc.querySelector("h3"); h.insertAdjacentHTML("beforeend", `<small>${sc.querySelectorAll(".f").length}</small>`);
+      h.onclick = () => { const was = sc.classList.contains("shut"); sects.forEach(o => o.classList.add("shut"));
+        if (was) { sc.classList.remove("shut"); sc.scrollIntoView({block: "start", behavior: "smooth"}); } }; });
+  }
   const mark = el => { const k = el.dataset.key; changed[k] = el.type === "checkbox" ? (el.checked ? "1" : "0") : el.value;
     el.closest(".f").classList.add("changed"); const n = Object.keys(changed).length; $("#save").disabled = !n; $("#dirty").textContent = n + " change" + (n > 1 ? "s" : "") + " — not saved yet"; };
   $$("[data-key]").forEach(el => el.addEventListener(el.type === "checkbox" || el.tagName === "SELECT" ? "change" : "input", () => mark(el)));
