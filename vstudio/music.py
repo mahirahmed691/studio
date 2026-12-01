@@ -17,6 +17,7 @@ TikTok mute copyrighted music they recognise (add those inside the app when you 
 import base64
 import hashlib
 import json
+from .util import part_path
 import os
 import re
 import subprocess
@@ -264,7 +265,8 @@ def find(brand, seconds, cache_dir, seed=0, terms=None, say=None):
             say(f"downloading \"{pick.get('title', 'a track')}\" from the free library")
         req = urllib.request.Request(pick["url"], headers={"User-Agent": "studio (brand video tool)"})
         try:
-            with urllib.request.urlopen(req, timeout=90) as r, open(out + ".part", "wb") as f:
+            tmp = part_path(out)
+            with urllib.request.urlopen(req, timeout=90) as r, open(tmp, "wb") as f:
                 left = 80 * 1024 * 1024
                 while left > 0:
                     chunk = r.read(min(1 << 20, left))
@@ -272,7 +274,7 @@ def find(brand, seconds, cache_dir, seed=0, terms=None, say=None):
                         break
                     f.write(chunk)
                     left -= len(chunk)
-            os.replace(out + ".part", out)
+            os.replace(tmp, out)
         except (urllib.error.URLError, OSError) as e:
             raise MusicError(f"couldn't download the library track: {getattr(e, 'reason', e)}") from None
     info = {"title": pick.get("title"), "creator": pick.get("creator"), "license": pick.get("license"),

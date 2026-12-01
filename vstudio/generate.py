@@ -19,7 +19,7 @@ import re
 import subprocess
 import time
 
-from .util import encoder_done, encoder_write, hkey, pipe_encoder, ram_gb
+from .util import encoder_done, encoder_write, hkey, pipe_encoder, ram_gb, part_path
 
 GEN_DIR = ".gen"
 MODELS = {   # name: (model dir under models/, script, min RAM GB, min free GB, (portrait w, h), frames)
@@ -151,7 +151,7 @@ def generate(root, prompt, cache, log, name="", seed=0, llm_unload=None, say=Non
         if say:
             say(f"not enough free memory for {name} ({have:.1f} of ~{need:.0f} GB): close some apps; using a studio backdrop")
         return "", "backdrop"
-    tmp = out + ".part.mp4"
+    tmp = part_path(out, ".mp4")
     env = dict(os.environ, PYTHONPATH=os.path.join(root, GEN_DIR, "FastVideo"), PYTORCH_ENABLE_MPS_FALLBACK="1")
     t0 = time.time()
     cmd = command(root, name, prompt, tmp, w, h, frames)
@@ -211,7 +211,7 @@ def backdrop(cache, accent="", w=540, h=960, seconds=5.0, fps=24, seed=0, log=No
     rng = np.random.default_rng(seed)
     phase = float(rng.uniform(0, 6.28))
     n = int(round(seconds * fps))
-    tmp = out + ".part.mp4"
+    tmp = part_path(out, ".mp4")
     wr = pipe_encoder(["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", str(fps), "-i", "-", "-c:v", "libx264",
                        "-crf", "14", "-preset", "veryfast", "-pix_fmt", "yuv420p", tmp])
     for i in range(n):

@@ -8,6 +8,7 @@ Share and Download always use the full-quality original.
 
     <run>/.preview/<video file>      (moves to the trash with its run)
 """
+from .util import part_path
 import os
 import queue
 import shutil
@@ -94,7 +95,7 @@ def make(run_dir, name):
     v = (["-c:v", "h264_videotoolbox", "-b:v", "2M", "-maxrate", "2.6M", "-bufsize", "4M", "-profile:v", "high"]
          if _hardware() else
          ["-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-maxrate", "2.6M", "-bufsize", "4M", "-profile:v", "high"])
-    tmp = dst + ".part.mp4"
+    tmp = part_path(dst, ".mp4")
     try:
         subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", src, "-vf", "scale=-2:'min(1280,ih)'",
                         "-pix_fmt", "yuv420p", *v, "-g", "60", "-c:a", "aac", "-b:a", "96k", "-ac", "2",

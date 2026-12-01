@@ -290,3 +290,10 @@ def encoder_done(p, what, out=""):
     else:
         why = "; ".join(tail)[:300] or f"ffmpeg exit {code}"
     raise StudioError(f"{what} failed: {why}")
+
+
+def part_path(out, ext=""):
+    """A temp name for building `out` that no other process uses (two runs of the same cached item never collide;
+    the finished file is moved into place atomically, so the last one simply wins)."""
+    import uuid as _uuid
+    return f"{out}.{os.getpid()}-{_uuid.uuid4().hex[:6]}.part{ext}"

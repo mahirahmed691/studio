@@ -17,7 +17,7 @@ import json
 import os
 import subprocess
 
-from .util import StudioError, encoder_done, encoder_write, file_key, hkey, pipe_encoder, probe
+from .util import StudioError, encoder_done, encoder_write, file_key, hkey, pipe_encoder, probe, part_path
 
 VERSION = 1
 MODELS = {   # name: (file, url, input side, mean, std)
@@ -201,7 +201,7 @@ def build(main, ctx, root, model="", log=None):
     if (n - 1) not in samples:
         samples[n - 1] = (seg(prev_frame) * 255).astype(np.uint8)
     frames = interpolate(samples, n, cuts)
-    tmp = out + ".part.mkv"
+    tmp = part_path(out, ".mkv")
     wr = pipe_encoder(["-f", "rawvideo", "-pix_fmt", "gray", "-s", f"{mw}x{mh}", "-r", f"{fps:.5f}", "-i", "-",
                        "-c:v", "ffv1", "-pix_fmt", "gray", tmp])
     smooth = None

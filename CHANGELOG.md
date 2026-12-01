@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.26.4
+
+- Fixed: making the same scene twice at once (from the terminal and the dashboard, or a Retry while one was running) failed with "Unable to re-open … for shifting data": both runs wrote the same temporary file. Every run now builds in its own temp file and moves the finished one into place, for scenes, backdrops, subject mattes, previews, SAM 3 searches and music downloads.
+
 ## 1.26.3
 
 - Scenes, studio backdrops and subject mattes now say *why* an encode failed instead of "scene encode failed": the Mac ran out of memory (macOS stopped ffmpeg), the disk is full, or ffmpeg's own error.

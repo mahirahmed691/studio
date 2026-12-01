@@ -19,7 +19,7 @@ import json
 import os
 import subprocess
 
-from .util import StudioError, encoder_done, encoder_write, file_key, hkey, pipe_encoder, probe
+from .util import StudioError, encoder_done, encoder_write, file_key, hkey, pipe_encoder, probe, part_path
 
 VERSION = 1
 
@@ -130,7 +130,7 @@ def composite(cut, plate, out, W=1080, H=1920, fps=30, seconds=5.0, place="groun
     bh, bw, cx, bottom = _place(cut, W, H, place, scale)
     shadow = _shadow(W, H, cx, bottom, bw, bh) if place == "ground" else None
     sig_bg = max(0.0, dof) * H / 260                         # depth of field on the plate (also hides its 480p)
-    tmp = out + ".part.mp4"
+    tmp = part_path(out, ".mp4")
     wr = pipe_encoder(["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(fps), "-i", "-", "-c:v", "libx264",
                        "-crf", "15", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-movflags", "+faststart", tmp])
     buf = first

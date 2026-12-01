@@ -16,7 +16,7 @@ import os
 import shutil
 import subprocess
 
-from .util import StudioError, file_key, hkey
+from .util import StudioError, file_key, hkey, part_path
 
 MODEL_DIR = os.path.join("models", "sam3-8bit")
 MIN_AREA, MAX_AREA = 0.004, 0.92                             # share of the photo a product can plausibly cover
@@ -61,22 +61,28 @@ def candidates(root, photo, prompt, cache, log=None, box=None):
     if not os.path.exists(cj):
         if not sam_ready(root):
             raise StudioError("SAM 3 isn't installed: ./studio sam setup")
+        work = part_path(d)
         cmd = [sam_python(root), os.path.join(root, "tools", "sam3_cut.py"), "--image", photo, "--prompt", prompt,
-               "--out-dir", d + ".part", "--model", os.path.join(root, MODEL_DIR)]
+               "--out-dir", work, "--model", os.path.join(root, MODEL_DIR)]
         if box:
             cmd += ["--box", ",".join(f"{v:.1f}" for v in box)]
-        shutil.rmtree(d + ".part", ignore_errors=True)
         try:
             p = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT, stdin=subprocess.DEVNULL)
         except subprocess.TimeoutExpired:
             raise StudioError("SAM 3 took too long") from None
-        if p.returncode != 0 or not os.path.exists(os.path.join(d + ".part", "candidates.json")):
+        if p.returncode != 0 or not os.path.exists(os.path.join(work, "candidates.json")):
+            shutil.rmtree(work, ignore_errors=True)
             tail = " | ".join((p.stderr or p.stdout or "").strip().splitlines()[-4:])
             if log:
                 log.write(f"sam3 failed (exit {p.returncode}): {tail}")
             raise StudioError("SAM 3 failed" + (" (out of memory?)" if p.returncode in (-9, 137) else ""))
-        shutil.rmtree(d, ignore_errors=True)
-        os.replace(d + ".part", d)
+        if os.path.isdir(d):                                 # another run finished the same search first: keep that
+            shutil.rmtree(work, ignore_errors=True)
+        else:
+            try:
+                os.replace(work, d)
+            except OSError:
+                shutil.rmtree(work, ignore_errors=True)
     r = json.load(open(cj))
     for c in r["candidates"]:
         c["mask"] = os.path.join(d, f"cand-{c['i']}.png")

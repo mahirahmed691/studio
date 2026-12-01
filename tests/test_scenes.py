@@ -193,6 +193,24 @@ class EncoderErrors(unittest.TestCase):
             encoder_done(wr, "scene encode")
         self.assertIn("ran out of memory", str(e.exception))
 
+    def test_two_runs_of_the_same_scene_at_once(self):
+        import threading
+        d = tempfile.mkdtemp()
+        cut, _ = scenes.cutout(ROOT, product_png(os.path.join(d, "p.png")))
+        pl = plate(os.path.join(d, "bg.mp4"), d=1.0)
+        out, errs = os.path.join(d, "same.mp4"), []
+
+        def run():
+            try:
+                scenes.composite(cut, pl, out, 360, 640, 24, 1.5)
+            except Exception as e:                                # noqa: BLE001
+                errs.append(e)
+        ts = [threading.Thread(target=run) for _ in range(2)]
+        [t.start() for t in ts]; [t.join() for t in ts]
+        self.assertEqual(errs, [])                               # both finish; the last one simply wins
+        self.assertGreater(probe(out)["duration"], 1.0)
+        self.assertEqual([f for f in os.listdir(d) if ".part" in f], [])
+
     def test_webp_photo_scene(self):
         d = tempfile.mkdtemp()
         img = np.zeros((500, 700, 4), np.uint8); img[100:450, 250:450] = (40, 40, 200, 255)
