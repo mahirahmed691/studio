@@ -75,6 +75,15 @@ def listing(root, brand, run):
                   key=lambda x: x["created"], reverse=True)
 
 
+def brand_of(root, sid):
+    """The brand a share id belongs to (so only people who can see that brand can turn it off)."""
+    s = _load(_shares_path(root)) or {}
+    hits = [x for h, x in s.items() if h.startswith(sid or "-")]
+    if len(hits) != 1:
+        raise KeyError(sid)
+    return hits[0]["brand"]
+
+
 def revoke(root, sid):
     with LOCK:
         s = _load(_shares_path(root)) or {}

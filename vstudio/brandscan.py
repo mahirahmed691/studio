@@ -8,7 +8,10 @@ then writes the brand profile from that text only, and every "fact" it returns i
 (dropped if it isn't there), so scripts never claim something the brand didn't say.
 """
 import colorsys
+import contextvars
 import html
+import ipaddress
+import socket
 import io
 import json
 import os
@@ -31,13 +34,43 @@ class ScanError(ValueError):
     pass
 
 
+_PUBLIC_ONLY = contextvars.ContextVar("public_only", default=False)   # on for customers' scans
+
+
+def _public(url):
+    """For a customer's scan: the address must be on the public internet, never this Mac or your home network."""
+    host = urllib.parse.urlparse(url).hostname or ""
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except OSError:
+        raise ScanError(f"couldn't find {host}") from None
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0].split("%")[0])
+        if not ip.is_global or ip.is_multicast:
+            raise ScanError(f"{host} isn't a public website")
+
+
+class _Redirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if urllib.parse.urlparse(newurl).scheme not in ("http", "https"):
+            raise ScanError("only http(s) links")
+        if _PUBLIC_ONLY.get():
+            _public(newurl)                                     # every hop, not just the first
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_opener = urllib.request.build_opener(_Redirects)
+
+
 def fetch(url, limit=MAX_PAGE, timeout=15):
     """(bytes, final url, content type). http(s) only."""
     if urllib.parse.urlparse(url).scheme not in ("http", "https"):
         raise ScanError("only http(s) links")
+    if _PUBLIC_ONLY.get():
+        _public(url)
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "text/html,application/json,*/*"})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with _opener.open(req, timeout=timeout) as r:
             data = r.read(limit + 1)
             if len(data) > limit:
                 data = data[:limit]
@@ -406,8 +439,17 @@ def values(prof, site, root, brand, logo_rel=None):
     return v
 
 
-def make_brand(root, brand, url, kit=None, subject=None, log=None):
-    """Scan the site, write brands/<brand>.env (from the example or a kit) and save the logo. Returns a report."""
+def make_brand(root, brand, url, kit=None, subject=None, log=None, public_only=False):
+    """Scan the site, write brands/<brand>.env (from the example or a kit) and save the logo. Returns a report.
+    public_only: refuse anything but public internet addresses (a customer's scan runs on this Mac)."""
+    tok = _PUBLIC_ONLY.set(bool(public_only))
+    try:
+        return _make_brand(root, brand, url, kit, subject, log)
+    finally:
+        _PUBLIC_ONLY.reset(tok)
+
+
+def _make_brand(root, brand, url, kit=None, subject=None, log=None):
     import shutil
     from . import extras
     from .config import write_values

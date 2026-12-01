@@ -23,7 +23,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from . import __version__, auth, config, extras, results, share, storage, trash
+from . import __version__, auth, billing, config, extras, results, share, signup, storage, trash, workspace
 
 MEDIA = {".mp4", ".mov", ".m4v", ".jpg", ".jpeg", ".png", ".heic", ".webp", ".gif"}
 VIDEO = {".mp4", ".mov", ".m4v"}
@@ -128,6 +128,15 @@ def _usable(path):
         return os.path.splitext(path)[1].lower() == ".heic"      # Pillow can't open HEIC; the scanner converts it
 
 
+_who = threading.local()                                   # the signed-in user of the request this thread serves
+
+
+class Paywall(Exception):
+    def __init__(self, info):
+        super().__init__(billing.paywall_message(info))
+        self.info = info
+
+
 # ───────────────────────────────────────────────────────── jobs
 class Jobs:
     """A single-worker render queue. One render at a time keeps the Mac responsive and ffmpeg fast."""
@@ -176,8 +185,10 @@ class Jobs:
     def submit(self, kind, brand, argv, title, meta=None, prepare=None):
         """Queue a job. `prepare(job_dir, job)` writes its inputs and may edit argv — before the worker can see it."""
         jid = uuid.uuid4().hex[:12]
+        u = getattr(_who, "user", None) or {}
+        meta = dict(meta or {}, by=u.get("name", ""), customer=workspace.is_customer(u))
         j = {"id": jid, "kind": kind, "brand": brand, "argv": list(argv), "title": title, "state": "preparing",
-             "created": _now(), "meta": meta or {}}
+             "created": _now(), "meta": meta}
         os.makedirs(os.path.join(self.dir, jid), exist_ok=True)
         if prepare:
             prepare(os.path.join(self.dir, jid), j)
@@ -203,8 +214,12 @@ class Jobs:
         return self.get(jid)
 
     def _next(self):
-        q = [j for j in self.all() if j["state"] == "queued"]
-        return sorted(q, key=lambda j: j["created"])[0] if q else None
+        q = [j for j in self.all() if j["state"] == "queued"]          # your own renders go before customers'
+        return sorted(q, key=lambda j: (bool((j.get("meta") or {}).get("customer")), j["created"]))[0] if q else None
+
+    def busy_for(self, name):
+        return [j for j in self.all() if j["state"] in ("preparing", "queued", "running")
+                and (j.get("meta") or {}).get("by") == name]
 
     def _worker(self):
         while True:                                       # this thread must outlive any single bad job
@@ -669,14 +684,19 @@ class Studio:
         if brand not in self.brand_names():
             raise ValueError("pick a brand")
         clips = req.get("clips") or ""
+        u = getattr(_who, "user", None)
+        cust = workspace.is_customer(u)
+        if cust and not req.get("upload"):
+            raise ValueError("upload your footage first")
         if req.get("upload"):
             if not re.fullmatch(r"[a-f0-9]{12}", req["upload"]):
                 raise ValueError("bad upload id")
-            clips = storage.session_dir(self.root, req["upload"], create=False)
+            clips = (workspace.session_dir(self.root, u["name"], req["upload"], create=False) if cust
+                     else storage.session_dir(self.root, req["upload"], create=False))
         clips = os.path.abspath(os.path.expanduser(clips))
         if not os.path.isdir(clips):
             raise ValueError(f"clips folder not found: {clips}")
-        n = max(1, min(10, int(req.get("count") or 3)))
+        n = max(1, min(workspace.MAX_VIDEOS if cust else 10, int(req.get("count") or 3)))
         argv = ["render", brand, clips, "-n", str(n), "--no-open"]
         if req.get("draft"):
             argv.append("--draft")
@@ -689,7 +709,7 @@ class Studio:
             if req.get(key) in ok:
                 argv += [flag, req[key]]
         if req.get("candidates") is not None and str(req["candidates"]).strip() != "":
-            argv += ["--candidates", str(max(0, min(16, int(req["candidates"]))))]
+            argv += ["--candidates", str(max(0, min(4 if cust else 16, int(req["candidates"]))))]
         for k in ("no_intro", "no_outro", "no_direct", "no_vision"):
             if req.get(k):
                 argv.append("--" + k.replace("_", "-"))
@@ -705,7 +725,7 @@ class Studio:
                 with open(os.path.join(sd, f"script-{i}.txt"), "w", encoding="utf-8") as f:
                     f.write(p + "\n")
             job["argv"] += ["-t", sd]
-            job["argv"][4] = str(max(n, len(parts)))
+            job["argv"][4] = str(min(max(n, len(parts)), workspace.MAX_VIDEOS if cust else 10))
         return self.jobs.submit("render", brand, argv, f"{brand} · {n} video{'s' if n > 1 else ''}"
                                 + (" · draft" if req.get("draft") else ""), meta, prepare)
 
@@ -715,7 +735,13 @@ class Studio:
         name = SAFE_NAME.sub("_", os.path.basename(unquote(name))).strip(" .") or "clip"
         if os.path.splitext(name)[1].lower() not in MEDIA:
             raise ValueError(f"{name}: not a video or photo")
-        d = storage.session_dir(self.root, session, user)
+        u = getattr(_who, "user", None)
+        if workspace.is_customer(u):
+            cap = signup.settings(self.root)["upload_gb"] or workspace.UPLOAD_GB
+            workspace.room_for(self.root, u["name"], length, cap)
+            d = workspace.session_dir(self.root, u["name"], session)
+        else:
+            d = storage.session_dir(self.root, session, user)
         if shutil.disk_usage(d).free - length < 2e9:
             raise ValueError("not enough free disk for this upload (keeping 2 GB spare)")
         tmp = os.path.join(d, "." + name + ".part")
@@ -889,12 +915,15 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         parts = [unquote(p) for p in u.path.strip("/").split("/") if p]
         q = {k: v[-1] for k, v in parse_qs(u.query).items()}
+        if method == "POST" and parts == ["api", "stripe", "webhook"]:   # from Stripe: checked by its signature instead
+            return self._stripe_webhook()
         if method != "GET" and not self._guard_write():
             return
         try:
             self.user = self.auth.session(self._token()) if self.auth else None
             if not (self.require_login or self.lan) and not self.user:
                 self.user = LOCAL_OWNER                           # localhost-only dashboard: you are the owner
+            _who.user = self.user
             if self._auth_route(method, parts):
                 return
             if self.user is None:                               # signed out: pages go to the login, the rest is refused
@@ -903,7 +932,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._err(401, "sign in first")
             if parts[:2] in (["api", "update"], ["api", "users"], ["api", "invites"]) and not self.user.get("admin"):
                 return self._err(403, "only an admin can do that")
+            self._scope(method, parts, q)
             return self._route(method, parts, q)
+        except Paywall as e:
+            return self._send(402, {"error": str(e), "paywall": True, "billing": e.info})
+        except PermissionError as e:
+            return self._err(403, str(e) or "that isn't available on your account")
+        except (signup.SignupError, auth.AuthError, billing.BillingError) as e:
+            return self._err(400, str(e))
         except KeyError as e:
             return self._err(404, f"not found: {e}")
         except (ValueError, config.ConfigError) as e:
@@ -913,10 +949,88 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:                                   # noqa: BLE001 — never kill the server
             return self._err(500, f"{type(e).__name__}: {e}")
 
+    def _see(self, brand):
+        workspace.check(self.studio.root, self.user, brand)
+        return brand
+
+    def _scope(self, method, parts, q):
+        """Brand-level access for every account, and the short list of things a customer can reach at all."""
+        u, root = self.user, self.studio.root
+        p0, a = (parts[0] if parts else ""), parts[1:]
+        if p0 in ("files", "thumb", "compare", "clip") and a:
+            self._see(a[0])
+        if p0 == "api" and len(a) >= 2 and a[0] in ("brands", "runs", "plan", "compare") and a[1] != "new":
+            self._see(a[1])
+        if p0 == "api" and a[:1] == ["jobs"] and len(a) >= 2 or p0 == "jobframe" and a:
+            j = self.studio.jobs.get(a[1] if p0 == "api" else a[0])
+            if j and not workspace.can_see(root, u, j.get("brand")):
+                raise KeyError(a[0])
+        if not workspace.is_customer(u):
+            return
+        if not parts:
+            return
+        if p0 == "assets":
+            if not workspace.asset_ok(root, u, a):
+                raise KeyError("/".join(a))
+            return
+        if p0 in ("files", "thumb", "compare", "clip", "jobframe"):
+            return
+        allowed = {
+            "GET": [["state"], ["brands", "*"], ["runs", "*", "*"], ["plan", "*", "*", "*"], ["jobs", "*"], ["extras"],
+                    ["uploads"], ["trash"], ["results"], ["compare", "*", "*", "*"]],
+            "POST": [["render"], ["jobs", "*", "cancel"], ["jobs", "*", "retry"], ["brands", "new"], ["brands", "*"],
+                     ["plan", "*", "*", "*"], ["final"], ["pick"], ["delete"], ["trash", "*", "restore"], ["upload", "new"],
+                     ["results"]],
+            "PUT": [["upload", "*", "*"]]}
+        ok = p0 == "api" and any(len(pat) == len(a) and all(x == "*" or x == y for x, y in zip(pat, a))
+                                 for pat in allowed.get(method, []))
+        if not ok:
+            raise PermissionError("that isn't available on your account")
+
+    def _pay(self):
+        """Raise Paywall unless this account may start another render; returns a function to count it once started."""
+        u = self.user
+        if not workspace.is_customer(u):
+            return lambda: None
+        rec = self.auth.get(u["name"]) or {}
+        a = billing.access(self.studio.root, u, rec)
+        if not a["ok"]:
+            raise Paywall(a)
+        if self.studio.jobs.busy_for(u["name"]):
+            raise ValueError("you already have a render going: wait for it to finish (or stop it in Activity)")
+        return lambda: self.auth.count_render(u["name"])
+
+    def _base(self):
+        """This dashboard's public address, for links in emails and Stripe's return pages."""
+        from .tunnel import configured
+        h = configured(self.studio.root)["hostname"]
+        if h:
+            return f"https://{h}"
+        proto = "https" if (self.headers.get("X-Forwarded-Proto") == "https") else "http"
+        return f"{proto}://{self.headers.get('Host', '127.0.0.1')}"
+
+    def _stripe_webhook(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        if n <= 0 or n > 1 << 20:
+            return self._err(400, "bad request")
+        payload = self.rfile.read(n)
+        cfg = billing.settings(self.studio.root)
+        try:
+            ev = billing.verify(payload, self.headers.get("Stripe-Signature", ""), cfg["webhook_secret"])
+        except (billing.BillingError, ValueError) as e:
+            billing.log(self.studio.root, f"webhook refused: {e} (from {self._ip()})")
+            return self._err(400, "bad signature")
+        try:
+            note = billing.handle(self.studio.root, self.auth, ev)
+        except Exception as e:                                   # noqa: BLE001 — Stripe retries on 500
+            billing.log(self.studio.root, f"webhook error on {ev.get('type')}: {type(e).__name__}: {e}")
+            return self._err(500, "couldn't apply that event")
+        return self._send(200, {"ok": True, "note": note})
+
     def _auth_route(self, method, parts):
         """Login, logout, accounts. Returns True when it handled the request."""
         A = self.auth
-        if method == "GET" and (parts == ["login"] or (len(parts) == 2 and parts[0] == "join")):   # sign-in / invite page
+        if method == "GET" and (parts in (["login"], ["signup"], ["reset"]) or (len(parts) == 2 and parts[0] == "join")):
             with open(os.path.join(os.path.dirname(__file__), "web", "login.html"), "rb") as f:
                 self._send(200, f.read(), "text/html")
             return True
@@ -930,9 +1044,49 @@ class Handler(BaseHTTPRequestHandler):
             return True
         if a == ["me"] and method == "GET":
             u = self.user
-            self._send(200, {"user": None if u is None else u["name"], "admin": bool(u and u.get("admin")),
-                             "local": bool(u and u.get("local")), "lan": self.lan, "login": bool(self.require_login or self.lan),
-                             "setup": not A.has_users() and self._local(), "accounts": len(A.users())})
+            body = {"user": None if u is None else u["name"], "admin": bool(u and u.get("admin")),
+                    "local": bool(u and u.get("local")), "lan": self.lan, "login": bool(self.require_login or self.lan),
+                    "setup": not A.has_users() and self._local(), "accounts": len(A.users()),
+                    "signup": signup.is_open(self.studio.root) and bool(self.lan)}
+            if u:
+                body.update(role=u.get("role", "team"), email=u.get("email", ""),
+                            billing=billing.access(self.studio.root, u, A.get(u["name"]) or {}))
+            self._send(200, body)
+            return True
+        if a == ["signup"] and method == "GET":                 # public: is sign-up open, and the bot-check key
+            cfg, bc = signup.settings(self.studio.root), billing.settings(self.studio.root)
+            self._send(200, {"open": signup.is_open(self.studio.root) and bool(self.lan),
+                             "turnstile": cfg["turnstile_site"], "trial": bc["trial"], "price": bc["label"]})
+            return True
+        if a[:1] in (["signup"], ["reset"]) and len(a) == 2 and method == "POST":
+            if not self.lan:
+                self._err(403, "sign-up only works on the shared address")
+                return True
+            b, root, ip, ua = self._body(), self.studio.root, self._ip(), self.headers.get("User-Agent", "")
+            try:
+                if a == ["signup", "start"]:
+                    out = signup.start(root, A, b.get("name", ""), b.get("email", ""), b.get("password", ""), ip,
+                                       b.get("turnstile", ""), self._base())
+                elif a == ["signup", "verify"]:
+                    tok = signup.finish(root, A, b.get("email", ""), b.get("code", ""), ip, ua)
+                    self._send(200, {"ok": True}, headers=self._cookie(tok, auth.SESSION_DAYS * 86400))
+                    return True
+                elif a == ["reset", "start"]:
+                    out = signup.reset_start(root, A, b.get("email", ""), ip, b.get("turnstile", ""), self._base())
+                elif a == ["reset", "finish"]:
+                    tok = signup.reset_finish(root, A, b.get("email", ""), b.get("code", ""), b.get("password", ""), ip, ua)
+                    self._send(200, {"ok": True}, headers=self._cookie(tok, auth.SESSION_DAYS * 86400))
+                    return True
+                else:
+                    raise KeyError("/".join(a))
+            except (signup.SignupError, auth.AuthError) as e:
+                self._err(429 if "too many" in str(e) else 400, str(e))
+                return True
+            except (OSError, __import__("smtplib").SMTPException) as e:
+                signup.log(root, f"email failed: {type(e).__name__}: {e}")
+                self._err(502, "couldn't send the email just now: try again in a minute")
+                return True
+            self._send(200, out)
             return True
         if a == ["login"] and method == "POST":
             b = self._body()
@@ -982,8 +1136,21 @@ class Handler(BaseHTTPRequestHandler):
             return False                                        # everything below needs a signed-in user
         me = self.user
         S = self.studio
+        if a == ["billing"] and method == "GET":
+            self._send(200, billing.access(S.root, me, A.get(me["name"]) or {}))
+            return True
+        if a in (["billing", "checkout"], ["billing", "portal"]) and method == "POST":
+            if not workspace.is_customer(me):
+                self._err(400, "team accounts don't pay")
+                return True
+            rec = A.get(me["name"]) or {}
+            url = (billing.checkout(S.root, me["name"], me.get("email"), self._base(), rec) if a[1] == "checkout"
+                   else billing.portal(S.root, rec, self._base()))
+            self._send(200, {"url": url})
+            return True
         if a == ["share"] and method == "POST":                 # make a client link for one video
             b = self._body()
+            self._see(b.get("brand", ""))
             d, _ = S.locate(b.get("brand", ""), b.get("run", ""))
             m, _ = S._manifest(d)
             v = next((x for x in m.get("variations", []) if x.get("variation") == b.get("variation") and x.get("file")), None)
@@ -994,14 +1161,17 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, {"path": f"/s/{tok}", "shares": share.listing(S.root, b["brand"], b["run"])})
             return True
         if len(a) == 4 and a[0] == "shares" and method == "GET":       # /api/shares/<brand>/<run>/list
+            self._see(a[1])
             self._send(200, {"shares": share.listing(S.root, a[1], a[2])})
             return True
         if len(a) == 3 and a[0] == "shares" and a[2] == "revoke" and method == "POST":
+            self._see(share.brand_of(S.root, a[1]))
             share.revoke(S.root, a[1])
             self._send(200, {"ok": True})
             return True
         if a[:1] == ["comments"] and len(a) >= 4:
             brand, run, v = a[1], a[2], a[3]
+            self._see(brand)
             S.locate(brand, run)                                # 404 for runs that don't exist
             if len(a) == 4 and method == "GET":
                 self._send(200, {"comments": share.comments(S.root, brand, run, v)})
@@ -1053,6 +1223,11 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, {"name": b.get("name", "").strip().lower(), "admin": A.add(b.get("name", ""), b.get("password", ""), bool(b.get("admin")))})
             elif len(a) == 3 and method == "POST" and a[2] == "password":
                 A.set_password(a[1], self._body().get("password", ""))
+                self._send(200, {"ok": True})
+            elif len(a) == 3 and method == "POST" and a[2] == "free":
+                free = bool(self._body().get("free"))
+                A.set_free(a[1], free)
+                signup.log(S.root, f"{a[1]}: {'made free' if free else 'paywall back on'} by {me['name']}")
                 self._send(200, {"ok": True})
             elif len(a) == 3 and method == "POST" and a[2] == "admin":
                 A.set_admin(a[1], bool(self._body().get("admin")))
@@ -1137,12 +1312,24 @@ class Handler(BaseHTTPRequestHandler):
         a = parts[1:]
         if method == "GET":
             if a == ["state"]:
-                jobs = S.jobs.all()[:40]
+                u, cust = self.user, workspace.is_customer(self.user)
+                o = workspace.owners(S.root)
+                see = lambda b: workspace.can_see(S.root, u, b, o)
+                jobs = [j for j in S.jobs.all() if see(j.get("brand"))][:40]
                 for j in jobs:
                     if j["state"] in ("running", "queued"):
                         j["progress"] = S.jobs.progress(j)
-                return self._send(200, {"version": __version__, "brands": S.brand_names(), "jobs": jobs,
-                                        "runs": S.runs(), "libraries": S.libraries, "build": BUILD})
+                    if cust:                                          # no paths from this Mac
+                        j.pop("argv", None)
+                        j["meta"] = {k: v for k, v in (j.get("meta") or {}).items() if k not in ("clips",)}
+                if cust:
+                    ahead = [j for j in S.jobs.all() if j["state"] in ("queued", "running")]
+                    for j in jobs:
+                        if j["state"] == "queued":
+                            j["ahead"] = sum(1 for x in ahead if x["created"] < j["created"])
+                return self._send(200, {"version": __version__, "brands": [b for b in S.brand_names() if see(b)],
+                                        "jobs": jobs, "runs": [r for r in S.runs() if see(r["brand"])],
+                                        "libraries": [] if cust else S.libraries, "build": BUILD, "customer": cust})
             if a == ["system"]:
                 return self._send(200, S.system(deep=q.get("deep") == "1"))
             if a[:1] == ["brands"] and len(a) == 2:
@@ -1157,6 +1344,11 @@ class Handler(BaseHTTPRequestHandler):
                     raise KeyError(a[1])
                 j["progress"] = S.jobs.progress(j)
                 j["log"] = S.jobs.tail(a[1], int(q.get("n", 80)))
+                if workspace.is_customer(self.user):                # no paths from this Mac
+                    j.pop("argv", None)
+                    j["meta"] = {k: v for k, v in (j.get("meta") or {}).items() if k != "clips"}
+                    for p_ in sorted({S.root, os.path.expanduser("~")}, key=len, reverse=True):
+                        j["log"] = j["log"].replace(p_, "…")
                 return self._send(200, j)
             if a == ["extras"]:
                 return self._send(200, {"packs": extras.packs(S.root), "kits": sorted(extras.kits(S.root)),
@@ -1164,35 +1356,62 @@ class Handler(BaseHTTPRequestHandler):
             if a == ["storage"]:
                 return self._send(200, storage.status(S.root))
             if a == ["uploads"]:
+                if workspace.is_customer(self.user):
+                    n = self.user["name"]
+                    return self._send(200, {"uploads": workspace.recent(S.root, n), "used_gb": round(workspace.used_bytes(S.root, n) / 1e9, 2),
+                                            "cap_gb": signup.settings(S.root)["upload_gb"] or workspace.UPLOAD_GB})
                 return self._send(200, {"uploads": storage.recent(S.root)})
             if a == ["trash"]:
-                its = trash.items(S.root)
+                its = [i for i in trash.items(S.root) if workspace.can_see(S.root, self.user, i.get("brand"))]
                 return self._send(200, {"items": its, "bytes": sum(i.get("bytes", 0) for i in its), "keep_days": trash.KEEP_DAYS})
             if a == ["results"]:
-                es = results.load(S.root, q.get("brand") or None)
+                if q.get("brand"):
+                    self._see(q["brand"])
+                es = [e for e in results.load(S.root, q.get("brand") or None) if workspace.can_see(S.root, self.user, e.get("brand"))]
                 return self._send(200, {"entries": es, "insights": results.insights(es)})
         if method == "POST":
             if a == ["render"]:
-                return self._send(200, S.start_render(self._body()))
+                b = self._body()
+                self._see(b.get("brand", ""))
+                counted = self._pay()
+                j = S.start_render(b)
+                counted()
+                return self._send(200, j)
             if a[:1] == ["jobs"] and len(a) == 3 and a[2] == "cancel":
                 return self._send(200, S.jobs.cancel(a[1]) or {})
             if a[:1] == ["jobs"] and len(a) == 3 and a[2] == "retry":
                 j = S.jobs.get(a[1])
                 if not j:
                     raise KeyError(a[1])
-                return self._send(200, S.jobs.submit(j["kind"], j["brand"], j["argv"], j["title"], j.get("meta")))
+                counted = self._pay()
+                meta = {k: v for k, v in (j.get("meta") or {}).items() if k not in ("by", "customer")}
+                j = S.jobs.submit(j["kind"], j["brand"], j["argv"], j["title"], meta)
+                counted()
+                return self._send(200, j)
             if a == ["brands", "new"]:                       # first-run guide: a brand from a website (or the example)
                 b = self._body()
                 name = (b.get("name") or "").strip().lower()
                 name = re.sub(r"[^a-z0-9_-]+", "-", name).strip("-")[:40]
                 if not name:
                     raise ValueError("give the brand a short name")
+                cust = workspace.is_customer(self.user)
+                if cust:                                         # names that can't be mistaken for anyone else's
+                    taken = S.brand_names()
+                    if name == "example" or any(name == t or t.startswith(name + "-") or name.startswith(t + "-") for t in taken):
+                        raise ValueError("that brand name is taken: try a longer one (your shop's full name works)")
+                    mine = [x for x, who in workspace.owners(S.root).items() if who == self.user["name"] and x in taken]
+                    if len(mine) >= 5:
+                        raise ValueError("you can have up to 5 brands: delete one first")
+                    workspace.set_owner(S.root, name, self.user["name"])   # claimed before the file exists
                 if b.get("site"):
                     from . import brandscan
                     try:
                         notes = []
-                        r = brandscan.make_brand(S.root, name, b["site"], b.get("kit") or None, b.get("subject") or None, notes.append)
+                        r = brandscan.make_brand(S.root, name, b["site"], b.get("kit") or None, b.get("subject") or None,
+                                                 notes.append, public_only=cust)
                     except brandscan.ScanError as e:
+                        if cust and not os.path.exists(os.path.join(S.root, "brands", f"{name}.env")):
+                            workspace.set_owner(S.root, name, None)
                         raise ValueError(str(e)) from None
                     return self._send(200, r | {"notes": notes})
                 dst = os.path.join(S.root, "brands", f"{name}.env")
@@ -1204,28 +1423,45 @@ class Handler(BaseHTTPRequestHandler):
                     config.write_values(dst, {"SUBJECT": b["subject"]})
                 return self._send(200, {"brand": name, "name": name, "subject": b.get("subject", ""), "notes": []})
             if a[:1] == ["brands"] and len(a) == 2:
-                return self._send(200, S.save_brand(a[1], self._body().get("values") or {}))
+                vals = self._body().get("values") or {}
+                if workspace.is_customer(self.user):
+                    workspace.check_values(S.root, self.user["name"], a[1], vals)
+                return self._send(200, S.save_brand(a[1], vals))
             if a[:1] == ["brands"] and len(a) == 3 and a[2] == "commit":
                 return self._send(200, S.commit_brand(a[1], self._body().get("message")))
             if a[:1] == ["plan"] and len(a) == 4:
                 b = self._body()
-                return self._send(200, S.rerender_plan(a[1], a[2], a[3], b.get("shots") or [], bool(b.get("draft", True))))
+                counted = self._pay()
+                j = S.rerender_plan(a[1], a[2], a[3], b.get("shots") or [], bool(b.get("draft", True)))
+                counted()
+                return self._send(200, j)
             if a == ["final"]:
                 b = self._body()
-                return self._send(200, S.make_final(b.get("brand", ""), b.get("run", ""), b.get("variations")))
+                self._see(b.get("brand", ""))
+                counted = self._pay()
+                j = S.make_final(b.get("brand", ""), b.get("run", ""), b.get("variations"))
+                counted()
+                return self._send(200, j)
             if a == ["pick"]:
                 b = self._body()
+                self._see(b.get("brand", ""))
                 return self._send(200, {"picked": S.set_pick(b["brand"], b["run"], b["variation"], bool(b.get("on")))})
             if a == ["delete"]:
                 b = self._body()
+                self._see(b.get("brand", ""))
                 return self._send(200, S.delete(b.get("brand", ""), b.get("run", ""), b.get("variation") or None))
             if a[:1] == ["trash"] and len(a) == 3 and a[2] == "restore":
+                it = next((i for i in trash.items(S.root) if i.get("id") == a[1]), None)
+                if it is not None:
+                    self._see(it.get("brand", ""))
                 return self._send(200, trash.restore(S.root, a[1]))
             if a == ["trash", "empty"]:
                 b = self._body()
                 return self._send(200, {"freed": trash.purge(S.root, tid=b.get("id") or None)})
             if a == ["results"]:
-                return self._send(200, results.record(S.root, self._body()))
+                b = self._body()
+                self._see(b.get("brand", ""))
+                return self._send(200, results.record(S.root, b))
             if a == ["open"]:
                 b = self._body()
                 p, _ = S.locate(b.get("brand", ""), b.get("run", ""))

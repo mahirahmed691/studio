@@ -114,6 +114,34 @@ turns it off. Logs are in `~/Library/Logs/studio/serve.log`.
 
 The Mac has to be on, plugged in and open (a MacBook sleeps when its lid is closed unless it's connected to a monitor).
 
+### Public sign-up and the paywall
+
+Off until you turn it on. Customers sign up themselves at `https://<your address>/signup`, after a Cloudflare
+Turnstile bot check and a 6-digit code emailed to them. Each customer gets a **walled-off workspace**: only their own
+brands, renders and uploads (kept in `.studio/customers/<name>/`, 5 GB each), no folder paths, no System page, up to
+3 videos per render and one render at a time, queued behind yours. They get a small free trial (2 renders), then a
+monthly subscription through **Stripe Checkout**. Team accounts (you, people you invited) never see the paywall.
+
+```bash
+./studio signup setup                      # Turnstile keys + the email account codes come from (Gmail app password works)
+./studio signup test you@example.com       # check codes arrive
+./studio billing setup --price 9.99        # Stripe secret key (asked, hidden); makes the monthly price and webhook
+./studio signup on                         # open: https://<your address>/signup   (./studio signup off closes it)
+
+./studio users                             # everyone, with plan and renders used
+./studio users free cara                   # no paywall for cara · ./studio users paywall cara puts it back
+./studio billing                           # test/live, price, who's subscribed
+```
+
+Roll it out in stages: set billing up with your **test** key first (`sk_test_…`), sign up as a customer yourself, pay
+with card `4242 4242 4242 4242`, check `./studio users` shows `active`, then cancel from **Manage billing** and check it
+shows `canceled`. Then run `./studio billing setup` again with the live key. To back out at any time:
+`./studio signup off` (no new accounts) and `./studio billing off` (nobody can subscribe; nobody loses their videos).
+
+Sign-ups, payments, waivers and refused webhooks are written to `.studio/accounts.log` and the dashboard's log.
+Stripe's webhook messages are checked against their signature and timestamp, so nobody can mark themselves as paid.
+Secrets live in `studio.toml` (mode 600, never committed).
+
 ### Sharing with clients
 
 On any video, **share with client** copies a link (open the dashboard through your live link first, so the address

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.13.0
+
+- **Public sign-up** (off by default): `/signup` with a Cloudflare Turnstile bot check and a 6-digit emailed code (15 min, 5 tries, rate-limited per address and email). Passwords are hashed before a sign-up is even pending. "Forgot password" works the same way. Neither tells anyone whether an email has an account. Customers can sign in with their email. `./studio signup setup | test | on | off`.
+- **Customer workspaces:** customers see only their own brands, renders, uploads, jobs, shares and trash; everything else is a 404. They can't give a folder path, point brand settings at files outside their own assets (fonts: system fonts only), change models or the post folder, reach System, storage, updates or Finder, or use the site scanner on anything but the public internet (every redirect is checked too). Their uploads live in `.studio/customers/<name>/` with a 5 GB cap (`[signup] upload_gb`). Renders are capped at 3 videos, one job at a time, and queue behind yours. Customers' brands are hidden from non-admin team accounts.
+- **Paywall:** a free trial (2 renders, `--trial`), then a monthly Stripe subscription through Checkout; **Manage billing** opens Stripe's customer portal. `./studio billing setup --price 9.99` checks the key, makes the price and the webhook. Webhooks are verified by signature and timestamp and de-duplicated. Admins can make any customer free (Accounts switch, or `./studio users free <name>`).
+- **Phone layout:** a proper bottom tab bar (Library, Activity, a raised **New** button, Brands, More), a slim top bar with a live "rendering" pill and your account, and a **More** sheet (Results, Account & plan, System, theme, sign out) you can drag down to close. Bigger tap targets, 16 px inputs (no iOS zoom), two-column option grids, a sticky Render button, and the bar steps aside while you type.
+- **Account page** for everyone (plan, password, sign out). Customers see their plan on New video and get a paywall sheet instead of an error.
+- Fix: elements with `hidden` that CSS was still showing (an empty chip next to Render, an empty "reuse an earlier upload").
+
 ## 1.12.2
 
 - The always-on log now records the tunnel's health: `tunnel connected via Cloudflare lhr13` for each connection, and cloudflared errors (the same error at most once a minute).
