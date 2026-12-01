@@ -198,3 +198,44 @@ def save_drive_session(root, name, sid, files):
         json.dump(cur, f)
     return cur
 
+
+# ── "Just an edit": each account's own space for personal videos (no brand setup)
+TEMPLATE = os.path.join(os.path.dirname(__file__), "templates", "edit.env")
+# a vibe sets the look, music mood and how hard the edit hits, for one render
+VIBES = {
+    "chill":     {"set": {"GRADE": "natural", "MUSIC_MOOD": "warm", "BEAT_FX": "0.12"}, "sfx": "subtle", "caption_look": "story"},
+    "hype":      {"set": {"GRADE": "punch", "MUSIC_MOOD": "bright", "BEAT_FX": "0.7"}, "sfx": "full", "caption_look": "impact"},
+    "cinematic": {"set": {"MUSIC_MOOD": "dark", "BEAT_FX": "0.25"}, "look": "film", "sfx": "balanced", "caption_look": "cinematic"},
+    "nostalgic": {"set": {"GRADE": "film", "MUSIC_MOOD": "warm", "BEAT_FX": "0.08", "GRAIN": "7"}, "sfx": "subtle", "caption_look": "story"},
+}
+
+
+def is_edit_brand(brand):
+    return brand == "my-edits" or str(brand or "").startswith("edits-")
+
+
+def edit_brand(root, user):
+    """The account's edits space (made on first use from the template). Customers each get their own."""
+    if is_customer(user):
+        name = f"edits-{user['name']}"[:41]
+    else:
+        name = "my-edits"
+    p = os.path.join(root, "brands", f"{name}.env")
+    if not os.path.isfile(p):
+        import shutil
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        shutil.copy(TEMPLATE, p)
+    if is_customer(user) and owners(root).get(name) != user["name"]:
+        set_owner(root, name, user["name"])
+    return name
+
+
+def set_drive_music(root, name, sid, f):
+    """The song they chose from their Drive for this footage selection (one per selection)."""
+    cur = drive_session(root, name, sid) or {"files": [], "created": time.time()}
+    cur["music"] = f
+    os.makedirs(_drive_dir(root, name), exist_ok=True)
+    with open(os.path.join(_drive_dir(root, name), f"{sid}.json"), "w") as fh:
+        json.dump(cur, fh)
+    return cur
+

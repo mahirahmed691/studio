@@ -1,7 +1,12 @@
 import os
 import sys
 
-from .cli import main
+# macOS: a stray MallocStackLogging setting (from Xcode, some terminals or launchd) makes every child process
+# (ffmpeg, renders, cloudflared) print "can't turn off malloc stack logging…". Harmless; don't pass it on.
+for _k in [k for k in os.environ if k.startswith(("MallocStackLogging", "MallocNanoZone"))]:
+    del os.environ[_k]
+
+from .cli import main   # noqa: E402
 
 
 def run():

@@ -25,7 +25,7 @@ DEFAULTS = {
     "BEAT_SYNC": 1, "BEAT_TOLERANCE": 0.22,
     "STABILIZE": "auto", "STAB_THRESHOLD": 3.0, "STAB_SMOOTHING": 30,
     "SFX_AUTO": 1, "SFX_VOLUME": 0.6, "RAMP_WHOOSH": 1,
-    "SFX_KIT": 1, "SFX_KIT_LEVEL": 1.0, "ROOM_TONE": 1, "MUSIC_AUTO": 1, "MUSIC_MOOD": "warm",
+    "SFX_KIT": 1, "SFX_KIT_LEVEL": 1.0, "ROOM_TONE": 1, "MUSIC_AUTO": 1, "MUSIC_MOOD": "warm", "MUSIC_SOURCE": "auto", "MUSIC_START": "auto",
     "GLOW": 0.35, "LIGHT_LEAKS": 1, "BEAT_PUNCH": 1, "PUNCH_MAX": 4, "COLOR_MATCH": 1,
     # look
     "GRADE": "none", "LUT": "", "GRAIN": 5, "GRAIN_SIZE": 1.6, "VIGNETTE": 1, "LETTERBOX": "", "FADE_IN": 0.4, "FADE_OUT": 0.6,
@@ -35,6 +35,7 @@ DEFAULTS = {
     "CAPTION_MODE": "bold", "CAPTION_FONT": f"{MAC_FONTS}/Arial Bold.ttf", "CAPTION_FONT_HEAVY": f"{MAC_FONTS}/Arial Black.ttf",
     "CAPTION_COLOR": "#FFFFFF", "CAPTION_HIGHLIGHT": "#F5A623", "CAPTION_POSITION": "", "CAPTION_CASE": "",
     "CAPTION_SCALE": 1.0, "CAPTION_STYLE": "", "CAPTION_TRACKING": 0.0, "CAPTION_GRADIENT": "",
+    "CAPTION_LOOK": "auto", "CAPTION_EMPHASIS": 1,
     "TITLE_FONT": "", "TAGLINE_TRACKING": 0.25,
     "TITLE_MODE": "auto", "HOOK_TITLE": "", "TITLE_SECONDS": 2.0, "LABELS": 1,
     "DIRECTOR": 1, "DIRECTOR_MIN_QUALITY": 3,
@@ -68,16 +69,19 @@ CHOICES = {
     "EDIT_STYLE": {"cinematic", "clean"},
     "GRADE": {"warm", "cool", "film", "mono", "punch", "none", "golden", "luxe", "print", "noir", "natural"},
     "DENOISE": {"auto", "on", "off"},
-    "VOICE_STYLE": {"natural", "story", "punchy"},
-    "CAPTION_MODE": {"off", "min", "clean", "karaoke", "bold", "max", "mpt"},
+    "VOICE_STYLE": {"natural", "story", "punchy", "edit"},
+    "CAPTION_MODE": {"off", "min", "clean", "karaoke", "bold", "max", "reveal", "mpt"},
+    "CAPTION_LOOK": {"auto", "brand", "editorial", "pop", "karaoke", "boxed", "cinematic", "story", "impact"},
     "CAPTION_POSITION": {"", "low", "midlow", "mid", "high"},
     "CAPTION_CASE": {"", "upper", "as-is"},
     "INTRO": {"off", "logo", "clip"},
     "OUTRO": {"off", "card", "clip"},
     "STABILIZE": {"auto", "on", "off"},
-    "CAPTION_STYLE": {"", "outline", "shadow", "glow"},
+    "CAPTION_STYLE": {"", "outline", "shadow", "glow", "box"},
     "TITLE_MODE": {"auto", "fixed", "off"},
     "MUSIC_MOOD": {"warm", "bright", "dark"},
+    "MUSIC_SOURCE": {"auto", "track", "score", "none"},
+    "MUSIC_START": {"auto", "start"},
     "SFX": {"off", "subtle", "balanced", "full"},
     "CAPTION_LANG": {"en", "en+ar", "ar"},
     "VFX": {"auto", "on", "off"},
@@ -170,6 +174,8 @@ def load_brand(root, name, overrides=None):
         if k in FONT_KEYS and v == "":
             continue                                  # blank font = keep default
         b.values[k] = coerce(k, v)
+    if "CAPTION_MODE" in raw and "CAPTION_LOOK" not in raw:   # a brand tuned by hand keeps its own captions
+        b.values["CAPTION_LOOK"] = "brand"
     look = (overrides or {}).get("LOOK") or raw.get("LOOK") or "none"
     if look != "none":                                # a LOOK fills in whatever the brand file leaves unset
         from .vfx import LOOKS

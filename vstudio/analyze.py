@@ -88,12 +88,16 @@ def best_window(clip, need_src, trim_head, trim_tail, avoid=()):
     s = np.array(a["score"])
     k = max(1, int(round(need_src * SAMPLE_FPS)))
     best, best_t = -1e9, lo
+    ai = a.get("ai_window")                                # the moment Gemini picked, if it watched this clip
+    bonus = (float(s.max() - s.min()) or 1.0) * 0.6 if ai else 0.0
     for t in np.arange(lo, hi + 1e-6, 1.0 / SAMPLE_FPS):
         i = int(t * SAMPLE_FPS)
         win = s[i: i + k]
         if len(win) == 0:
             continue
         val = float(win.mean())
+        if ai and t + need_src > ai[0] and t < ai[1]:     # overlaps its best moment: more the more it covers
+            val += bonus * (min(t + need_src, ai[1]) - max(t, ai[0])) / need_src
         if any(t < e and t + need_src > b for b, e in avoid):
             val -= 5.0                                     # strongly prefer fresh footage
         if val > best:

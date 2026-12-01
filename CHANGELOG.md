@@ -1,5 +1,50 @@
 # Changelog
 
+## 1.20.0
+
+- **Real music** (New video → Music, or `MUSIC_SOURCE` in a brand): **Auto** (as before), **Original score**, **My track** or **None**.
+- **My track**: upload songs to your track library (or, for customers, pick one from their Google Drive / upload it there). Studio plays the song's **best section**: the busiest stretch, preferring where something arrives (a drop, a chorus), starting on a beat, faded in and out, and cuts the video to its beats. "From the start" plays it from the top instead. Customers' songs are fetched with their footage and deleted with it.
+- **Original score**: Gemini writes a composing brief from the actual cut (genre, instruments, BPM, key, where it builds and peaks, a clean ending at the exact length; instrumental under a voiceover) and Google's **Lyria** composes it: the 30-second clip model for short videos, the full-song model beyond that. Cached, so re-cuts and Make final reuse the same track. If it can't (no Gemini key, or Google's plan doesn't include music), the render uses the music bed and says why. Off for customers unless `./studio ai customers on`.
+- `MUSIC_START=auto|start`; `./studio render … --set MUSIC=song.mp3 --set MUSIC_SOURCE=track`.
+
+## 1.19.0
+
+- **Caption looks**, whole caption designs made for a kind of content and feel: **Editorial** (soft serif: food, luxury, beauty), **Pop** (big bold words: drops, fitness, fashion ads), **Karaoke** (each word lights up: voiceovers), **Boxed** (text on a solid box: tips, prices, busy footage), **Cinematic** (thin, wide-spaced capitals: moody, premium), **Story** (words appear one by one: vlogs, personal edits), **Impact** (one or two huge words: hype, sport).
+- **Picked per video** (`CAPTION_LOOK=auto`, the default for new brands and edits): Gemini reads the script, footage and vibe and picks the look and the 1-2 words per line worth emphasising (rules when Gemini is off: food → Editorial, a person talking → Karaoke, hype edit → Impact…). A brand's own caption font and colours are kept. Brands that already set `CAPTION_MODE` keep their captions exactly as before (`CAPTION_LOOK=brand`) until you choose otherwise.
+- **Emphasis**: the words that matter show in the highlight colour, in every look.
+- New in the caption renderer: a **box** style and a word-by-word **reveal** mode that builds in place.
+- **Caption editor** (a Captions tab on every video): switch the look with a live preview over the playing video, edit the wording, tap words to emphasise them, set position and size, then **Apply**, which makes a new version from the saved plan (every shot comes from the cache, so it's quick). Same word count keeps the timing; reworded lines are re-timed within their line.
+- New video: a **Captions** choice (Auto or any look, or off) replaces the old caption modes; Just-an-edit vibes pick looks (Hype → Impact, Cinematic → Cinematic, Chill/Nostalgic → Story).
+- `./studio render … --caption-look <look|auto|brand>`.
+
+## 1.18.0
+
+- **Gemini edits, studio judges.** With Gemini on, it cuts every video twice (a *story* cut that follows the words and an *energy* cut that chases the strongest visuals): clip, exact in-point and treatment (normal, slow-mo, speed ramp) per shot. Studio's own judge scores those against its own cut on what it can measure (picture quality inside each chosen window, use of each clip's best moment, repeats, back-to-back clips, reused seconds, problem footage, the opening shot counted 1.6x, fit to the line) and renders the winner. Gemini's in-points are clamped safely inside each clip.
+- **Gemini watches the finished cut** like a creative director: a score, a hook score, notes and up to three shot swaps. Each swap is kept only if studio's judge doesn't score the edit lower, then the director re-cuts. With Gemini on it replaces the per-frame local vision check, saving calls.
+- The run page shows which cut won (hover for the scoreboard) and Gemini's rating (hover for its notes).
+
+## 1.17.1
+
+- Gemini busy (503 "high demand") no longer stops anything: setup tries the newest Flash models in order and keeps the first that answers, saving the others as backups; renders wait a moment and retry, then use a backup, and only then the local model. A real error (a bad key) isn't retried on every model.
+
+## 1.17.0
+
+- **Gemini as studio's AI** (`./studio ai setup`: a free key from aistudio.google.com; it picks the newest Flash model your key can use). It **watches every clip** through a tiny 360p, 1 frame-a-second copy with the sound: a one-line description, a 1-10 rating, problems (shaky, blurry, dark, nothing happens) and the best moment. Clips it rates 3 or below are set aside (never heroes, never below 6 clips), ratings blend with the measured score, and the editor strongly prefers each clip's best moment. Results are cached per clip.
+- Scripts, Just-an-edit captions, the hook tournament, edit plans, the director's review and brand-from-website use Gemini too. Anything that fails (the free tier's per-minute limit, offline) falls back to the local model; the render says so once. Each render ends with Gemini's call and token count.
+- **Customers' renders stay on the local model** (Google may use free-tier data to improve its products). `./studio ai customers on` changes that, with a warning; the privacy page's AI section follows the setting.
+
+## 1.16.1
+
+- No more "MallocStackLogging: can't turn off malloc stack logging" lines on macOS: studio doesn't pass that stray debug setting on to ffmpeg, renders or cloudflared.
+
+## 1.16.0
+
+- **Just an edit:** New video now asks **Brand ad** or **Just an edit**. An edit needs no brand: each account gets its own "My edits" space automatically (customers each their own, private). It keeps captions, music, the look, effects and sound design, and drops the logo, call to action, intro and end card.
+- **Vibes:** Chill, Hype, Cinematic, Nostalgic set the grade, music mood, how hard cuts hit the beat, caption style and sound level. Length 15/20/30/60 s. **Voiceover** is off by default (captions + music); tick it to have the captions read out.
+- Captions for edits are written like people caption their own videos, from what's actually in the clips: first person, casual, no selling, no invented places or names. Or write your own.
+- `./studio render … --set KEY=VALUE` changes one setting for one render (repeatable).
+- New customers land on New video (Just an edit) instead of being sent to brand setup; brand setup has a "Not a brand? Just edit your own clips" link.
+
 ## 1.15.3
 
 - Fix: Brands showed "not found: 'undefined'" for an account with no brand yet (a new customer). It now says there's no brand yet with a Set up my brand button, and new customers are taken to brand setup once, wherever they land first.

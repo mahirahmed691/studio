@@ -13,7 +13,7 @@ from .util import StudioError
 VERSION = 1
 
 
-def save(path, v, script, wav, words, lines, total, shots, music, clips_dir):
+def save(path, v, script, wav, words, lines, total, shots, music, clips_dir, captions=None):
     d = {
         "_how_to_edit": __doc__.strip(),
         "version": VERSION, "variation": v, "clips_dir": clips_dir, "music": music,
@@ -23,6 +23,8 @@ def save(path, v, script, wav, words, lines, total, shots, music, clips_dir):
                    "clip": s.clip.name, "desc": s.clip.description, "src_in": s.src_in,
                    "slow": s.slow, "ramp": bool(s.ramp), "push": s.push} for s in shots],
     }
+    if captions:
+        d["captions"] = captions                    # look, emphasised word indices, position, size (the caption editor)
     json.dump(d, open(path, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
     return path
 

@@ -10,6 +10,10 @@ Modes (quietest to loudest):
   karaoke  full line shown, the spoken word lights up
   bold     2-3 words, large, UPPERCASE, active word in highlight colour
   max      1-2 words, huge and heavy, centre screen, highlight + pop-in
+  reveal   a phrase builds word by word as it's spoken (story / vlog feel)
+
+Styles: outline (bold social), shadow (soft, editorial), glow (luxe), box (text on a solid box).
+--emphasis: word indices to show in the highlight colour whatever the mode (the words that matter).
 
   captions.py --timings t.json --out-dir dir --mode bold --w 1080 --h 1920 --fps 24 \
               --duration 21.4 --font F.ttf --font-heavy H.ttf --color #FFFFFF --highlight #F5A623
@@ -29,6 +33,7 @@ MODES = {
     "karaoke": dict(chunk=6, size=30, heavy=True,  upper=False, hl=True,  pop=False, pos="low", dim=True),
     "bold":    dict(chunk=3, size=21, heavy=True,  upper=True,  hl=True,  pop=True,  pos="midlow"),
     "max":     dict(chunk=2, size=13, heavy=True,  upper=True,  hl=True,  pop=True,  pos="mid"),
+    "reveal":  dict(chunk=5, size=28, heavy=False, upper=False, hl=False, pop=False, pos="midlow", reveal=True),
 }
 POS_Y = {"low": 0.78, "midlow": 0.66, "mid": 0.50, "high": 0.22}
 # platform safe zones (mirrors vstudio/formats.py SAFE): where each position sits, clear of app UI
@@ -163,8 +168,9 @@ class Renderer:
         self.hl = hex_rgba(a.highlight)
         self.grad = [hex_rgba(c.strip()) for c in a.gradient.split(",")] if a.gradient else None
         self.dim = hex_rgba(a.color, 150)
-        self.style = a.style or ("shadow" if a.mode in ("min",) else "outline")
+        self.style = a.style or ("shadow" if a.mode in ("min", "reveal") else "outline")
         self.stroke = max(2, size // 14) if self.style == "outline" else 0
+        self.box = hex_rgba(getattr(a, "box_color", "") or "#000000", int(255 * getattr(a, "box_alpha", 0.72)))
         self.track = a.tracking * size
         pos = a.position or cfg["pos"]
         self.y = a.y or SAFE.get(getattr(a, "safe", ""), POS_Y).get(pos, POS_Y.get(pos, 0.78))
@@ -223,10 +229,14 @@ class Renderer:
         layer.paste(grad, (box[0], box[1]))
         img.paste(layer, (0, 0), mask)
 
-    def render(self, texts, active, scale=1.0, ar=""):
+    def render(self, texts, active, scale=1.0, ar="", emph=(), visible=None):
+        """emph: positions (in texts) to show in the highlight colour; visible: draw only the first n words
+        (the layout stays where the whole phrase will be, so a building phrase doesn't jump)."""
         img = Image.new("RGBA", (self.W, self.H), (0, 0, 0, 0))
         if not texts and not ar:
             return img
+        emph = set(emph or ())
+        shown = len(texts) if visible is None else visible
         text_layer = Image.new("RGBA", (self.W, self.H), (0, 0, 0, 0))
         shadow = Image.new("L", (self.W, self.H), 0)
         glow = Image.new("RGBA", (self.W, self.H), (0, 0, 0, 0))
@@ -243,14 +253,29 @@ class Renderer:
         block = lh * len(lines) + gap + ar_lh * len(ar_lines)
         y = int(self.H * self.y - block / 2)
         gradient_words = []
+        if self.style == "box":                             # a solid rounded box behind each line
+            pad_x, pad_y = int(self.size * 0.38), int(self.size * 0.16)
+            yy = y
+            for idxs, lw in lines:
+                vis = [i for i in idxs if i < shown]
+                if vis:
+                    wv = sum(self.width(texts[i]) for i in vis) + space * (len(vis) - 1)
+                    x0 = (self.W - lw) / 2
+                    d.rounded_rectangle([x0 - pad_x, yy - pad_y, x0 + wv + pad_x, yy + lh - pad_y * 0.4],
+                                        radius=int(self.size * 0.22), fill=self.box)
+                yy += lh
         for idxs, lw in lines:
             x = (self.W - lw) / 2
             for i in idxs:
                 t = texts[i]
-                is_hl = self.cfg["hl"] and i == active
+                if i >= shown:                              # not spoken yet (reveal): keep its place, draw nothing
+                    x += self.width(t) + space
+                    continue
+                is_hl = (self.cfg["hl"] and i == active) or i in emph
                 fill = self.hl if is_hl else (self.dim if self.cfg.get("dim") and active is not None else self.color)
                 off = max(2, self.size // 22)
-                self._text(ds, (x + off * 0.6, y + off), t, fill=200)
+                if self.style != "box":
+                    self._text(ds, (x + off * 0.6, y + off), t, fill=200)
                 if self.style == "glow":
                     self._text(dg, (x, y), t, fill=(self.hl if is_hl else self.color)[:3] + (170,))
                 if is_hl and self.grad:
@@ -326,7 +351,8 @@ def merge_arabic(states, spans, duration):
         ar = next((sp[2] for sp in spans if sp[0] <= mid < sp[1]), "")
         if not en and not ar:
             continue
-        row = [s, e, en[2], en[3], en[4], ar] if en else [s, e, [], None, 1.0, ar]
+        row = ([s, e, en[2], en[3], en[4], en[5] if len(en) > 5 else (), en[6] if len(en) > 6 else None, ar] if en
+               else [s, e, [], None, 1.0, (), None, ar])                # the Arabic line is always last
         if out and out[-1][2:] == row[2:] and abs(out[-1][1] - s) < 1e-4:
             out[-1][1] = e                                   # same picture continues
         else:
@@ -352,7 +378,10 @@ def main():
     ap.add_argument("--y", type=float, default=0.0, help="caption centre as a fraction of height (safe-zone override)")
     ap.add_argument("--case", default="", choices=["", "upper", "as-is"])
     ap.add_argument("--scale", type=float, default=1.0, help="size multiplier, e.g. 0.85 or 1.2")
-    ap.add_argument("--style", default="", choices=["", "outline", "shadow", "glow"])
+    ap.add_argument("--style", default="", choices=["", "outline", "shadow", "glow", "box"])
+    ap.add_argument("--box-color", default="#000000", help="box style: the box colour")
+    ap.add_argument("--box-alpha", type=float, default=0.72, help="box style: 0 clear … 1 solid")
+    ap.add_argument("--emphasis", default="", help="JSON list of word indices to show in the highlight colour")
     ap.add_argument("--tracking", type=float, default=0.0, help="letter-spacing as a fraction of the font size")
     ap.add_argument("--gradient", default="", help="highlight gradient top,bottom e.g. #FFF1B8,#C98A1B")
     ap.add_argument("--arabic", default="", help="JSON [{start,end,text}] Arabic lines, synced to the spoken lines")
@@ -362,28 +391,40 @@ def main():
     if a.lang == "en":
         a.arabic = ""
 
-    words = [w for w in json.load(open(a.timings)) if w.get("text", "").strip()]
+    allw = json.load(open(a.timings))
+    for i, w in enumerate(allw):
+        w["i"] = i                                         # position in the timings file (emphasis refers to it)
+    words = [w for w in allw if w.get("text", "").strip()]
+    emph_all = set(json.load(open(a.emphasis))) if a.emphasis and os.path.exists(a.emphasis) else set()
     os.makedirs(a.out_dir, exist_ok=True)
     cfg = MODES[a.mode]
     r = Renderer(a, cfg)
     frame = 1.0 / a.fps
     q = lambda t: round(t / frame) * frame          # snap to frame grid → no drift
 
-    states = []   # (start, end, texts, active, scale)
+    states = []   # (start, end, texts, active, scale, emph, visible)
     for ch in chunk_words(words, cfg["chunk"]):
         texts = [r.fmt(w["text"]) for w in ch]
+        emph = tuple(k for k, w in enumerate(ch) if w["i"] in emph_all)
         c_start, c_end = ch[0]["start"], ch[-1]["end"]
+        if cfg.get("reveal"):                           # the phrase builds word by word
+            for k, w in enumerate(ch):
+                s = c_start if k == 0 else w["start"]
+                e = ch[k + 1]["start"] if k + 1 < len(ch) else c_end
+                states.append([s, e, texts, None, 1.0, emph, k + 1])
+            continue
         if cfg["hl"]:
             for k, w in enumerate(ch):
                 s = c_start if k == 0 else w["start"]
                 e = ch[k + 1]["start"] if k + 1 < len(ch) else c_end
-                states.append([s, e, texts, k, 1.0])
+                states.append([s, e, texts, k, 1.0, emph, None])
         else:
-            states.append([c_start, c_end, texts, None, 1.0])
+            states.append([c_start, c_end, texts, None, 1.0, emph, None])
         if cfg["pop"]:   # first two frames of each phrase: 0.88 → 1.06, then settle at 1.0
             first = next(i for i in range(len(states) - 1, -1, -1) if states[i][0] == c_start)
             s0 = states[first]
-            pop = [[s0[0], s0[0] + frame, texts, s0[3], 0.88], [s0[0] + frame, s0[0] + 2 * frame, texts, s0[3], 1.06]]
+            pop = [[s0[0], s0[0] + frame, texts, s0[3], 0.88, emph, None],
+                   [s0[0] + frame, s0[0] + 2 * frame, texts, s0[3], 1.06, emph, None]]
             s0[0] = s0[0] + 2 * frame
             states[first:first] = pop
 
@@ -400,16 +441,16 @@ def main():
     blank = os.path.join(a.out_dir, "blank.png")
     Image.new("RGBA", (a.w, a.h), (0, 0, 0, 0)).save(blank)
     cache, entries, t = {}, [], 0.0
-    for n, (s, e, texts, active, scale, ar) in enumerate(states):
+    for n, (s, e, texts, active, scale, emph, visible, ar) in enumerate(states):
         s, e = q(max(s, t)), q(min(e, a.duration))
         if e <= s:
             continue
         if s > t:
             entries.append((blank, s - t))
-        key = (tuple(texts), active, scale, ar)
+        key = (tuple(texts), active, scale, ar, tuple(emph), visible)
         if key not in cache:
             p = os.path.join(a.out_dir, f"c{len(cache):04d}.png")
-            r.render(texts, active, scale, ar).save(p)
+            r.render(texts, active, scale, ar, emph, visible).save(p)
             cache[key] = p
         entries.append((cache[key], e - s))
         t = e

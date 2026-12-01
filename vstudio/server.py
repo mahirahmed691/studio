@@ -249,6 +249,9 @@ class Jobs:
         env = dict(os.environ, STUDIO_PLAIN="1", STUDIO_NO_NOTIFY="1", PYTHONUNBUFFERED="1",
                    STUDIO_RESULT_FILE=res, STUDIO_PROGRESS_FILE=self.path(jid, "progress.jsonl"),
                    PYTHONPATH=self.root, STUDIO_ROOT=self.root)
+        from . import gemini
+        if (j.get("meta") or {}).get("customer") and not gemini.settings(self.root)["customers"]:
+            env["STUDIO_AI"] = "local"                    # customers' footage stays off the free tier
         j.update(state="running", started=_now())
         self.save(j)
         with open(self.path(jid, "output.log"), "w", encoding="utf-8") as out:
@@ -352,6 +355,8 @@ class Studio:
         if d:                                                 # a customer's footage: from their Drive, just for this render
             from . import gdrive
             gdrive.fetch(self.root, d["user"], d["files"], d["clips"], say)
+            if d.get("music"):
+                gdrive.fetch(self.root, d["user"], [d["music"]["file"]], d["music"]["dir"], say)
 
     def _job_after_drive(self, j):
         """A customer's render finished: finished videos to their Drive (not drafts: those are light already), keep
@@ -372,6 +377,8 @@ class Studio:
             if not any(x.get("state") in ("queued", "running", "preparing") and (x.get("meta") or {}).get("drive", {}).get("clips") == d["clips"]
                        for x in self.jobs.all() if x.get("id") != j.get("id")):
                 shutil.rmtree(d["clips"], ignore_errors=True)  # the footage never stays on this Mac
+                if d.get("music"):
+                    shutil.rmtree(d["music"]["dir"], ignore_errors=True)
 
     def _job_done(self, j):
         if (j.get("meta") or {}).get("drive"):
@@ -738,6 +745,60 @@ class Studio:
             meta["drive"] = _read_json(os.path.join(d, ".drive-src.json"))
         return self.jobs.submit("re-render", brand, argv, f"{brand} · re-cut v{v} of {run}", meta)
 
+    def recaption(self, brand, run, v, req):
+        """A new version of one video with different captions: look, position, size, wording, emphasis. Renders from
+        the saved plan, so every shot comes from the cache and only the captions and finishing are redone."""
+        from . import caplooks
+        info = self.plan(brand, run, v)
+        p = info["plan"]
+        d, _ = self.locate(brand, run)
+        look = req.get("look")
+        if look not in caplooks.LOOKS:
+            raise ValueError("pick a caption look")
+        words, lines = p["voice"]["words"], p["voice"]["lines"]
+        texts = req.get("lines")
+        if isinstance(texts, list) and len(texts) == len(lines):        # edited wording, timed to its line
+            new_words = []
+            for ln, txt in zip(lines, texts):
+                txt = " ".join(str(txt or "").split())[:300]
+                old = [w for w in words if ln["start"] - 0.05 <= w["start"] <= ln["end"] + 0.05]
+                toks = txt.split()
+                if toks and len(toks) == len(old):
+                    new_words += [dict(w, text=t) for w, t in zip(old, toks)]
+                elif toks:
+                    span = max(0.3, ln["end"] - ln["start"])
+                    weights = [len(t) + 2 for t in toks]
+                    t0 = ln["start"]
+                    for t, wgt in zip(toks, weights):
+                        dd = span * wgt / sum(weights)
+                        new_words.append({"text": t, "start": round(t0, 3), "end": round(t0 + dd * 0.9, 3)})
+                        t0 += dd
+                ln["text"] = txt
+            words = new_words
+            p["voice"]["words"], p["voice"]["lines"] = words, lines
+        pos = req.get("position") if req.get("position") in ("low", "midlow", "mid", "high") else None
+        try:
+            scale = max(0.6, min(1.5, float(req.get("scale")))) if req.get("scale") else None
+        except (TypeError, ValueError):
+            scale = None
+        emph = req.get("emphasis")
+        emph = emph if isinstance(emph, list) and len(emph) == len(lines) else [[] for _ in lines]
+        idx = caplooks.emphasis_indices(words, lines, [[str(w) for w in (x or [])][:3] for x in emph])
+        p["captions"] = {"look": look, "position": pos, "scale": scale, "emphasis": idx,
+                         "words": [words[i]["text"] for i in idx], "by": "you", "why": "edited in the caption editor"}
+        stamp = time.strftime("%H%M%S")
+        out = os.path.join(d, f"plan-v{int(v)}-captions-{stamp}.json")
+        _write_json(out, p)
+        argv = ["render", brand, info["clips_dir"], "--use-plan", out, "--no-open", "--no-direct"]
+        m, _ = self._manifest(d)
+        if (m or {}).get("draft") or run.endswith("-draft"):
+            argv.append("--draft")
+        meta = {"from": f"{brand}/{run}", "variation": f"v{v}", "captions": look}
+        if info.get("drive"):
+            os.makedirs(info["clips_dir"], exist_ok=True)
+            meta["drive"] = _read_json(os.path.join(d, ".drive-src.json"))
+        return self.jobs.submit("re-caption", brand, argv, f"{brand} · new captions on v{v} ({caplooks.LOOKS[look]['label']})", meta)
+
     def make_final(self, brand, run, variations=None):
         """Re-render a draft at full quality from its saved plans: same scripts, voice, shots and settings."""
         d, _ = self.locate(brand, run)
@@ -785,6 +846,9 @@ class Studio:
 
     # renders
     def start_render(self, req):
+        edit = req.get("mode") == "edit"
+        if edit:                                              # "Just an edit": the account's own space, no brand
+            req["brand"] = workspace.edit_brand(self.root, getattr(_who, "user", None) or LOCAL_OWNER)
         brand = req.get("brand")
         if brand not in self.brand_names():
             raise ValueError("pick a brand")
@@ -815,11 +879,52 @@ class Studio:
         fmts = [f for f in (req.get("formats") or []) if f in ("4:5", "1:1", "16:9")]
         if fmts:
             argv += ["--formats", ",".join(fmts)]
+        if edit:
+            vibe = workspace.VIBES.get(req.get("vibe") or "chill", workspace.VIBES["chill"])
+            for k, v in vibe["set"].items():
+                argv += ["--set", f"{k}={v}"]
+            secs = req.get("length")
+            if secs in (15, 20, 30, 45, 60, "15", "20", "30", "45", "60"):
+                argv += ["--set", f"TARGET_SECONDS={int(secs)}"]
+            argv += ["--voice-engine", "kokoro" if req.get("voiceover") else "none", "--no-intro", "--no-outro"]
+            for key in ("look", "sfx", "caption_look"):      # the vibe's defaults, unless they picked their own
+                if not req.get(key) and vibe.get(key):
+                    req[key] = vibe[key]
         for flag, key, ok in (("--look", "look", ("none", "golden", "clean-luxe", "noir", "film")),
                               ("--vfx", "vfx", ("auto", "on", "off")), ("--lang", "lang", ("en", "en+ar", "ar")), ("--sfx", "sfx", ("off", "subtle", "balanced", "full")),
                               ("-c", "captions", ("off", "min", "clean", "karaoke", "bold", "max"))):
             if req.get(key) in ok:
                 argv += [flag, req[key]]
+        mus = req.get("music") if isinstance(req.get("music"), dict) else {}
+        msrc = mus.get("source") if mus.get("source") in ("auto", "track", "score", "none") else None
+        if msrc == "score":
+            from . import gemini
+            if cust and not gemini.settings(self.root)["customers"]:
+                raise ValueError("original scores aren't available on your account yet: pick your own track or Auto")
+            argv += ["--set", "MUSIC_SOURCE=score"]
+        elif msrc == "none":
+            argv += ["--set", "MUSIC_SOURCE=none"]
+        elif msrc == "track":
+            if cust:
+                sess = workspace.drive_session(self.root, u["name"], req.get("drive") or "") or {}
+                if not sess.get("music"):
+                    raise ValueError("choose your song from Google Drive first")
+                from . import gdrive
+                mdir = os.path.join(os.path.dirname(clips), "music-" + os.path.basename(clips))
+                track = os.path.join(mdir, gdrive.local_names([sess["music"]])[0])
+                drive["music"] = {"file": sess["music"], "dir": mdir}
+            else:
+                from . import music as musiclib
+                name = os.path.basename(str(mus.get("track") or ""))
+                track = os.path.join(musiclib.library(self.root), name)
+                if not name or not os.path.isfile(track):
+                    raise ValueError("pick one of your tracks (or upload one)")
+            argv += ["--set", f"MUSIC={track}", "--set", "MUSIC_SOURCE=track"]
+            if mus.get("start") == "start":
+                argv += ["--set", "MUSIC_START=start"]
+        from . import caplooks
+        if req.get("caption_look") in caplooks.LOOKS or req.get("caption_look") in ("auto", "brand"):
+            argv += ["--caption-look", req["caption_look"]]
         if req.get("candidates") is not None and str(req["candidates"]).strip() != "":
             argv += ["--candidates", str(max(0, min(4 if cust else 16, int(req["candidates"]))))]
         for k in ("no_intro", "no_outro", "no_direct", "no_vision"):
@@ -840,7 +945,8 @@ class Studio:
                     f.write(p + "\n")
             job["argv"] += ["-t", sd]
             job["argv"][4] = str(min(max(n, len(parts)), workspace.MAX_VIDEOS if cust else 10))
-        return self.jobs.submit("render", brand, argv, f"{brand} · {n} video{'s' if n > 1 else ''}"
+        name = (f"{(req.get('vibe') or 'chill').title()} edit" if edit else brand)
+        return self.jobs.submit("render", brand, argv, f"{name} · {n} video{'s' if n > 1 else ''}"
                                 + (" · draft" if req.get("draft") else ""), meta, prepare)
 
     def upload(self, session, name, stream, length, user=""):
@@ -1090,10 +1196,11 @@ class Handler(BaseHTTPRequestHandler):
         if p0 in ("files", "thumb", "compare", "clip", "jobframe", "preview", "drivefile"):
             return
         allowed = {
-            "GET": [["state"], ["feed"], ["brands", "*"], ["runs", "*", "*"], ["plan", "*", "*", "*"], ["jobs", "*"], ["extras"],
+            "GET": [["state"], ["feed"], ["music"], ["brands", "*"], ["runs", "*", "*"], ["plan", "*", "*", "*"], ["jobs", "*"], ["extras"],
                     ["uploads"], ["trash"], ["results"], ["compare", "*", "*", "*"]],
             "POST": [["render"], ["jobs", "*", "cancel"], ["jobs", "*", "retry"], ["brands", "new"], ["brands", "*"],
-                     ["plan", "*", "*", "*"], ["final"], ["pick"], ["delete"], ["trash", "*", "restore"], ["results"]],
+                     ["plan", "*", "*", "*"], ["final"], ["pick"], ["delete"], ["trash", "*", "restore"], ["results"],
+                     ["recaption"]],
             "PUT": []}
         ok = p0 == "api" and any(len(pat) == len(a) and all(x == "*" or x == y for x, y in zip(pat, a))
                                  for pat in allowed.get(method, []))
@@ -1171,6 +1278,16 @@ class Handler(BaseHTTPRequestHandler):
             if sum(f["size"] for f in sess["files"]) > gdrive.MAX_JOB_BYTES:
                 raise ValueError("that's too much footage for one video: start a new selection with fewer clips")
             self._send(200, {"session": sid, "files": [{"name": f["name"], "size": f["size"]} for f in sess["files"]]})
+        elif a == ["google", "music"] and method == "POST":    # a song from their Drive for this selection
+            b = self._body()
+            sid = b.get("session") or uuid.uuid4().hex[:12]
+            f = gdrive.describe(S.root, name, [str(b.get("id") or "")], audio=True)
+            if not f:
+                raise ValueError("that song isn't available")
+            if f[0]["size"] > 80e6:
+                raise ValueError("that file is too big for a song (80 MB max)")
+            workspace.set_drive_music(S.root, name, sid, f[0])
+            self._send(200, {"session": sid, "music": {"name": f[0]["name"]}})
         elif a == ["google", "deliver"] and method == "POST":  # try again after a failed delivery
             b = self._body()
             self._see(b.get("brand", ""))
@@ -1228,6 +1345,11 @@ class Handler(BaseHTTPRequestHandler):
             site, sg = section(self.studio.root, "site"), signup.settings(self.studio.root)
             page = open(os.path.join(web, "privacy.html"), encoding="utf-8").read()
             fill = {"company": str(site.get("company") or "studio"), "contact": str(site.get("contact") or sg["smtp_from"] or "the studio's owner"),
+                    "ai": ("Studio uses AI to choose the best moments in your footage and to write captions. For your videos this "
+                           "runs on the studio computer itself: your footage isn't sent to outside AI services."
+                           if not __import__("vstudio.gemini", fromlist=["x"]).settings(self.studio.root)["customers"] else
+                           "Studio uses Google's Gemini AI to watch small, low-resolution copies of the clips you choose, pick "
+                           "the best moments and write captions. Those copies are sent to Google only for that purpose."),
                     "updated": str(site.get("privacy_updated") or time.strftime("%d %B %Y", time.localtime(os.path.getmtime(os.path.join(web, "privacy.html")))))}
             for k, v in fill.items():
                 page = page.replace("{{" + k + "}}", html_escape(v))
@@ -1591,7 +1713,15 @@ class Handler(BaseHTTPRequestHandler):
             if a[:1] == ["runs"] and len(a) == 3:
                 return self._send(200, S.run(a[1], a[2]))
             if a[:1] == ["plan"] and len(a) == 4:
-                return self._send(200, S.plan(a[1], a[2], a[3]))
+                out = S.plan(a[1], a[2], a[3])
+                try:
+                    b_ = config.load_brand(S.root, a[1])
+                    out["style"] = {"color": b_.CAPTION_COLOR, "highlight": b_.CAPTION_HIGHLIGHT, "look": b_.CAPTION_LOOK}
+                except config.ConfigError:
+                    out["style"] = {"color": "#FFFFFF", "highlight": "#F5C542", "look": "auto"}
+                from . import caplooks
+                out["looks"] = {k: {"label": v["label"], "feel": v["feel"], "for": v["for"]} for k, v in caplooks.LOOKS.items()}
+                return self._send(200, out)
             if a[:1] == ["jobs"] and len(a) == 2:
                 j = S.jobs.get(a[1])
                 if not j:
@@ -1604,6 +1734,12 @@ class Handler(BaseHTTPRequestHandler):
                     for p_ in sorted({S.root, os.path.expanduser("~")}, key=len, reverse=True):
                         j["log"] = j["log"].replace(p_, "…")
                 return self._send(200, j)
+            if a == ["music"]:
+                from . import music as musiclib, gemini
+                g = gemini.settings(S.root)
+                cust = workspace.is_customer(self.user)
+                return self._send(200, {"tracks": [] if cust else musiclib.tracks(S.root),
+                                        "score": bool(g["key"]) and (not cust or g["customers"])})
             if a == ["extras"]:
                 return self._send(200, {"packs": extras.packs(S.root), "kits": sorted(extras.kits(S.root)),
                                         "looks": sorted(extras.looks(S.root))})
@@ -1626,7 +1762,8 @@ class Handler(BaseHTTPRequestHandler):
         if method == "POST":
             if a == ["render"]:
                 b = self._body()
-                self._see(b.get("brand", ""))
+                if b.get("mode") != "edit":
+                    self._see(b.get("brand", ""))
                 counted = self._pay()
                 j = S.start_render(b)
                 counted()
@@ -1651,9 +1788,10 @@ class Handler(BaseHTTPRequestHandler):
                 cust = workspace.is_customer(self.user)
                 if cust:                                         # names that can't be mistaken for anyone else's
                     taken = S.brand_names()
-                    if name == "example" or any(name == t or t.startswith(name + "-") or name.startswith(t + "-") for t in taken):
+                    if name == "example" or workspace.is_edit_brand(name) or any(name == t or t.startswith(name + "-") or name.startswith(t + "-") for t in taken):
                         raise ValueError("that brand name is taken: try a longer one (your shop's full name works)")
-                    mine = [x for x, who in workspace.owners(S.root).items() if who == self.user["name"] and x in taken]
+                    mine = [x for x, who in workspace.owners(S.root).items() if who == self.user["name"] and x in taken
+                            and not workspace.is_edit_brand(x)]
                     if len(mine) >= 5:
                         raise ValueError("you can have up to 5 brands: delete one first")
                     workspace.set_owner(S.root, name, self.user["name"])   # claimed before the file exists
@@ -1689,6 +1827,12 @@ class Handler(BaseHTTPRequestHandler):
                 j = S.rerender_plan(a[1], a[2], a[3], b.get("shots") or [], bool(b.get("draft", True)))
                 counted()
                 return self._send(200, self._job_out(j))
+            if a == ["recaption"]:
+                b = self._body()
+                self._see(b.get("brand", ""))
+                self._pay()                                       # one job at a time; a re-caption isn't charged
+                n = str(b.get("variation") or "v1").lstrip("v")
+                return self._send(200, self._job_out(S.recaption(b.get("brand", ""), b.get("run", ""), n, b)))
             if a == ["final"]:
                 b = self._body()
                 self._see(b.get("brand", ""))
@@ -1735,6 +1879,30 @@ class Handler(BaseHTTPRequestHandler):
                     return self._err(403, "only an admin can change where uploads go")
                 path = storage.set_uploads(S.root, (self._body().get("path") or "").strip())
                 return self._send(200, storage.status(S.root) | {"set": path})
+        if method == "PUT" and a[:1] == ["music"] and len(a) == 2:        # a song for your track library
+            from . import music as musiclib
+            if workspace.is_customer(self.user):
+                raise PermissionError("choose songs from your Google Drive")
+            nm = SAFE_NAME.sub("_", os.path.basename(unquote(a[1]))).strip(" .")
+            if os.path.splitext(nm)[1].lower() not in musiclib.AUDIO:
+                raise ValueError("that isn't an audio file (mp3, wav, m4a, aac, flac, ogg)")
+            n = int(self.headers.get("Content-Length") or 0)
+            if not 0 < n <= 80e6:
+                raise ValueError("songs up to 80 MB")
+            dst = os.path.join(musiclib.library(S.root), nm)
+            with open(dst + ".part", "wb") as f:
+                left = n
+                while left > 0:
+                    chunk = self.rfile.read(min(1 << 20, left))
+                    if not chunk:
+                        break
+                    f.write(chunk)
+                    left -= len(chunk)
+            if left:
+                os.remove(dst + ".part")
+                raise ValueError("upload interrupted")
+            os.replace(dst + ".part", dst)
+            return self._send(200, {"tracks": musiclib.tracks(S.root), "name": nm})
         if method == "PUT" and a[:1] == ["upload"] and len(a) == 3:
             n = int(self.headers.get("Content-Length") or 0)
             return self._send(200, S.upload(a[1], a[2], self.rfile, n, (self.user or {}).get("name", "")))

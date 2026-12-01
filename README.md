@@ -169,6 +169,40 @@ works for them). They watch and comment without an account, and each comment is 
 appear in the video's Comments tab, where you can jump to the moment, reply and tick them off. **Before / after**
 shows your raw clip against the finished frame.
 
+## Gemini (the AI that watches your footage)
+
+```bash
+./studio ai setup     # paste a free key from aistudio.google.com (no card); picks the newest Flash model
+./studio ai           # status
+```
+
+With a key, Gemini watches every clip (a tiny low-res copy), rates it, flags shaky/blurry/dark footage and marks the
+best moment, which the editor then uses. It also writes the scripts and captions and reviews the cut. If it's
+unavailable, the local model takes over. On the free tier Google may use what's sent to improve its products, so
+customers' renders stay on the local model unless you run `./studio ai customers on` (best after moving to paid).
+
+## Music
+
+On New video choose **Auto**, **Original score** (Gemini briefs it from your cut, Google's Lyria composes it to the
+exact length; may cost a little per song on your Google plan), **My track** (a song you have the rights to:
+studio plays its best section and cuts on its beats) or **None**. Instagram and TikTok mute copyrighted songs they
+recognise, so add chart music inside the app when you post.
+
+## Captions
+
+Seven caption looks: Editorial, Pop, Karaoke, Boxed, Cinematic, Story, Impact. On **Auto** each video gets the one
+that fits its content and feel (Gemini picks, with the 1-2 words per line worth emphasising; rules when it's off).
+Every video has a **Captions** tab to change the look with a live preview, fix wording, choose emphasised words,
+position and size, then re-render just the captions. Brands that set `CAPTION_MODE` keep their own captions; add
+`CAPTION_LOOK="auto"` to the brand to switch them over.
+
+## Just an edit (no brand)
+
+On New video choose **Just an edit** for a personal video: your clips cut to music with captions, in a vibe
+(Chill, Hype, Cinematic, Nostalgic) and a length (15–60 s). No brand setup, logo or call to action; the captions are
+written about what's in the clips, like you'd caption your own post. Voiceover is optional. They live under
+**My edits** in the library.
+
 ## Cinematic effects
 
 ```bash

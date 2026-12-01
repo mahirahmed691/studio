@@ -19,6 +19,7 @@ import time
 from . import analyze as A
 from . import arabic, beats, coverage, director, formats, tournament, look, musicbed, edit, finish, plan, planfile, review, scripts, sound, titles, vision, voice
 from .assets import scan
+from . import config
 from .config import ConfigError, load_brand
 from .llm import LLMUnavailable, Ollama
 from . import ui
@@ -72,6 +73,12 @@ def _brand(name, args=None):
             ov["SFX"] = args.sfx
         if getattr(args, "formats", None):
             ov["FORMATS"] = args.formats
+        for kv in getattr(args, "set", None) or []:            # --set KEY=VALUE: one setting, just for this render
+            k, _, v = kv.partition("=")
+            k = k.strip().upper()
+            if k not in config.DEFAULTS or k in ("POST_DIR",):
+                die(f"--set: unknown or locked setting {k!r}")
+            ov[k] = v
     try:
         b = load_brand(ROOT, name, ov)
     except ConfigError as e:
@@ -79,6 +86,15 @@ def _brand(name, args=None):
     for w in b.warnings:
         warn(w)
     return b
+
+
+def brain():
+    """Gemini when it's set up (and allowed for this render), else the local model. Same interface either way."""
+    from . import gemini
+    local = Ollama(ROOT)
+    if gemini.enabled(ROOT):
+        return gemini.Brain(ROOT, local, say=ui.warn)
+    return local
 
 
 def prepare_clips(folder, brand, log, stage, use_vision, llm):
@@ -95,10 +111,23 @@ def prepare_clips(folder, brand, log, stage, use_vision, llm):
     ui.step("footage", f"{len(usable)} used · {heroes} hero · {len(dropped)} set aside · {len(skipped)} skipped")
     if dropped:
         log.write("set aside: " + ", ".join(f"{c.name} (q={c.quality:.2f})" for c in dropped))
+    from . import gemini
+    if use_vision and gemini.enabled(ROOT):
+        with log.stage("vision"):
+            n = gemini.watch(ROOT, usable, brand.SUBJECT, os.path.join(ROOT, ".cache", "gemini"), log,
+                             say=lambda m: ui.step("gemini", m))
+            weak = [c for c in usable if not c.hero and (c.analysis.get("ai") or {}).get("quality", 10) <= 3]
+            if weak and len(usable) - len(weak) >= 6:           # it watched them and they're unusable: set aside
+                usable = [c for c in usable if c not in weak]
+                log.write("gemini set aside: " + ", ".join(f"{c.name} ({', '.join(c.analysis['ai']['issues']) or 'weak'})" for c in weak))
+            ui.step("gemini", f"watched {n} clip(s)" + (f" · set aside {len(weak)} weak" if weak and len(usable) >= 6 else "")
+                    + " · best moments marked")
     if use_vision and brand.MATCH_SHOTS:
         with log.stage("vision"):
             vdir = os.path.join(ROOT, ".cache", "vision"); os.makedirs(vdir, exist_ok=True)
-            vision.describe_all(usable, llm, brand.VISION_MODEL, vdir, log)
+            rest = [c for c in usable if not c.description]
+            if rest:
+                vision.describe_all(rest, llm, brand.VISION_MODEL, vdir, log)
     return usable
 
 
@@ -137,7 +166,7 @@ def cmd_render(args):
     out_dir = os.path.join(ROOT, "output", brand.name, ("plans-" if args.plan else "") + stamp)
     os.makedirs(os.path.join(out_dir, "voice"), exist_ok=True)
     ctx = Ctx(ROOT, out_dir, draft=args.draft, hq=args.hq)
-    llm = Ollama(ROOT)
+    llm = brain()
     t0 = time.time()
 
     plan_files = []
@@ -208,7 +237,12 @@ def cmd_render(args):
 
     results, previous = [], []
     ctx.log.count = args.count
+    from . import caplooks
+    cap_keys = [k for k in brand.values if k.startswith("CAPTION_")]
+    cap_base = {k: brand.values[k] for k in cap_keys}
     for v in range(1, args.count + 1):
+        brand.values.update(cap_base)                    # each video picks its own caption look
+        cap_emph, cap_rec, pd = [], None, {}
         ctx.log.v = v
         ctx.log.event(stage="variation", state="start")
         rec = {"variation": f"v{v}"}
@@ -259,7 +293,30 @@ def cmd_render(args):
                     else:
                         wav, words, lines, total = voice.no_voice(spoken, v, vdir, ctx)
                 bed_beats = None
-                if not music and brand.MUSIC_AUTO:
+                from . import music as musiclib
+                need = Di + total + (brand.OUTRO_SECONDS if brand.OUTRO != "off" else 0.0)
+                src = brand.MUSIC_SOURCE
+                if src == "none":
+                    music = ""                                   # no music at all (and no bed)
+                elif src == "score":
+                    foot = "; ".join(sorted({c.description for c in clips if c.description}))[:500]
+                    try:
+                        with ui.status(f"v{v} · composing an original score…"):
+                            music, mbrief, mby = musiclib.score(ROOT, brand, [l["text"] for l in lines], foot, need,
+                                                                os.path.join(ROOT, ".cache"), ctx.log)
+                        rec["music"] = {"source": "score", "brief": mbrief, "by": mby}
+                        ui.step(f"v{v} music", f"original score ({mby} brief) · {mbrief[:80]}…")
+                    except musiclib.MusicError as e:
+                        warn(f"v{v} original score unavailable ({e}) — using the music bed")
+                        music = ""
+                elif music and brand.MUSIC_START == "auto":
+                    try:
+                        music, t0 = musiclib.fit(music, need, os.path.join(ROOT, ".cache"))
+                        rec["music"] = {"source": "track", "start": t0}
+                        ui.step(f"v{v} music", f"your track · {'from its best section at ' + f'{int(t0 // 60)}:{int(t0 % 60):02d}' if t0 else 'from the top'}")
+                    except Exception as e:                       # noqa: BLE001 — a bad file shouldn't stop the render
+                        warn(f"v{v} couldn't find the best part of the track ({e}) — playing it from the top")
+                if not music and brand.MUSIC_AUTO and src != "none":
                     music, bed_beats = _auto_music(brand, Di, total, lines, v)
                 gaps = coverage.check(lines, clips)
                 if gaps:
@@ -278,6 +335,16 @@ def cmd_render(args):
                     with ui.status(f"v{v} · matching {len(clips)} clips to {len(lines)} lines…"):
                         ranking = plan.rank_lines(llm if any(c.description for c in clips) else None, lines, clips, v, ctx.log)
                     shots = plan.assign(shots, clips, ranking, brand, v, previous, lines)
+                    from . import editor, gemini
+                    if gemini.enabled(ROOT) and not args.use_plan:      # Gemini cuts it; studio's judge picks
+                        with ui.status(f"v{v} · Gemini is cutting two versions…"):
+                            cuts = editor.propose(ROOT, shots, lines, clips, brand, tempo, ctx.log, previous)
+                        if cuts:
+                            cands = [("studio", shots)] + [(f"gemini {n}", editor.apply_cut(shots, c, clips, brand)) for n, c in cuts]
+                            won, shots, board = editor.choose(cands, ranking)
+                            ui.step(f"v{v} cut", f"{won} wins · " + " · ".join(f"{b['cut']} {b['score']:.1f}" for b in board))
+                            ctx.log.write("edit tournament: " + json.dumps(board))
+                            rec["edit"] = {"chosen": won, "board": board}
                     previous.append([s.clip.id for s in shots])
                     from . import matchcut
                     if brand.MATCH_CUTS and matchcut.available():
@@ -308,6 +375,25 @@ def cmd_render(args):
                 results.append(rec)
                 continue
 
+            # ── captions: a look picked for this video's content and feel, and the words worth emphasising
+            choice = getattr(args, "caption_look", None) or brand.CAPTION_LOOK
+            saved = (pd.get("captions") if args.use_plan else None) or None
+            if saved and saved.get("look") in caplooks.LOOKS and not getattr(args, "caption_look", None):
+                caplooks.apply(brand, saved["look"], saved.get("position"), saved.get("scale"))
+                cap_emph = [i for i in saved.get("emphasis", []) if isinstance(i, int)]
+                cap_rec = dict(saved)
+            elif choice != "brand" and brand.CAPTION_MODE != "off" and lines and not args.no_finish:
+                foot = "; ".join(sorted({s_.clip.description for s_ in shots if s_.clip.description}))[:600]
+                with ui.status(f"v{v} · choosing the captions…"):
+                    pick = caplooks.decide(ROOT, brand, [l["text"] for l in lines], wav is not None, foot, choice, ctx.log)
+                caplooks.apply(brand, pick["look"])
+                cap_emph = caplooks.emphasis_indices(words, lines, pick["emphasis"]) if brand.CAPTION_EMPHASIS else []
+                cap_rec = {"look": pick["look"], "kind": pick["kind"], "why": pick["why"], "by": pick["by"],
+                           "emphasis": cap_emph, "words": [words[i]["text"] for i in cap_emph]}
+                ui.step(f"v{v} captions", f"{caplooks.LOOKS[pick['look']]['label']} ({pick['by']}: {pick['why'][:60]})"
+                        + (f" · emphasis: {', '.join(cap_rec['words'][:6])}" if cap_emph else ""))
+            if cap_rec:
+                rec["captions"] = cap_rec
             ar_spans = None
             if brand.CAPTION_LANG != "en" and not args.no_finish and lines:
                 hand = arabic.load_text(os.path.join(os.path.dirname(plan_files[v - 1]), f"arabic-v{v}.txt"), len(lines)) \
@@ -351,17 +437,33 @@ def cmd_render(args):
                 else:
                     with ui.status(f"v{v} · finishing: grade, captions, text, sound mix…"):
                         timing = finish.finish(main, final, v, words, brand, ctx, seed=v, music=music, intro=intro, sfx=sfx, gfx=gfx,
-                                               punches=punches, arabic=ar_spans)
+                                               punches=punches, arabic=ar_spans, emphasis=cap_emph)
                     ld = timing.get("loudness")
                     ui.step(f"v{v} finish", f"captions {brand.CAPTION_MODE} · {len(sfx)} sound cue(s) ({brand.SFX}) · intro {brand.INTRO} · outro {brand.OUTRO}"
                             + (f" · {ld['lufs']:g} LUFS / {ld['tp']:g} dBTP" if ld else ""))
             # ── the director watches the cut and fixes what it can, once
             if brand.DIRECTOR and not args.no_finish and not args.no_direct:
                 with ctx.log.stage("director"):
-                    vm = vision.pick_model(llm, brand.VISION_MODEL) if not args.no_vision else None
+                    from . import editor, gemini
+                    gem = gemini.enabled(ROOT) and not args.no_vision
+                    # with Gemini, it watches the whole cut below instead of a local model judging single frames
+                    vm = None if gem else (vision.pick_model(llm, brand.VISION_MODEL) if not args.no_vision else None)
                     with ui.status(f"v{v} · director watching the cut{' with ' + vm if vm else ''}…"):
                         per, notes = director.review(main, final, shots, timing.get("intro", 0), brand, llm, vm, ctx.log)
                     all_fixes = director.fix(shots, per, clips, ranking, brand) if notes else []
+                    if gem:
+                        with ui.status(f"v{v} · Gemini is watching the finished cut…"):
+                            crit = editor.critique(ROOT, final, timing.get("intro", 0), shots, clips, brand, ctx.log)
+                        if crit:
+                            rec["critic"] = crit
+                            if crit.get("score"):
+                                notes.append(f"Gemini: {crit['score']:.0f}/10 overall · hook {crit.get('hook') or 0:.0f}/10")
+                            notes += [f"Gemini: {n}" for n in crit.get("notes", [])]
+                            if crit.get("fixes"):
+                                shots, done = editor.apply_fixes(shots, crit["fixes"], clips, brand, ranking)
+                                all_fixes += done
+                                if len(done) < len(crit["fixes"]):
+                                    all_fixes.append(f"Gemini: kept {len(crit['fixes']) - len(done)} suggestion(s) out: they scored worse")
                     fixes = [f for f in all_fixes if ": kept " not in f]
                     ui.note(f"v{v} director's notes", notes + [f"✓ {f}" for f in fixes] + [f"· {f}" for f in all_fixes if f not in fixes])
                     if fixes:
@@ -372,7 +474,7 @@ def cmd_render(args):
                             sound.kit_events(shots, brand, os.path.join(ROOT, ".cache"), gfx, Di, total, outro=brand.OUTRO != "off")
                         sfx = sound.thin(sfx, brand.SFX)
                         timing = finish.finish(main, final, v, words, brand, ctx, seed=v, music=music, intro=intro, sfx=sfx, gfx=gfx,
-                                               punches=punches, arabic=ar_spans)
+                                               punches=punches, arabic=ar_spans, emphasis=cap_emph)
                         rec["shots"] = [{"start": round(s_.start, 2), "end": round(s_.end, 2), "clip": s_.clip.name,
                                          "desc": s_.clip.description, "src_in": s_.src_in, "slow": s_.slow,
                                          "ramp": bool(s_.ramp)} for s_ in shots]
@@ -390,7 +492,7 @@ def cmd_render(args):
                         try:
                             fmain = formats.reframe(main, fmt, fctx, brand.CROP_FOCUS)
                             finish.finish(fmain, fdst, v, words, brand, fctx, seed=v, music=music, intro=None,
-                                          sfx=sfx, gfx=gfx, punches=punches, arabic=ar_spans)
+                                          sfx=sfx, gfx=gfx, punches=punches, arabic=ar_spans, emphasis=cap_emph)
                             rec["formats"].append({"fmt": fmt, "file": os.path.basename(fdst), "use": formats.USE[fmt]})
                         except StudioError as e:
                             warn(f"v{v} {fmt} failed: {str(e).splitlines()[0]}")
@@ -411,7 +513,7 @@ def cmd_render(args):
             # keep an editable plan next to every render, so a near-miss can be fixed by hand
             planfile.save(os.path.join(out_dir, f"plan-v{v}.json"), v, script,
                           _keep(wav, out_dir, v), words, lines, total, shots, music,
-                          os.path.abspath(os.path.expanduser(args.clips)))
+                          os.path.abspath(os.path.expanduser(args.clips)), captions=cap_rec)
         except StudioError as e:
             warn(f"v{v} failed: {str(e).splitlines()[0]}  (details: {ctx.log.f.name})")
             ctx.log.write(f"v{v} FAILED: {e}")
@@ -460,6 +562,12 @@ def cmd_render(args):
               ("director", "left", ui.DIM), ("file", "left", ui.DIM)], rows,
              title=f"{len(ok)} of {len(results)} ready in {manifest['elapsed_seconds']}s")
     ui.step("review", page)
+    from . import gemini
+    if isinstance(llm, gemini.Brain):
+        u = gemini.usage()
+        ui.step("ai", f"Gemini {llm.gmodel} · {u['calls']} call(s) · {u['tokens']:,} tokens"
+                + (f" · {u['fallbacks']} fell back to local" if u["fallbacks"] else ""))
+        ctx.log.write(f"gemini usage: {json.dumps(u)}")
     if ok:
         ui.step("tweak", f"edit {os.path.relpath(os.path.join(out_dir, 'plan-v1.json'), ROOT)} → --use-plan")
     if caption:
@@ -520,7 +628,7 @@ def _keep(wav, out_dir, v):
 def cmd_scripts(args):
     brand = _brand(args.brand)
     subject = args.subject or brand.SUBJECT
-    llm = Ollama(ROOT)
+    llm = brain()
     ui.banner(f"scripts · {brand.name}", f"{args.count} hook(s) · {subject}")
     clips = None
     if args.clips:
@@ -784,6 +892,69 @@ def cmd_google(args):
     ui.step("picker", "API key ✓" if cfg["api_key"] else "—")
     ui.step("callback", f"{base}/api/google/callback" if base else "—")
     ui.step("customers", f"{n} connected their Drive")
+    return 0
+
+
+def cmd_ai(args):
+    """Gemini as studio's AI: ./studio ai [status|setup|off|customers on|off]."""
+    import getpass
+    from . import gemini
+    from .storage import _write_setting
+    cfg = gemini.settings(ROOT)
+    if args.action == "setup":
+        ui.banner("ai", "Gemini")
+        ui.say("Get a free key: aistudio.google.com → Get API key → Create API key (starts AIza…, no card needed).")
+        key = getpass.getpass("  API key (hidden, Enter keeps the current one): ").strip() or cfg["key"]
+        if not key:
+            die("no key given")
+        try:
+            names = gemini.models(key)
+        except gemini.GeminiError as e:
+            die(f"that key didn't work: {e}")
+        order = gemini.ranked(names)
+        if not order:
+            die("that key can't use any Gemini Flash model")
+        model, notes = None, []
+        for m in order[:5]:                                   # newest first; a busy one isn't a dead end
+            try:
+                gemini.generate(key, m, "", [{"text": "Reply with the single word: ready"}], 0)
+                model = m
+                break
+            except gemini.GeminiError as e:
+                notes.append(f"{m}: {e}")
+                ui.step("·", f"{m} didn't answer ({str(e)[:70]}) — trying the next one")
+        if not model:
+            die("no Gemini Flash model answered right now (Google may be busy): try again in a few minutes\n" + "\n".join(notes))
+        backup = [m for m in order[:4] if m != model]
+        _write_setting(ROOT, "gemini", "api_key", key)
+        _write_setting(ROOT, "gemini", "model", model)
+        _write_setting(ROOT, "gemini", "backup", ",".join(backup))
+        os.chmod(os.path.join(ROOT, "studio.toml"), 0o600)
+        ui.step("model", model + "  (newest that answered; setup again picks up newer ones)")
+        if backup:
+            ui.step("backups", ", ".join(backup) + "  (used when it's busy)")
+        ui.step("renders", "yours: Gemini · customers': local (./studio ai customers on to change)")
+        info("on. Restart the dashboard (./studio serve --tunnel --install) so its renders use it")
+        return 0
+    if args.action == "off":
+        _write_setting(ROOT, "gemini", "api_key", "")
+        info("Gemini off: the local model does everything again")
+        return 0
+    if args.action == "customers":
+        on = (args.value or "").lower() == "on"
+        if on:
+            ui.warn("On Gemini's free tier Google may use what's sent to improve its products: customers' footage "
+                    "included. Move the key's project to the paid tier first, and say so in your privacy page.")
+            if input("  turn it on for customers anyway? [y/N] ").strip().lower() != "y":
+                return 0
+        _write_setting(ROOT, "gemini", "customers", on)
+        info(f"customers' renders: {'Gemini' if on else 'local model'}")
+        return 0
+    ui.banner("ai", ("Gemini · " + (cfg["model"] or "?")) if cfg["key"] else "local model only")
+    ui.step("key", "set ✓" if cfg["key"] else "—   (./studio ai setup)")
+    ui.step("customers", "Gemini" if cfg["customers"] else "local model (private)")
+    import glob
+    ui.step("watched", f"{len(glob.glob(os.path.join(ROOT, '.cache', 'gemini', '*.json')))} clip(s) so far (cached)")
     return 0
 
 
@@ -1348,6 +1519,9 @@ def main(argv=None):
     r.add_argument("--sfx", choices=["off", "subtle", "balanced", "full"], help="how much sound design (default: brand SFX, balanced)")
     r.add_argument("--formats", metavar="LIST", help="extra aspect ratios, e.g. 4:5,1:1,16:9 or all (9:16 is always made)")
     r.add_argument("--hq", action="store_true", help="slower, higher-quality final encode")
+    r.add_argument("--set", action="append", metavar="KEY=VALUE", help="change one brand setting for this render only")
+    r.add_argument("--caption-look", choices=["auto", "brand", "editorial", "pop", "karaoke", "boxed", "cinematic", "story", "impact"],
+                   help="caption design for this render (auto = picked for the content and feel)")
     r.add_argument("--plan", action="store_true", help="make editable shot plans (plan-v*.json) and stop")
     r.add_argument("--use-plan", help="render from a plan-v*.json file or a folder of them")
     r.add_argument("--no-vision", action="store_true", help="skip clip descriptions / script matching")
@@ -1369,6 +1543,9 @@ def main(argv=None):
     sg = sub.add_parser("signup", help="public sign-up (customers): status | setup | on | off | test <email>")
     sg.add_argument("action", nargs="?", choices=["status", "setup", "on", "off", "test"], default="status")
     sg.add_argument("email", nargs="?")
+    ai = sub.add_parser("ai", help="Gemini as the AI that watches footage and writes: status | setup | off | customers on|off")
+    ai.add_argument("action", nargs="?", choices=["status", "setup", "off", "customers"], default="status")
+    ai.add_argument("value", nargs="?", choices=["on", "off"])
     go = sub.add_parser("google", help="customers' own Google Drive for footage and videos: status | setup | off")
     go.add_argument("action", nargs="?", choices=["status", "setup", "off"], default="status")
     bl = sub.add_parser("billing", help="the paywall (Stripe): status | setup | off")
@@ -1444,6 +1621,6 @@ def main(argv=None):
         return {"render": cmd_render, "scripts": cmd_scripts, "watch": cmd_watch, "update": cmd_update, "serve": cmd_serve, "analyze": cmd_analyze, "review": cmd_review,
                 "brands": cmd_brands, "doctor": cmd_doctor, "fonts": cmd_fonts, "looks": cmd_looks,
                 "init": cmd_init, "extras": cmd_extras, "users": cmd_users,
-                "storage": cmd_storage, "tunnel": cmd_tunnel, "signup": cmd_signup, "billing": cmd_billing, "google": cmd_google}[args.cmd](args)
+                "storage": cmd_storage, "tunnel": cmd_tunnel, "signup": cmd_signup, "billing": cmd_billing, "google": cmd_google, "ai": cmd_ai}[args.cmd](args)
     except KeyboardInterrupt:
         ui.error("stopped"); return 130
