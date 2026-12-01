@@ -1347,12 +1347,13 @@ async function system() {
         ${chk(s.vfx && s.vfx.depth_model && s.vfx.onnxruntime && s.vfx.opencv, "Cinematic effects · depth model", "./install.sh --vfx (about 150 MB)", true)}
         ${chk(s.vfx && s.vfx.rife, "AI slow-mo · RIFE", "./install.sh --vfx", true)}
         ${chk(s.arabic && !s.arabic.error, `Arabic captions${s.arabic && s.arabic.font ? " · " + esc(s.arabic.font) + " · " + esc(s.arabic.shaping) : ""}`, s.arabic && s.arabic.error ? esc(s.arabic.error) : "", true)}
-        ${chk(s.disk.free_gb >= 5, `${s.disk.free_gb} GB free disk`, "Under 5 GB — clear old renders (output/) or .cache/shots", true)}
+        ${chk(s.disk.free_gb >= 5, `${s.disk.free_gb} GB free disk`, "Under 5 GB: see Storage → Clean up", true)}
       </div></div>
       <div class="card" id="out" hidden><h2>Output</h2><pre class="log" id="outlog"></pre></div></div>
       <div class="grid">
-        <div class="card"><h2>Disk</h2><div class="meter"><i style="width:${pct}%;background:${s.disk.free_gb < 5 ? "var(--bad)" : "var(--gold2)"}"></i></div>
-          <div class="small muted" style="margin-top:8px">${s.disk.free_gb} GB free of ${s.disk.total_gb} GB${s.cache_gb != null ? ` · studio cache ${s.cache_gb} GB` : ""}</div></div>
+        <div class="card"><h2>Storage</h2><div class="meter"><i style="width:${pct}%;background:${s.disk.free_gb < 5 ? "var(--bad)" : "var(--gold2)"}"></i></div>
+          <div class="small muted" style="margin-top:8px">${s.disk.free_gb} GB free of ${s.disk.total_gb} GB${s.cache_gb != null ? ` · studio cache ${s.cache_gb} GB` : ""}</div>
+          <div id="cleancard" style="margin-top:12px"><div class="small faint">checking what can go…</div></div></div>
         <div class="card" id="storagecard"><h2>Cloud storage</h2><div class="small muted">loading…</div></div>
         <div class="card" id="accountscard"><h2>Accounts</h2><div class="small muted">loading…</div></div>
         <div class="card" id="extrascard"><h2>Extras</h2><div class="small muted">loading…</div></div>
@@ -1363,7 +1364,7 @@ async function system() {
       </div></div>`;
   const run = async (path, body, label) => { $("#out").hidden = false; $("#outlog").textContent = label + "…";
     try { const r = await api(path, {method: "POST", body}); $("#outlog").textContent = r.output || "(no output)"; } catch (e) { $("#outlog").textContent = e.message; } };
-  trashCard(); extrasCard(); accountsCard(); storageCard();
+  trashCard(); cleanCard(); extrasCard(); accountsCard(); storageCard();
   $("#doc").onclick = () => run("/api/doctor", {}, "Running doctor");
   $("#upd").onclick = () => run("/api/update", {check: true}, "Checking GitHub");
   $("#apply").onclick = () => confirm("Update studio now? It rolls back by itself if checks fail.") && run("/api/update", {check: false}, "Updating");
@@ -1921,12 +1922,34 @@ async function extrasCard() {
     + (x.looks.length ? `<div class="small muted" style="margin-top:10px">Looks: ${x.looks.map(l => `<span class="kbd">${esc(l)}</span>`).join(" ")} (pick one under Brands → Look → Grade)</div>` : "")
     : `<div class="small muted">No packs yet. Packs add film looks, brand kits, sound effects and music.<br>Install one with <span class="kbd">./studio extras install pack.zip</span></div>`}`;
 }
+async function cleanCard() {
+  const el = $("#cleancard"); if (!el) return;
+  let p; try { p = await api("/api/cleanup"); } catch (e) { el.innerHTML = `<div class="small muted">${esc(e.message)}</div>`; return; }
+  const groups = {};
+  p.items.forEach(i => { (groups[i.kind] = groups[i.kind] || {kind: i.kind, label: i.label, auto: i.auto, action: i.action, bytes: 0, items: []}); groups[i.kind].bytes += i.bytes; groups[i.kind].items.push(i); });
+  const gs = Object.values(groups);
+  const last = p.last && p.last.at ? `<div class="small faint" style="margin-top:8px">Last clean-up ${esc(ago(p.last.at))}: deleted ${gb(p.last.freed || 0)}${p.last.trashed ? `, ${p.last.trashed} to the Trash` : ""}. It runs by itself every day.</div>` : `<div class="small faint" style="margin-top:8px">Clean-up runs by itself every day, and before a render when the disk is low.</div>`;
+  if (!gs.length) { el.innerHTML = `<div class="small muted">✓ Nothing to clean up.</div>${last}`; return; }
+  el.innerHTML = `<div class="small muted" style="margin-bottom:6px">Your renders and footage only ever go to the Trash (restorable for 30 days). Caches and temp files are deleted: studio remakes them when needed.</div>
+    ${gs.map(g => `<label class="check" style="margin-top:6px;cursor:pointer"><input type="checkbox" data-kind="${esc(g.kind)}" ${g.auto ? "checked" : ""} style="margin-right:8px">
+      <div style="flex:1;min-width:0"><b>${esc(g.label)}</b> <span class="small faint">· ${gb(g.bytes)} · ${g.action === "trash" ? "to Trash" : "delete"}${g.auto ? "" : " · suggested"}</span>
+      <div class="small faint">${g.items.slice(0, 3).map(i => esc([i.brand, i.run ? runDate(i.run) : ""].filter(Boolean).join(" · ") || i.why)).join(" · ")}${g.items.length > 3 ? ` · +${g.items.length - 3} more` : ""}</div></div></label>`).join("")}
+    <div class="row" style="margin-top:10px"><button class="btn sm gold" id="cleango">Clean up selected</button></div>${last}`;
+  $("#cleango").onclick = async () => {
+    const kinds = $$("[data-kind]", el).filter(c => c.checked).map(c => c.dataset.kind);
+    if (!kinds.length) return toast("Nothing selected");
+    try { const r = await api("/api/cleanup", {method: "POST", body: {kinds}});
+      toast(`Deleted ${gb(r.freed)}${r.trashed ? ` · ${r.trashed} to the Trash` : ""} · ${r.free_gb} GB free`); cleanCard(); if (typeof trashCard === "function") trashCard(); }
+    catch (e) { toast(e.message, true); }
+  };
+}
+
 async function trashCard() {
   const el = $("#trashcard"); if (!el) return;
   let t; try { t = await api("/api/trash"); } catch (e) { el.innerHTML = `<h2>Trash</h2><div class="small muted">${esc(e.message)}</div>`; return; }
   el.innerHTML = `<h2>Trash</h2>
     <div class="small muted">${t.items.length ? `${t.items.length} item${t.items.length > 1 ? "s" : ""} · ${gb(t.bytes)} · emptied automatically after ${t.keep_days} days` : "Empty. Deleted videos land here first, so a delete can always be undone."}</div>
-    ${t.items.slice(0, 12).map(i => `<div class="check" style="margin-top:8px"><div style="flex:1;min-width:0"><b>${esc(i.brand)} · ${esc(runDate(i.run))}${i.kind === "variation" ? " · " + esc(i.variation) : " · whole run"}</b>
+    ${t.items.slice(0, 12).map(i => `<div class="check" style="margin-top:8px"><div style="flex:1;min-width:0"><b>${esc(i.brand)} · ${esc(runDate(i.run))}${i.kind === "variation" ? " · " + esc(i.variation) : i.kind === "run" ? " · whole run" : ""}</b>${i.why ? `<div class="small faint">${esc(i.why)}</div>` : ""}
       <div class="small faint">${gb(i.bytes || 0)} · deleted ${esc(ago(i.trashed))}</div></div>
       <button class="btn sm" data-restore="${esc(i.id)}">restore</button><button class="btn sm ghost bad" data-purge="${esc(i.id)}" title="Delete for good">✕</button></div>`).join("")}
     ${t.items.length > 12 ? `<div class="small faint" style="margin-top:8px">…and ${t.items.length - 12} more</div>` : ""}

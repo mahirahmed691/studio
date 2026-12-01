@@ -455,6 +455,25 @@ Safety rails:
 
 `watch.log` and `status.json` in the inbox show what it's doing.
 
+## Clean-up and disk space
+
+Studio tidies up after itself. Every day (and before a render when the disk is low) it moves **failed renders** and
+old plan-only folders to the Trash, and deletes **leftover temp folders**, **cache over its 2 GB cap** (oldest first,
+never anything used in the last two days) and old previews and job logs. It also *suggests*, without doing it:
+**drafts you've already made final**, **footage uploaded 21+ days ago that no video uses any more** (footage a
+re-cut would need is always kept) and, when space is short, Trash items over a week old.
+
+Your renders and footage only ever go to the Trash (restorable for 30 days); only rebuildable files are deleted.
+System → Storage shows what can go and cleans up in one click; from the terminal:
+
+```bash
+./studio clean --dry-run      # what would go, and why
+./studio clean                # the automatic kinds
+./studio clean --all          # plus the suggested ones
+```
+
+A render won't start with under 1 GB free: it'd fail halfway.
+
 ## Extras (looks, brand kits, sound, music)
 
 studio is free and open source. Extras packs add to it: more film looks, brand kits for a niche (café, fashion,

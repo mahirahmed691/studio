@@ -350,6 +350,20 @@ class Studio:
             trash.purge(root, trash.KEEP_DAYS)                 # the trash empties itself after a month
         except OSError:
             pass
+        threading.Thread(target=self._daily_cleanup, daemon=True).start()
+
+    def _daily_cleanup(self):
+        """Failed renders to the Trash, temp files and cache over its cap deleted: a minute after start, then daily."""
+        from . import cleanup
+        time.sleep(60)
+        while True:
+            try:
+                if not any(j.get("state") == "running" for j in self.jobs.all()):
+                    cleanup.apply(self.root, cleanup.AUTO)
+                    trash.purge(self.root, trash.KEEP_DAYS)
+            except Exception:                                  # noqa: BLE001 — housekeeping never takes the dashboard down
+                pass
+            time.sleep(24 * 3600)
 
     def _job_before(self, j, say):
         d = (j.get("meta") or {}).get("drive")
@@ -1847,6 +1861,15 @@ class Handler(BaseHTTPRequestHandler):
                                         "looks": sorted(extras.looks(S.root))})
             if a == ["storage"]:
                 return self._send(200, storage.status(S.root))
+            if a == ["cleanup"]:
+                from . import cleanup
+                p = cleanup.plan(S.root)
+                for it in p["items"]:
+                    it.pop("files", None); it.pop("ids", None)
+                    it["label"] = cleanup.LABELS[it["kind"]]
+                    it["path"] = os.path.relpath(it["path"], S.root) if it["path"].startswith(S.root) else os.path.basename(it["path"])
+                p["last"] = cleanup.last(S.root)
+                return self._send(200, p)
             if a == ["scenes"]:
                 from . import generate, productcut
                 return self._send(200, {"scenes": S.scenes_list(), "generator": generate.pick(S.root)[0],
@@ -1934,6 +1957,12 @@ class Handler(BaseHTTPRequestHandler):
                 j = S.rerender_plan(a[1], a[2], a[3], b.get("shots") or [], bool(b.get("draft", True)))
                 counted()
                 return self._send(200, self._job_out(j))
+            if a == ["cleanup"]:
+                from . import cleanup
+                kinds = tuple(k for k in (self._body().get("kinds") or cleanup.AUTO) if k in cleanup.LABELS)
+                r = cleanup.apply(S.root, kinds)
+                r["free_gb"] = round(cleanup.free_gb(S.root), 2)
+                return self._send(200, r)
             if a == ["scene", "cut"]:
                 return self._send(200, S.scene_cut(self._body()))
             if a == ["scene"]:

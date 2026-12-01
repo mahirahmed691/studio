@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.25.0
+
+- **Smart clean-up** (`./studio clean [--dry-run] [--all]`, System → Storage, and automatically every day): failed renders and old plan-only folders go to the Trash; leftover temp folders, cache over a 2 GB cap (oldest first, sparing the last two days) and old previews and job logs are deleted. Suggested only: drafts whose videos have all been made final, uploads 21+ days old that no render still uses, and week-old Trash when the disk is low. Anything touched in the last 6 hours is left alone; anything of yours is restorable from the Trash for 30 days, now with the reason it was moved.
+- **Disk guard**: a render cleans up first when the disk is low, and won't start with under 1 GB free instead of failing halfway.
+
 ## 1.24.0
 
 - **Busy photos**: name the product ("black cap") and SAM 3 finds it on a cluttered table, then ISNet redraws its edges (SAM 3's own edges when the two disagree). Several matches: the likeliest by confidence, size and position, or the one you tapped. Without SAM 3 the most eye-catching thing is cut out, specks dropped, and a tap keeps just that part. Implausible cut-outs (nothing, or nearly the whole photo) leave the photo as a photo, with the reason. `./studio sam setup | status | test <photo> "<product>"`.

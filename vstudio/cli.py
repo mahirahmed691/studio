@@ -195,6 +195,11 @@ def cmd_render(args):
     stamp = time.strftime("%Y%m%d-%H%M%S") + ("-draft" if args.draft else "")
     out_dir = os.path.join(ROOT, "output", brand.name, ("plans-" if args.plan else "") + stamp)
     os.makedirs(os.path.join(out_dir, "voice"), exist_ok=True)
+    from . import cleanup
+    free = cleanup.guard(ROOT, say=ui.warn)                # low disk: clean up the rebuildable stuff first
+    if free < 1.0:
+        die(f"only {free:.1f} GB free on this disk: a render needs about 1-2 GB of working space. "
+            "Free some up (./studio clean --all, or System → Storage) and try again")
     ctx = Ctx(ROOT, out_dir, draft=args.draft, hq=args.hq)
     llm = brain()
     t0 = time.time()
@@ -998,6 +1003,31 @@ def cmd_scene(args):
     ui.step("scene", f"{os.path.relpath(out)}  ·  background: {r['generator']}  ·  cut: {r.get('cut') or '?'}  ·  {time.time() - t0:.0f}s")
 
 
+def cmd_clean(args):
+    from . import cleanup
+    cap = args.cache_gb if args.cache_gb is not None else cleanup.CACHE_GB
+    p = cleanup.plan(ROOT, cache_gb=cap)
+    kinds = cleanup.AUTO + (cleanup.SUGGESTED if args.all else ())
+    ui.step("disk", f"{p['free_gb']} GB free" + (" — low" if p["low"] else ""))
+    if not p["items"]:
+        ui.step("clean", "nothing to clean up")
+        return
+    rows = []
+    for it in p["items"]:
+        on = it["kind"] in kinds
+        rows.append([("✓ " if on else "· ") + cleanup.LABELS[it["kind"]], f"{it['bytes'] / 1e9:.2f} GB",
+                     "to Trash" if it["action"] == "trash" else "delete", f"{it.get('brand', '')} {it.get('run', '')}".strip(), it["why"][:70]])
+    ui.table(["", "size", "", "what", "why"], rows)
+    if not args.all and any(not it["auto"] for it in p["items"]):
+        ui.say(f"  [{ui.DIM}]· = suggested only: ./studio clean --all includes them[/]", "  · = suggested only: ./studio clean --all includes them")
+    if args.dry_run:
+        return
+    r = cleanup.apply(ROOT, kinds, cache_gb=cap)
+    ui.step("cleaned", f"deleted {r['freed'] / 1e9:.2f} GB · {r['trashed']} item(s) to the Trash"
+            + (" (restore from System → Trash for 30 days)" if r["trashed"] else ""))
+    ui.step("disk", f"{cleanup.free_gb(ROOT):.1f} GB free")
+
+
 def cmd_sam(args):
     from . import productcut
     if args.action == "setup":
@@ -1730,6 +1760,10 @@ def main(argv=None):
     sc.add_argument("--product", default=None, help="what to cut out in a busy photo, e.g. 'black cap' (SAM 3)")
     sc.add_argument("--pick", metavar="X,Y", help="where the product is, as fractions of the photo (a tap)")
     sc.add_argument("-o", "--out", help="output .mp4 (default: next to the photo)")
+    cl = sub.add_parser("clean", help="free space: failed renders, temp files, cache over its cap (--all: finished drafts, old uploads too)")
+    cl.add_argument("--all", action="store_true", help="also the suggested ones: drafts already made final, old unused uploads, old trash")
+    cl.add_argument("--dry-run", action="store_true", help="show what would go, change nothing")
+    cl.add_argument("--cache-gb", type=float, default=None, help="cache size cap (default 2)")
     sm = sub.add_parser("sam", help="SAM 3, the model that finds a named product in busy photos: status | setup | test <photo> <what>")
     sm.add_argument("action", nargs="?", choices=["status", "setup", "test"], default="status")
     sm.add_argument("photo", nargs="?")
@@ -1817,6 +1851,6 @@ def main(argv=None):
                 "brands": cmd_brands, "doctor": cmd_doctor, "fonts": cmd_fonts, "looks": cmd_looks,
                 "init": cmd_init, "extras": cmd_extras, "users": cmd_users,
                 "storage": cmd_storage, "tunnel": cmd_tunnel, "signup": cmd_signup, "billing": cmd_billing, "google": cmd_google, "ai": cmd_ai,
-                "scene": cmd_scene, "generate": cmd_generate, "sam": cmd_sam}[args.cmd](args)
+                "scene": cmd_scene, "generate": cmd_generate, "sam": cmd_sam, "clean": cmd_clean}[args.cmd](args)
     except KeyboardInterrupt:
         ui.error("stopped"); return 130
