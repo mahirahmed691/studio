@@ -203,10 +203,10 @@ def save_drive_session(root, name, sid, files):
 TEMPLATE = os.path.join(os.path.dirname(__file__), "templates", "edit.env")
 # a vibe sets the look, music mood and how hard the edit hits, for one render
 VIBES = {
-    "chill":     {"set": {"GRADE": "natural", "MUSIC_MOOD": "warm", "BEAT_FX": "0.12"}, "sfx": "subtle", "captions": "clean"},
-    "hype":      {"set": {"GRADE": "punch", "MUSIC_MOOD": "bright", "BEAT_FX": "0.7"}, "sfx": "full", "captions": "bold"},
-    "cinematic": {"set": {"MUSIC_MOOD": "dark", "BEAT_FX": "0.25"}, "look": "film", "sfx": "balanced", "captions": "clean"},
-    "nostalgic": {"set": {"GRADE": "film", "MUSIC_MOOD": "warm", "BEAT_FX": "0.08", "GRAIN": "7"}, "sfx": "subtle", "captions": "min"},
+    "chill":     {"set": {"GRADE": "natural", "MUSIC_MOOD": "warm", "BEAT_FX": "0.12"}, "sfx": "subtle", "caption_look": "story"},
+    "hype":      {"set": {"GRADE": "punch", "MUSIC_MOOD": "bright", "BEAT_FX": "0.7"}, "sfx": "full", "caption_look": "impact"},
+    "cinematic": {"set": {"MUSIC_MOOD": "dark", "BEAT_FX": "0.25"}, "look": "film", "sfx": "balanced", "caption_look": "cinematic"},
+    "nostalgic": {"set": {"GRADE": "film", "MUSIC_MOOD": "warm", "BEAT_FX": "0.08", "GRAIN": "7"}, "sfx": "subtle", "caption_look": "story"},
 }
 
 

@@ -741,6 +741,60 @@ class Studio:
             meta["drive"] = _read_json(os.path.join(d, ".drive-src.json"))
         return self.jobs.submit("re-render", brand, argv, f"{brand} · re-cut v{v} of {run}", meta)
 
+    def recaption(self, brand, run, v, req):
+        """A new version of one video with different captions: look, position, size, wording, emphasis. Renders from
+        the saved plan, so every shot comes from the cache and only the captions and finishing are redone."""
+        from . import caplooks
+        info = self.plan(brand, run, v)
+        p = info["plan"]
+        d, _ = self.locate(brand, run)
+        look = req.get("look")
+        if look not in caplooks.LOOKS:
+            raise ValueError("pick a caption look")
+        words, lines = p["voice"]["words"], p["voice"]["lines"]
+        texts = req.get("lines")
+        if isinstance(texts, list) and len(texts) == len(lines):        # edited wording, timed to its line
+            new_words = []
+            for ln, txt in zip(lines, texts):
+                txt = " ".join(str(txt or "").split())[:300]
+                old = [w for w in words if ln["start"] - 0.05 <= w["start"] <= ln["end"] + 0.05]
+                toks = txt.split()
+                if toks and len(toks) == len(old):
+                    new_words += [dict(w, text=t) for w, t in zip(old, toks)]
+                elif toks:
+                    span = max(0.3, ln["end"] - ln["start"])
+                    weights = [len(t) + 2 for t in toks]
+                    t0 = ln["start"]
+                    for t, wgt in zip(toks, weights):
+                        dd = span * wgt / sum(weights)
+                        new_words.append({"text": t, "start": round(t0, 3), "end": round(t0 + dd * 0.9, 3)})
+                        t0 += dd
+                ln["text"] = txt
+            words = new_words
+            p["voice"]["words"], p["voice"]["lines"] = words, lines
+        pos = req.get("position") if req.get("position") in ("low", "midlow", "mid", "high") else None
+        try:
+            scale = max(0.6, min(1.5, float(req.get("scale")))) if req.get("scale") else None
+        except (TypeError, ValueError):
+            scale = None
+        emph = req.get("emphasis")
+        emph = emph if isinstance(emph, list) and len(emph) == len(lines) else [[] for _ in lines]
+        idx = caplooks.emphasis_indices(words, lines, [[str(w) for w in (x or [])][:3] for x in emph])
+        p["captions"] = {"look": look, "position": pos, "scale": scale, "emphasis": idx,
+                         "words": [words[i]["text"] for i in idx], "by": "you", "why": "edited in the caption editor"}
+        stamp = time.strftime("%H%M%S")
+        out = os.path.join(d, f"plan-v{int(v)}-captions-{stamp}.json")
+        _write_json(out, p)
+        argv = ["render", brand, info["clips_dir"], "--use-plan", out, "--no-open", "--no-direct"]
+        m, _ = self._manifest(d)
+        if (m or {}).get("draft") or run.endswith("-draft"):
+            argv.append("--draft")
+        meta = {"from": f"{brand}/{run}", "variation": f"v{v}", "captions": look}
+        if info.get("drive"):
+            os.makedirs(info["clips_dir"], exist_ok=True)
+            meta["drive"] = _read_json(os.path.join(d, ".drive-src.json"))
+        return self.jobs.submit("re-caption", brand, argv, f"{brand} · new captions on v{v} ({caplooks.LOOKS[look]['label']})", meta)
+
     def make_final(self, brand, run, variations=None):
         """Re-render a draft at full quality from its saved plans: same scripts, voice, shots and settings."""
         d, _ = self.locate(brand, run)
@@ -829,7 +883,7 @@ class Studio:
             if secs in (15, 20, 30, 45, 60, "15", "20", "30", "45", "60"):
                 argv += ["--set", f"TARGET_SECONDS={int(secs)}"]
             argv += ["--voice-engine", "kokoro" if req.get("voiceover") else "none", "--no-intro", "--no-outro"]
-            for key in ("look", "sfx", "captions"):          # the vibe's defaults, unless they picked their own
+            for key in ("look", "sfx", "caption_look"):      # the vibe's defaults, unless they picked their own
                 if not req.get(key) and vibe.get(key):
                     req[key] = vibe[key]
         for flag, key, ok in (("--look", "look", ("none", "golden", "clean-luxe", "noir", "film")),
@@ -837,6 +891,9 @@ class Studio:
                               ("-c", "captions", ("off", "min", "clean", "karaoke", "bold", "max"))):
             if req.get(key) in ok:
                 argv += [flag, req[key]]
+        from . import caplooks
+        if req.get("caption_look") in caplooks.LOOKS or req.get("caption_look") in ("auto", "brand"):
+            argv += ["--caption-look", req["caption_look"]]
         if req.get("candidates") is not None and str(req["candidates"]).strip() != "":
             argv += ["--candidates", str(max(0, min(4 if cust else 16, int(req["candidates"]))))]
         for k in ("no_intro", "no_outro", "no_direct", "no_vision"):
@@ -1111,7 +1168,8 @@ class Handler(BaseHTTPRequestHandler):
             "GET": [["state"], ["feed"], ["brands", "*"], ["runs", "*", "*"], ["plan", "*", "*", "*"], ["jobs", "*"], ["extras"],
                     ["uploads"], ["trash"], ["results"], ["compare", "*", "*", "*"]],
             "POST": [["render"], ["jobs", "*", "cancel"], ["jobs", "*", "retry"], ["brands", "new"], ["brands", "*"],
-                     ["plan", "*", "*", "*"], ["final"], ["pick"], ["delete"], ["trash", "*", "restore"], ["results"]],
+                     ["plan", "*", "*", "*"], ["final"], ["pick"], ["delete"], ["trash", "*", "restore"], ["results"],
+                     ["recaption"]],
             "PUT": []}
         ok = p0 == "api" and any(len(pat) == len(a) and all(x == "*" or x == y for x, y in zip(pat, a))
                                  for pat in allowed.get(method, []))
@@ -1614,7 +1672,15 @@ class Handler(BaseHTTPRequestHandler):
             if a[:1] == ["runs"] and len(a) == 3:
                 return self._send(200, S.run(a[1], a[2]))
             if a[:1] == ["plan"] and len(a) == 4:
-                return self._send(200, S.plan(a[1], a[2], a[3]))
+                out = S.plan(a[1], a[2], a[3])
+                try:
+                    b_ = config.load_brand(S.root, a[1])
+                    out["style"] = {"color": b_.CAPTION_COLOR, "highlight": b_.CAPTION_HIGHLIGHT, "look": b_.CAPTION_LOOK}
+                except config.ConfigError:
+                    out["style"] = {"color": "#FFFFFF", "highlight": "#F5C542", "look": "auto"}
+                from . import caplooks
+                out["looks"] = {k: {"label": v["label"], "feel": v["feel"], "for": v["for"]} for k, v in caplooks.LOOKS.items()}
+                return self._send(200, out)
             if a[:1] == ["jobs"] and len(a) == 2:
                 j = S.jobs.get(a[1])
                 if not j:
@@ -1714,6 +1780,12 @@ class Handler(BaseHTTPRequestHandler):
                 j = S.rerender_plan(a[1], a[2], a[3], b.get("shots") or [], bool(b.get("draft", True)))
                 counted()
                 return self._send(200, self._job_out(j))
+            if a == ["recaption"]:
+                b = self._body()
+                self._see(b.get("brand", ""))
+                self._pay()                                       # one job at a time; a re-caption isn't charged
+                n = str(b.get("variation") or "v1").lstrip("v")
+                return self._send(200, self._job_out(S.recaption(b.get("brand", ""), b.get("run", ""), n, b)))
             if a == ["final"]:
                 b = self._body()
                 self._see(b.get("brand", ""))

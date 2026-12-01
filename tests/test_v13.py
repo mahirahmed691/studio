@@ -91,7 +91,7 @@ class ArabicTests(unittest.TestCase):
     def test_merge_timeline_and_glossary(self):
         en = [[0.0, 1.0, ["HI"], None, 1.0], [1.0, 2.0, ["THERE"], None, 1.0]]
         out = captions.merge_arabic(en, [(0.5, 2.5, "مرحبا")], 3.0)
-        self.assertEqual([(round(r[0], 2), round(r[1], 2), r[5]) for r in out],
+        self.assertEqual([(round(r[0], 2), round(r[1], 2), r[-1]) for r in out],
                          [(0.0, 0.5, ""), (0.5, 1.0, "مرحبا"), (1.0, 2.0, "مرحبا"), (2.0, 2.5, "مرحبا")])
         self.assertEqual(out[3][2], [])                              # Arabic stays after the English ends
         b = load_brand(brand_root('SUBJECT="s"\nARABIC_GLOSSARY="Acme=أكمي|bad"\nCAPTION_LANG="en+ar"\n'), "t")

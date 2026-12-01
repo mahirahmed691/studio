@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.19.0
+
+- **Caption looks**, whole caption designs made for a kind of content and feel: **Editorial** (soft serif: food, luxury, beauty), **Pop** (big bold words: drops, fitness, fashion ads), **Karaoke** (each word lights up: voiceovers), **Boxed** (text on a solid box: tips, prices, busy footage), **Cinematic** (thin, wide-spaced capitals: moody, premium), **Story** (words appear one by one: vlogs, personal edits), **Impact** (one or two huge words: hype, sport).
+- **Picked per video** (`CAPTION_LOOK=auto`, the default for new brands and edits): Gemini reads the script, footage and vibe and picks the look and the 1-2 words per line worth emphasising (rules when Gemini is off: food → Editorial, a person talking → Karaoke, hype edit → Impact…). A brand's own caption font and colours are kept. Brands that already set `CAPTION_MODE` keep their captions exactly as before (`CAPTION_LOOK=brand`) until you choose otherwise.
+- **Emphasis**: the words that matter show in the highlight colour, in every look.
+- New in the caption renderer: a **box** style and a word-by-word **reveal** mode that builds in place.
+- **Caption editor** (a Captions tab on every video): switch the look with a live preview over the playing video, edit the wording, tap words to emphasise them, set position and size, then **Apply**, which makes a new version from the saved plan (every shot comes from the cache, so it's quick). Same word count keeps the timing; reworded lines are re-timed within their line.
+- New video: a **Captions** choice (Auto or any look, or off) replaces the old caption modes; Just-an-edit vibes pick looks (Hype → Impact, Cinematic → Cinematic, Chill/Nostalgic → Story).
+- `./studio render … --caption-look <look|auto|brand>`.
+
 ## 1.18.0
 
 - **Gemini edits, studio judges.** With Gemini on, it cuts every video twice (a *story* cut that follows the words and an *energy* cut that chases the strongest visuals): clip, exact in-point and treatment (normal, slow-mo, speed ramp) per shot. Studio's own judge scores those against its own cut on what it can measure (picture quality inside each chosen window, use of each clip's best moment, repeats, back-to-back clips, reused seconds, problem footage, the opening shot counted 1.6x, fit to the line) and renders the winner. Gemini's in-points are clamped safely inside each clip.

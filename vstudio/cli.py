@@ -237,7 +237,12 @@ def cmd_render(args):
 
     results, previous = [], []
     ctx.log.count = args.count
+    from . import caplooks
+    cap_keys = [k for k in brand.values if k.startswith("CAPTION_")]
+    cap_base = {k: brand.values[k] for k in cap_keys}
     for v in range(1, args.count + 1):
+        brand.values.update(cap_base)                    # each video picks its own caption look
+        cap_emph, cap_rec, pd = [], None, {}
         ctx.log.v = v
         ctx.log.event(stage="variation", state="start")
         rec = {"variation": f"v{v}"}
@@ -347,6 +352,25 @@ def cmd_render(args):
                 results.append(rec)
                 continue
 
+            # ── captions: a look picked for this video's content and feel, and the words worth emphasising
+            choice = getattr(args, "caption_look", None) or brand.CAPTION_LOOK
+            saved = (pd.get("captions") if args.use_plan else None) or None
+            if saved and saved.get("look") in caplooks.LOOKS and not getattr(args, "caption_look", None):
+                caplooks.apply(brand, saved["look"], saved.get("position"), saved.get("scale"))
+                cap_emph = [i for i in saved.get("emphasis", []) if isinstance(i, int)]
+                cap_rec = dict(saved)
+            elif choice != "brand" and brand.CAPTION_MODE != "off" and lines and not args.no_finish:
+                foot = "; ".join(sorted({s_.clip.description for s_ in shots if s_.clip.description}))[:600]
+                with ui.status(f"v{v} · choosing the captions…"):
+                    pick = caplooks.decide(ROOT, brand, [l["text"] for l in lines], wav is not None, foot, choice, ctx.log)
+                caplooks.apply(brand, pick["look"])
+                cap_emph = caplooks.emphasis_indices(words, lines, pick["emphasis"]) if brand.CAPTION_EMPHASIS else []
+                cap_rec = {"look": pick["look"], "kind": pick["kind"], "why": pick["why"], "by": pick["by"],
+                           "emphasis": cap_emph, "words": [words[i]["text"] for i in cap_emph]}
+                ui.step(f"v{v} captions", f"{caplooks.LOOKS[pick['look']]['label']} ({pick['by']}: {pick['why'][:60]})"
+                        + (f" · emphasis: {', '.join(cap_rec['words'][:6])}" if cap_emph else ""))
+            if cap_rec:
+                rec["captions"] = cap_rec
             ar_spans = None
             if brand.CAPTION_LANG != "en" and not args.no_finish and lines:
                 hand = arabic.load_text(os.path.join(os.path.dirname(plan_files[v - 1]), f"arabic-v{v}.txt"), len(lines)) \
@@ -390,7 +414,7 @@ def cmd_render(args):
                 else:
                     with ui.status(f"v{v} · finishing: grade, captions, text, sound mix…"):
                         timing = finish.finish(main, final, v, words, brand, ctx, seed=v, music=music, intro=intro, sfx=sfx, gfx=gfx,
-                                               punches=punches, arabic=ar_spans)
+                                               punches=punches, arabic=ar_spans, emphasis=cap_emph)
                     ld = timing.get("loudness")
                     ui.step(f"v{v} finish", f"captions {brand.CAPTION_MODE} · {len(sfx)} sound cue(s) ({brand.SFX}) · intro {brand.INTRO} · outro {brand.OUTRO}"
                             + (f" · {ld['lufs']:g} LUFS / {ld['tp']:g} dBTP" if ld else ""))
@@ -427,7 +451,7 @@ def cmd_render(args):
                             sound.kit_events(shots, brand, os.path.join(ROOT, ".cache"), gfx, Di, total, outro=brand.OUTRO != "off")
                         sfx = sound.thin(sfx, brand.SFX)
                         timing = finish.finish(main, final, v, words, brand, ctx, seed=v, music=music, intro=intro, sfx=sfx, gfx=gfx,
-                                               punches=punches, arabic=ar_spans)
+                                               punches=punches, arabic=ar_spans, emphasis=cap_emph)
                         rec["shots"] = [{"start": round(s_.start, 2), "end": round(s_.end, 2), "clip": s_.clip.name,
                                          "desc": s_.clip.description, "src_in": s_.src_in, "slow": s_.slow,
                                          "ramp": bool(s_.ramp)} for s_ in shots]
@@ -445,7 +469,7 @@ def cmd_render(args):
                         try:
                             fmain = formats.reframe(main, fmt, fctx, brand.CROP_FOCUS)
                             finish.finish(fmain, fdst, v, words, brand, fctx, seed=v, music=music, intro=None,
-                                          sfx=sfx, gfx=gfx, punches=punches, arabic=ar_spans)
+                                          sfx=sfx, gfx=gfx, punches=punches, arabic=ar_spans, emphasis=cap_emph)
                             rec["formats"].append({"fmt": fmt, "file": os.path.basename(fdst), "use": formats.USE[fmt]})
                         except StudioError as e:
                             warn(f"v{v} {fmt} failed: {str(e).splitlines()[0]}")
@@ -466,7 +490,7 @@ def cmd_render(args):
             # keep an editable plan next to every render, so a near-miss can be fixed by hand
             planfile.save(os.path.join(out_dir, f"plan-v{v}.json"), v, script,
                           _keep(wav, out_dir, v), words, lines, total, shots, music,
-                          os.path.abspath(os.path.expanduser(args.clips)))
+                          os.path.abspath(os.path.expanduser(args.clips)), captions=cap_rec)
         except StudioError as e:
             warn(f"v{v} failed: {str(e).splitlines()[0]}  (details: {ctx.log.f.name})")
             ctx.log.write(f"v{v} FAILED: {e}")
@@ -1473,6 +1497,8 @@ def main(argv=None):
     r.add_argument("--formats", metavar="LIST", help="extra aspect ratios, e.g. 4:5,1:1,16:9 or all (9:16 is always made)")
     r.add_argument("--hq", action="store_true", help="slower, higher-quality final encode")
     r.add_argument("--set", action="append", metavar="KEY=VALUE", help="change one brand setting for this render only")
+    r.add_argument("--caption-look", choices=["auto", "brand", "editorial", "pop", "karaoke", "boxed", "cinematic", "story", "impact"],
+                   help="caption design for this render (auto = picked for the content and feel)")
     r.add_argument("--plan", action="store_true", help="make editable shot plans (plan-v*.json) and stop")
     r.add_argument("--use-plan", help="render from a plan-v*.json file or a folder of them")
     r.add_argument("--no-vision", action="store_true", help="skip clip descriptions / script matching")

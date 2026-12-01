@@ -181,6 +181,14 @@ best moment, which the editor then uses. It also writes the scripts and captions
 unavailable, the local model takes over. On the free tier Google may use what's sent to improve its products, so
 customers' renders stay on the local model unless you run `./studio ai customers on` (best after moving to paid).
 
+## Captions
+
+Seven caption looks: Editorial, Pop, Karaoke, Boxed, Cinematic, Story, Impact. On **Auto** each video gets the one
+that fits its content and feel (Gemini picks, with the 1-2 words per line worth emphasising; rules when it's off).
+Every video has a **Captions** tab to change the look with a live preview, fix wording, choose emphasised words,
+position and size, then re-render just the captions. Brands that set `CAPTION_MODE` keep their own captions; add
+`CAPTION_LOOK="auto"` to the brand to switch them over.
+
 ## Just an edit (no brand)
 
 On New video choose **Just an edit** for a personal video: your clips cut to music with captions, in a vibe

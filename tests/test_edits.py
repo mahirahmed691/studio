@@ -34,7 +34,7 @@ class Edits(tc.LanDashboard):
         for want in ("GRADE=punch", "MUSIC_MOOD=bright", "TARGET_SECONDS=30"):
             self.assertIn(want, a)
         self.assertEqual(a[a.index("--voice-engine") + 1], "none")            # captions + music, no voice by default
-        self.assertEqual(a[a.index("-c") + 1], "bold")                       # the vibe's caption style
+        self.assertEqual(a[a.index("--caption-look") + 1], "impact")         # the vibe's caption look
         self.assertIn("--no-outro", a)
         self.assertEqual(j["title"], "Hype edit · 3 videos")
         b = config.load_brand(self.root, "my-edits")

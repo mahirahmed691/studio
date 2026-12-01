@@ -262,6 +262,18 @@ pre.log{border-left:2px solid #ffd60a}
 #who{margin-bottom:8px;color:var(--mute)}
 /* phones: an app bar on top, a tab bar at the bottom (with a raised New button), a "more" sheet; full-width pages */
 [hidden]{display:none!important}
+/* caption editor: live preview over the video, look cards */
+.phone{position:relative}
+.capov{position:absolute;left:5%;right:5%;pointer-events:none;text-align:center;transform:translateY(-50%);line-height:1.15;z-index:2}
+.capov .w{display:inline;margin:0 .14em}.capov .w.hl{color:var(--caphl)}.capov .w.later{visibility:hidden}
+.capov.box .line{display:inline;background:rgba(0,0,0,.72);padding:.08em .38em;border-radius:.22em;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.looks{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:10px 0 14px}
+.lookc{border:1px solid var(--line2);background:#1b1b1b;padding:12px 10px;cursor:pointer;min-height:92px;display:flex;flex-direction:column;justify-content:space-between}
+.lookc.on{border-color:#ffd60a;box-shadow:inset 0 0 0 1px #ffd60a}.lookc .smp{color:#fff;font-size:15px;line-height:1.2;text-align:center;margin:6px 0}
+.lookc b{font-size:12px;color:#ecece6}.lookc span{font-size:10.5px;color:#9a9a92}
+.capline{border:1px solid var(--line);padding:8px 10px;margin-bottom:8px}.capline input{width:100%}
+.capline .ws{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}.capline .ws button{all:unset;cursor:pointer;font-size:12px;padding:2px 7px;border:1px solid var(--line2);border-radius:3px;color:var(--mute)}
+.capline .ws button.on{background:#ffd60a;color:#000;border-color:#ffd60a}
 /* swipe-through review: full-screen 9:16, one video per swipe */
 body.watching{overflow:hidden;background:#000}html:has(body.watching){background:#000}
 body.watching .appbar,body.watching .tabbar{display:none!important}
@@ -668,7 +680,7 @@ function newVideo() {
   let fromGuide = null; try { fromGuide = sessionStorage.getItem("studio.guide.brand"); } catch (e) {}
   const RB = realBrands();
   const F = {kind: HQ.get("mode") === "edit" || (!fromGuide && (read("studio.kind", "") === "edit" || (ME.role === "customer" && !RB.length))) ? "edit" : "ad",
-             vibe: read("studio.vibe", "chill"), length: +read("studio.length", "20"), voiceover: false,
+             vibe: read("studio.vibe", "chill"), length: +read("studio.length", "20"), voiceover: false, caption_look: "",
              brand: fromGuide && RB.includes(fromGuide) ? fromGuide : RB.includes("honey") ? "honey" : RB[0], count: 3, draft: read("studio.draft", "1") === "1", formats: [], lang: "", sfx: "", captions: "",
              candidates: 8, look: "", vfx: "", clips: localStorage.getItem("studio.clips") || "", upload: null, script: "", no_intro: false, no_outro: false, no_direct: false, no_vision: false};
   const opt = (k, v, title, sub) => `<div class="opt ${F[k] === v ? "on" : ""}" data-k="${k}" data-v="${esc(v)}"><b>${title}</b>${sub ? `<span>${sub}</span>` : ""}</div>`;
@@ -704,7 +716,7 @@ function newVideo() {
         <div class="field"><label>Formats <span class="faint small">· 9:16 is always made</span></label><div class="opts" id="fmts">
           ${[["4:5", "Instagram feed"], ["1:1", "square · ads"], ["16:9", "YouTube · web"]].map(([f, s]) => `<div class="opt" data-f="${f}"><b>${f}</b><span>${s}</span></div>`).join("")}</div></div>
         <div class="field"><label>Captions</label><div class="opts">${opt("lang", "", "Brand default", "")}${opt("lang", "en", "English", "")}${opt("lang", "en+ar", "English + عربي", "Arabic line under")}${opt("lang", "ar", "عربي only", "")}</div></div>
-        <div class="field"><label>Caption style</label><div class="opts">${["", "min", "clean", "karaoke", "bold", "max"].map(m => opt("captions", m, m ? cap(m) : "Brand default", "")).join("")}</div></div>
+        <div class="field"><label>Captions <span class="faint small">· auto picks the look for the content and feel</span></label><div class="opts">${opt("caption_look", "", "Auto", "picked for this video")}${[["editorial", "Editorial", "soft serif"], ["pop", "Pop", "big, bold"], ["karaoke", "Karaoke", "words light up"], ["boxed", "Boxed", "on a box"], ["cinematic", "Cinematic", "thin, spaced"], ["story", "Story", "word by word"], ["impact", "Impact", "huge words"]].map(([k, t, d]) => opt("caption_look", k, t, d)).join("")}${opt("captions", "off", "Off", "no captions")}</div></div>
         <div class="field"><label>Look <span class="faint small">· grade, glow, lens and light together</span></label><div class="opts">${opt("look", "", "Brand default", "")}${opt("look", "golden", "Golden", "warm, glowing, amber flare")}${opt("look", "clean-luxe", "Clean luxe", "crisp, restrained")}${opt("look", "noir", "Noir", "black & white, hard light")}${opt("look", "film", "Film", "grain, lens character")}</div></div>
         <div class="field"><label>Cinematic effects <span class="faint small">· depth camera moves, focus pulls, relight, lens, transitions</span></label><div class="opts">${opt("vfx", "", "Brand default", "")}${opt("vfx", "auto", "Auto", "when the depth model is installed")}${opt("vfx", "on", "On", "always")}${opt("vfx", "off", "Off", "plain edit")}</div></div>
         <div class="field"><label>Sound design</label><div class="opts">${opt("sfx", "", "Brand default", "")}${opt("sfx", "subtle", "Subtle", "big moments only")}${opt("sfx", "balanced", "Balanced", "")}${opt("sfx", "full", "Full", "everything")}${opt("sfx", "off", "Off", "")}</div></div>
@@ -738,7 +750,8 @@ function newVideo() {
       eta.textContent = t < 90 ? `≈ ${Math.max(10, Math.round(t / 10) * 10)} s` : `≈ ${Math.round(t / 60)} min`;
       eta.title = `median of your last ${h.length} ${F.draft ? "drafts" : "finals"} × ${F.count}`; } else eta.hidden = true;
   };
-  $(".form").addEventListener("click", e => { const o = e.target.closest(".opt[data-k]"); if (o) { F[o.dataset.k] = o.dataset.v; sync(); }
+  $(".form").addEventListener("click", e => { const o = e.target.closest(".opt[data-k]"); if (o) { F[o.dataset.k] = o.dataset.v;
+      if (o.dataset.k === "caption_look") F.captions = ""; if (o.dataset.k === "captions") F.caption_look = ""; sync(); }
     const f = e.target.closest("#fmts .opt"); if (f) { const v = f.dataset.f; F.formats = F.formats.includes(v) ? F.formats.filter(x => x !== v) : [...F.formats, v]; sync(); } });
   $$("#kind button").forEach(b => b.onclick = () => { F.kind = b.dataset.k; store("studio.kind", F.kind); sync(); });
   $$("#len button").forEach(b => b.onclick = () => { F.length = +b.dataset.n; store("studio.length", String(F.length));
@@ -908,7 +921,7 @@ async function runPage(brand, run, vsel) {
             ${cur.duration ? `<span class="chip">${cur.duration.toFixed(1)}s</span>` : ""}
             ${cur.edit ? `<span class="chip ${/gemini/.test(cur.edit.chosen) ? "gold" : ""}" title="${esc(cur.edit.board.map(b => `${b.cut} ${b.score.toFixed(1)}`).join(" · "))}">cut: ${esc(cur.edit.chosen)}</span>` : ""}
             ${cur.critic && cur.critic.score ? `<span class="chip" title="${esc((cur.critic.notes || []).join(" · "))}">Gemini ${cur.critic.score.toFixed(0)}/10 · hook ${(cur.critic.hook || 0).toFixed(0)}/10</span>` : ""}${cur.arabic ? `<span class="chip">عربي</span>` : ""}</div>
-          <div class="tabs">${[["script", "Script"], ["compare", "Before / after"], ["comments", `Comments${(m.open_comments || {})[cur.variation] ? ` · ${m.open_comments[cur.variation]}` : ""}`], ["post", "Post"], ["shots", "Shots"], ["results", "Results"], ["tournament", "Hook tournament"]].filter(([k]) => (k !== "tournament" || m.tournament) && (k !== "post" || cur.pack))
+          <div class="tabs">${[["script", "Script"], ["captions", "Captions"], ["compare", "Before / after"], ["comments", `Comments${(m.open_comments || {})[cur.variation] ? ` · ${m.open_comments[cur.variation]}` : ""}`], ["post", "Post"], ["shots", "Shots"], ["results", "Results"], ["tournament", "Hook tournament"]].filter(([k]) => (k !== "tournament" || m.tournament) && (k !== "post" || cur.pack))
             .map(([k, t]) => `<button data-t="${k}" class="${tab === k ? "on" : ""}">${t}</button>`).join("")}</div>
           <div id="pane"></div></div></div>`;
     $$(".vtab").forEach(t => t.onclick = () => { cur = vs.find(v => v.variation === t.dataset.v); draw(); });
@@ -953,6 +966,8 @@ async function runPage(brand, run, vsel) {
   };
   const pane = async () => {
     const P = $("#pane");
+    if (tab !== "captions") capPreviewOff();
+    if (tab === "captions") return captionEditor(P, brand, run, cur, m);
     if (tab === "compare") {
       const enc = encodeURIComponent, cbase = `/compare/${enc(brand)}/${enc(run)}/${enc(cur.variation)}/`;
       let shots = [];
@@ -1306,6 +1321,96 @@ async function account() {
     if (!confirm("Sign out on every device, including this one?")) return;
     await api("/api/logout-all", {method: "POST"}); location.href = "/login"; };
 }
+// ───────────────────────────────────── caption editor (look, wording, emphasis, position, size + live preview)
+const CAPLOOK = {     // a CSS stand-in for each look, for the live preview and the sample cards
+  editorial: {font: "Georgia, 'Times New Roman', serif", weight: 700, size: 30, upper: false, chunk: 4, shadow: true},
+  pop:       {font: "'Arial Black', Arial, sans-serif", weight: 900, size: 21, upper: true, chunk: 3, stroke: true, active: true},
+  karaoke:   {font: "'Arial Black', Arial, sans-serif", weight: 900, size: 30, upper: false, chunk: 6, stroke: true, active: true, dim: true},
+  boxed:     {font: "Arial, Helvetica, sans-serif", weight: 700, size: 31.5, upper: false, chunk: 4, box: true},
+  cinematic: {font: "'Helvetica Neue', Helvetica, Arial, sans-serif", weight: 300, size: 54, upper: true, chunk: 7, track: .16, shadow: true},
+  story:     {font: "Arial, Helvetica, sans-serif", weight: 700, size: 28, upper: false, chunk: 5, shadow: true, reveal: true},
+  impact:    {font: "Impact, 'Arial Black', sans-serif", weight: 400, size: 13, upper: true, chunk: 2, stroke: true, active: true},
+};
+const CAPY = {low: .70, midlow: .62, mid: .50, high: .24};
+let capTimer = null;
+function capPreviewOff() { const o = document.querySelector(".capov"); if (o) o.remove(); const v = $("#vid"); if (v) v.ontimeupdate = null; }
+function capStyle(el, look, scale, color, hl) {
+  const L = CAPLOOK[look]; el.style.fontFamily = L.font; el.style.fontWeight = L.weight; el.style.color = color;
+  el.style.setProperty("--caphl", hl); el.style.letterSpacing = L.track ? L.track + "em" : "normal";
+  el.style.textTransform = L.upper ? "uppercase" : "none";
+  el.style.textShadow = L.stroke ? "-2px -2px 0 #000,2px -2px 0 #000,-2px 2px 0 #000,2px 2px 0 #000,0 3px 8px #000a" : L.shadow ? "0 2px 10px #000c,0 1px 2px #000" : "none";
+  el.classList.toggle("box", !!L.box);
+}
+async function captionEditor(P, brand, run, cur, m) {
+  const n = String(cur.variation).replace(/^v/, "");
+  let info;
+  try { info = await api(`/api/plan/${encodeURIComponent(brand)}/${encodeURIComponent(run)}/${n}`); }
+  catch (e) { P.innerHTML = `<div class="empty"><b>No captions to edit</b>This video has no saved edit plan.</div>`; return; }
+  const plan = info.plan, words = plan.voice.words || [], lines = plan.voice.lines || [];
+  const saved = plan.captions || cur.captions || {};
+  const S = {look: saved.look in CAPLOOK ? saved.look : "pop", position: saved.position || "", scale: saved.scale || 1,
+             texts: lines.map(l => l.text),
+             emph: lines.map(l => (saved.words || []).filter((w, k) => { const i = (saved.emphasis || [])[k];
+               return i != null && words[i] && words[i].start >= l.start - .05 && words[i].start <= l.end + .05; }))};
+  const color = info.style.color || "#FFFFFF", hl = info.style.highlight || "#F5C542";
+  const voiced = !!(plan.voice && plan.voice.wav);
+  const draw = () => {
+    P.innerHTML = `
+      <div class="small muted">${saved.look ? `Now: <b>${esc((info.looks[saved.look] || {}).label || saved.look)}</b>${saved.by ? ` · picked by ${esc(saved.by)}` : ""}${saved.why ? ` (${esc(saved.why)})` : ""}` : "Pick a look: the preview on the video updates as it plays."}</div>
+      <div class="looks">${Object.entries(info.looks).map(([k, L]) => `<div class="lookc ${k === S.look ? "on" : ""}" data-look="${k}">
+        <b>${esc(L.label)}</b><div class="smp" data-smp="${k}">${k === "story" ? "words appear" : k === "impact" ? "BIG" : "the best bit"}</div><span>${esc(L.for)}</span></div>`).join("")}</div>
+      <div class="row" style="gap:14px;flex-wrap:wrap;margin-bottom:12px">
+        <div><div class="small muted">Position</div><div class="seg" id="cpos">${[["", "auto"], ["high", "top"], ["mid", "middle"], ["midlow", "lower"], ["low", "bottom"]].map(([v, t]) => `<button data-v="${v}" class="${S.position === v ? "on" : ""}">${t}</button>`).join("")}</div></div>
+        <div><div class="small muted">Size</div><div class="seg" id="csz">${[[.85, "S"], [1, "M"], [1.2, "L"]].map(([v, t]) => `<button data-v="${v}" class="${Math.abs(S.scale - v) < .01 ? "on" : ""}">${t}</button>`).join("")}</div></div></div>
+      <div class="small faint" style="margin:-4px 0 12px">The preview draws over the video's current captions; Apply makes the real thing.</div>
+      <div class="small muted" style="margin-bottom:6px">Wording · tap a word to make it stand out${voiced ? " · the voiceover stays as it is" : ""}</div>
+      ${S.texts.map((t, i) => `<div class="capline"><input class="in" data-line="${i}" value="${esc(t)}">
+        <div class="ws" data-ws="${i}">${t.split(/\s+/).filter(Boolean).map(w => `<button data-w="${esc(w)}" class="${S.emph[i].includes(w) ? "on" : ""}">${esc(w)}</button>`).join("")}</div></div>`).join("")}
+      <div class="row" style="margin-top:12px;gap:8px"><button class="btn gold" id="capgo">Apply captions ▸</button>
+        <span class="small faint">Makes a new version with these captions. Shots are reused, so it's quick.</span></div>`;
+    $$(".lookc", P).forEach(c => { capStyle($(".smp", c), c.dataset.look, 1, color, hl); $(".smp", c).style.fontSize = "15px";
+      c.onclick = () => { S.look = c.dataset.look; draw(); }; });
+    $$("#cpos button", P).forEach(b => b.onclick = () => { S.position = b.dataset.v; draw(); });
+    $$("#csz button", P).forEach(b => b.onclick = () => { S.scale = +b.dataset.v; draw(); });
+    $$("[data-line]", P).forEach(inp => inp.oninput = () => { const i = +inp.dataset.line; S.texts[i] = inp.value;
+      const ws = inp.value.split(/\s+/).filter(Boolean); S.emph[i] = S.emph[i].filter(w => ws.includes(w));
+      $(`[data-ws="${i}"]`, P).innerHTML = ws.map(w => `<button data-w="${esc(w)}" class="${S.emph[i].includes(w) ? "on" : ""}">${esc(w)}</button>`).join("");
+      bindWords(); });
+    const bindWords = () => $$(".ws button", P).forEach(b => b.onclick = () => { const i = +b.closest(".ws").dataset.ws, w = b.dataset.w;
+      S.emph[i] = S.emph[i].includes(w) ? S.emph[i].filter(x => x !== w) : [...S.emph[i], w].slice(-2); b.classList.toggle("on"); });
+    bindWords();
+    $("#capgo", P).onclick = async () => {
+      try { $("#capgo", P).disabled = true;
+        await api("/api/recaption", {method: "POST", body: {brand, run, variation: cur.variation, look: S.look, position: S.position || null,
+          scale: S.scale, lines: S.texts, emphasis: S.emph}});
+        toast("New captions on the way: watch it in Activity"); location.hash = "#/activity"; }
+      catch (e) { if (!e.quiet) toast(e.message, true); $("#capgo", P).disabled = false; }
+    };
+    preview();
+  };
+  const preview = () => {                                  // the look, live over the video as it plays
+    const vid = $("#vid"), ph = vid && vid.closest(".phone"); if (!ph) return;
+    let ov = $(".capov", ph); if (!ov) { ov = document.createElement("div"); ov.className = "capov"; ph.appendChild(ov); }
+    const L = CAPLOOK[S.look];
+    const intro = (cur.timing && cur.timing.intro) || 0;
+    const show = () => {
+      const t = vid.currentTime - intro, H = vid.clientHeight || 600;
+      ov.style.top = ((CAPY[S.position] || CAPY[{editorial: "low", pop: "midlow", karaoke: "low", boxed: "midlow", cinematic: "low", story: "midlow", impact: "mid"}[S.look]]) * 100) + "%";
+      ov.style.fontSize = (H / L.size * S.scale * (L.size >= 40 ? 1.1 : 1)) + "px";
+      capStyle(ov, S.look, S.scale, color, hl);
+      const li = lines.findIndex(l => t >= l.start - .1 && t <= l.end + .3);
+      if (li < 0) { ov.innerHTML = ""; return; }
+      const ws = S.texts[li].split(/\s+/).filter(Boolean), l = lines[li];
+      const at = Math.min(ws.length - 1, Math.max(0, Math.floor((t - l.start) / Math.max(.2, l.end - l.start) * ws.length)));
+      const c0 = Math.floor(at / L.chunk) * L.chunk, chunk = ws.slice(c0, c0 + L.chunk);
+      ov.innerHTML = `<span class="line">${chunk.map((w, k) => `<span class="w ${(L.active && c0 + k === at) || S.emph[li].includes(w) ? "hl" : ""} ${L.reveal && c0 + k > at ? "later" : ""}"
+        style="${L.dim && c0 + k !== at ? "opacity:.6" : ""}">${esc(w)}</span>`).join(" ")}</span>`;
+    };
+    vid.ontimeupdate = show; show();
+  };
+  draw();
+}
+
 // ───────────────────────────────────── a customer's Google Drive (footage in, finished videos out)
 let GD = null;
 const loadScript = src => new Promise((ok, no) => { if (document.querySelector(`script[src="${src}"]`)) return ok();

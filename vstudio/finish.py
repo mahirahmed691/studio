@@ -134,7 +134,8 @@ VOICE_FX = {
 }
 
 
-def finish(main, dst, v, words, brand, ctx, seed=0, music=None, intro=None, sfx=(), gfx=None, punches=(), arabic=None):
+def finish(main, dst, v, words, brand, ctx, seed=0, music=None, intro=None, sfx=(), gfx=None, punches=(), arabic=None,
+           emphasis=()):
     p = probe(main)
     dur, has_audio = p["duration"], p["has_audio"]
     W, H, fps = ctx.W, ctx.H, brand.FPS
@@ -213,6 +214,7 @@ def finish(main, dst, v, words, brand, ctx, seed=0, music=None, intro=None, sfx=
 
     gfx = gfx or {}
     title_end = gfx["title"]["start"] + gfx["title"]["dur"] if gfx.get("title") else 0.0
+    emph_words = {(round(words[i]["start"], 3), words[i]["text"]) for i in (emphasis or ()) if 0 <= i < len(words)}
     if title_end:                                          # the title card speaks for the opening line
         words = [w for w in words if w["start"] >= title_end - 0.05]
     ar = [a for a in (arabic or []) if a["start"] >= title_end - 0.05] if brand.CAPTION_LANG != "en" else []
@@ -222,6 +224,9 @@ def finish(main, dst, v, words, brand, ctx, seed=0, music=None, intro=None, sfx=
         cdir = os.path.join(ctx.stage, f"cap-v{v}{ctx.tag}")
         wj = os.path.join(ctx.stage, f"words-v{v}{ctx.tag}.json")
         json.dump(words, open(wj, "w"))
+        ej = os.path.join(ctx.stage, f"emphasis-v{v}{ctx.tag}.json")
+        json.dump([i for i, w in enumerate(words) if (round(w["start"], 3), w["text"]) in emph_words] if brand.CAPTION_EMPHASIS else [],
+                  open(ej, "w"))
         aj = os.path.join(ctx.stage, f"arabic-v{v}{ctx.tag}.json")
         json.dump(ar, open(aj, "w", encoding="utf-8"), ensure_ascii=False)
         try:
@@ -233,6 +238,7 @@ def finish(main, dst, v, words, brand, ctx, seed=0, music=None, intro=None, sfx=
                      "--color", brand.CAPTION_COLOR, "--highlight", brand.CAPTION_HIGHLIGHT,
                      "--scale", str(brand.CAPTION_SCALE), "--tracking", str(brand.CAPTION_TRACKING),
                      *(["--style", brand.CAPTION_STYLE] if brand.CAPTION_STYLE else []),
+                     "--emphasis", ej,
                      *(["--gradient", brand.CAPTION_GRADIENT] if brand.CAPTION_GRADIENT else []),
                      *(["--position", brand.CAPTION_POSITION] if brand.CAPTION_POSITION else []),
                      *(["--case", brand.CAPTION_CASE] if brand.CAPTION_CASE else []))
