@@ -307,6 +307,12 @@ def last(root):
     return _read(os.path.join(root, ".studio", "cleanup.json")) or {}
 
 
+def need_gb(draft=False, plan=False):
+    """Working space a render needs before it starts: shot intermediates, the master and the finished files.
+    A 540p draft is about a quarter of the pixels of a full 1080p render; a plan-only run writes almost nothing."""
+    return 0.1 if plan else (0.5 if draft else 1.0)
+
+
 def guard(root, say=None):
     """Before a render: when the disk is low, clean up the automatic kinds (and old trash if it's critical).
     Returns free GB after. Never deletes anything of yours outright."""

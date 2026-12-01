@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.28.4
+
+- The free-space check before a render now fits the render: a 540p draft needs about 0.5 GB of working space, a full render about 1 GB, and a plan-only run almost nothing (it was 1 GB for everything). The message names the exact free space and suggests a draft when a full render won't fit.
+- Fixed: a render refused for low disk still left an empty run folder behind; the check now happens before anything is created.
+
 ## 1.28.3
 
 - Fixed: **"Send a test" said "No devices signed up yet"** from the Mac, even with your phone signed up. At the Mac you're the built-in owner, but your phone subscribes under your login; the test now reaches the owner's devices and every admin's (the same people who hear when a render finishes), and says how many it reached.

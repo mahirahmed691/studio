@@ -192,6 +192,10 @@ class Applying(unittest.TestCase):
         self.assertIn("disk was low", said[0])
         self.assertFalse(os.path.exists(os.path.join(self.root, "output", "honey", "20261101-100000")))
 
+    def test_drafts_need_less_room_than_full_renders(self):
+        self.assertLess(cleanup.need_gb(draft=True), cleanup.need_gb())
+        self.assertLess(cleanup.need_gb(plan=True), cleanup.need_gb(draft=True))
+
 
 if __name__ == "__main__":
     unittest.main()

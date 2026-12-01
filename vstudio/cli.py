@@ -194,12 +194,14 @@ def cmd_render(args):
     subject = args.subject or brand.SUBJECT
     stamp = time.strftime("%Y%m%d-%H%M%S") + ("-draft" if args.draft else "")
     out_dir = os.path.join(ROOT, "output", brand.name, ("plans-" if args.plan else "") + stamp)
-    os.makedirs(os.path.join(out_dir, "voice"), exist_ok=True)
     from . import cleanup
     free = cleanup.guard(ROOT, say=ui.warn)                # low disk: clean up the rebuildable stuff first
-    if free < 1.0:
-        die(f"only {free:.1f} GB free on this disk: a render needs about 1-2 GB of working space. "
-            "Free some up (./studio clean --all, or System → Storage) and try again")
+    need = cleanup.need_gb(args.draft, args.plan)           # a 540p draft needs far less room than a full render
+    if free < need:                                         # checked before the run folder exists: nothing left behind
+        die(f"only {free:.2f} GB free on this disk: {'a draft' if args.draft else 'a full render'} needs about "
+            f"{need:g} GB of working space. Free some up (./studio clean --all, or System → Storage) and try again"
+            + ("" if args.draft else ", or make a draft first (it needs less)"))
+    os.makedirs(os.path.join(out_dir, "voice"), exist_ok=True)
     ctx = Ctx(ROOT, out_dir, draft=args.draft, hq=args.hq)
     llm = brain()
     from . import taste as _taste
