@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.28.0
+
+- **Captions stay off the product.** A caption look's position is now a starting point: before the captions are drawn, studio maps where the product sits across the whole video (the subject matte when the model is installed, otherwise a quick edge-and-contrast map) and moves the words to the band the product covers least. It keeps the look's own position while that stays mostly clear. A position you choose yourself is never moved; `CAPTION_AUTOPLACE=0` turns it off for a brand. `run.log` records each band's coverage and the decision.
+- The call-to-action box uses the same map: of the spots clear of the captions, it takes the one the product covers least (a lower spot at 76% was added, still clear of the app buttons).
+- README: an animated hero (three real renders playing on phones), a feature grid, an animated photo → scene before/after, and a pipeline diagram with the learning loop in place of the ASCII art. The scripts that draw them are in `docs/make/` (`docs/make/gifs.sh` rebuilds the GIFs).
+
 ## 1.27.1
 
 - Fixed: the call-to-action box sat at a fixed 62% down the frame, right on top of the captions for most caption looks; it now goes to the nearest clear spot inside the safe middle of the frame.

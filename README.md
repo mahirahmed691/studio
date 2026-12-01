@@ -1,38 +1,86 @@
 <div align="center">
 
-# studio
+<img src="docs/images/hero.gif" width="880" alt="Three brand videos made by studio, playing on phones">
 
-**Scroll-stopping brand videos from a folder of clips. On your own Mac.**
+### Product photos in. Scroll-stopping brand videos out.
 
-Drop in your footage and product photos. Studio writes the script, picks the shots, cuts to the beat,
-captions every word, scores it with music, and learns which edits you actually keep.
+Studio writes the script, picks the shots, cuts to the beat, drops your product into a lit scene,<br>
+captions every word, scores it with music, and learns which edits you actually keep. **All on your own Mac.**
 
-![version](https://img.shields.io/badge/version-1.27-f5c400?style=flat-square)
-![tests](https://img.shields.io/badge/tests-275%20passing-2ea44f?style=flat-square)
+![version](https://img.shields.io/badge/version-1.28-f5c400?style=flat-square)
+![tests](https://img.shields.io/badge/tests-283%20passing-2ea44f?style=flat-square)
 ![platform](https://img.shields.io/badge/macOS-Apple%20Silicon%20·%208%20GB%20is%20enough-111?style=flat-square)
+![cost](https://img.shields.io/badge/running%20cost-£0-111?style=flat-square)
 ![licence](https://img.shields.io/badge/licence-MIT-111?style=flat-square)
 
-![The studio library](docs/images/library.jpg)
+[**Set it up in 10 minutes →**](#setup-guide) &nbsp;·&nbsp; [See the tour](#a-quick-tour) &nbsp;·&nbsp; [How it works](#how-it-works)
+
+<sub>The videos above are real studio renders: fictional products on studio's own backdrop scenes, untouched.</sub>
 
 </div>
 
-## Why studio
+<br>
 
-- **Your footage, made into ads.** Point it at a folder of phone clips and product photos. Out come finished
-  9:16 videos (plus 4:5, 1:1 and 16:9 if you want them) with voiceover, word-synced captions, music and a call to action.
-- **An editor with taste.** Gemini watches every clip and cuts two versions; studio's own judge scores them on
-  the opener, the energy arc, shot quality and variety, and **learns from what you pick, finalise, delete and post**,
-  per brand.
-- **Your product, in any scene.** Cut a product out of any photo, even a busy one (name it: "black cap"),
-  and drop it into a lit, moving scene with real shadows, reflections and matched light.
-- **Looks expensive.** Film grades, halation, light leaks, depth-of-field camera moves, AI slow-mo, speed ramps,
-  eight caption looks (including words *behind* the subject), and sound design mastered to −14 LUFS.
-- **Private and free to run.** Everything renders on your Mac. No credits, no watermark, no subscription. Gemini's
-  free tier is optional; customers' footage stays local unless you say otherwise.
-- **Runs your little studio.** A dashboard you can open on your phone, an installable app, sign-ups with
-  Stripe billing, customers' footage in their own Google Drive, backups and self-cleaning storage.
+<table>
+<tr>
+<td width="33%" valign="top">
+
+**🎬 An editor with taste**<br>
+Two cuts per video, judged on the opener, the energy arc, shot quality and variety. It learns from what you
+keep, delete and post, per brand.
+
+</td>
+<td width="33%" valign="top">
+
+**🧴 Your product, anywhere**<br>
+One photo, even a busy one. SAM 3 finds the product by name, then studio lights it into a scene with a real
+shadow and reflection.
+
+</td>
+<td width="33%" valign="top">
+
+**🔤 Captions that know where to sit**<br>
+Eight looks, word-synced, emphasis on the words that sell, and placed off the product automatically. Never
+across your label.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+**🎞️ Looks expensive**<br>
+Film grades, halation, light leaks, depth-of-field moves, slow-mo, speed ramps, music that lifts at the peak,
+sound mastered to −14 LUFS.
+
+</td>
+<td valign="top">
+
+**🔒 Private and free to run**<br>
+Renders on your Mac with open models. No credits, no watermark, no subscription. Customers' footage stays local
+unless you say otherwise.
+
+</td>
+<td valign="top">
+
+**📱 Runs your little studio**<br>
+A dashboard on your phone, an installable app, client sign-ups with Stripe, Google Drive intake, backups, and
+storage that cleans itself.
+
+</td>
+</tr>
+</table>
+
+<div align="center">
+<br>
+<img src="docs/images/scene.gif" width="760" alt="A flat product photo becomes a lit, moving scene">
+<br><br>
+</div>
 
 ## A quick tour
+
+Every video for every brand, in one library: open it on your Mac or your phone.
+
+![The studio library](docs/images/library.jpg)
 
 ### 1 · Point it at your clips
 
@@ -47,8 +95,6 @@ Studio cuts the product out of a photo (SAM 3 finds it by name, even on a clutte
 the wrong thing), then builds a scene around it: lit from the scene's side, a real shadow from its own shape,
 a reflection on glossy floors, and the same grain as the background. Backgrounds come from a prompt (FastMetal,
 locally) or a studio set in your brand colour.
-
-<p align="center"><img src="docs/images/scene.jpg" width="560" alt="A product photo becomes a lit, moving scene"></p>
 
 ![Scenes](docs/images/scenes.jpg)
 
@@ -75,6 +121,10 @@ of edit you keep and your audience rewards.
 
 ## How it works
 
+<p align="center"><img src="docs/images/pipeline.svg" width="900" alt="studio pipeline: in, understand, edit, finish, out, and a learning loop"></p>
+
+<details><summary>The same thing, in more detail</summary>
+
 ```
 clips + photos ─▶ scan & score (sharpness · shake · exposure · motion · duplicates)
                ─▶ Gemini watches each clip: what's in it, its best moment, any problems
@@ -86,6 +136,8 @@ script ────────▶ voice (Kokoro) ─▶ shots matched to each l
                ─▶ Gemini reviews the cut and suggests swaps; studio keeps only the ones that score higher
                ─▶ every format · review page · your phone
 ```
+
+</details>
 
 ## Setup guide
 
@@ -334,6 +386,13 @@ position and size, then re-render just the captions. Brands that set `CAPTION_MO
 (`./install.sh --vfx`), which cuts the subject out of every frame on your Mac. Where the subject would hide more than
 about 40% of the words, they come in front for that moment, so they stay readable. Auto picks Behind for fashion
 brands once the model is in. `SUBJECT_LAYER=off` in a brand turns the subject layer off.
+
+**Placed off the product.** A look's position (low, mid, high…) is a starting point. Before the captions are drawn,
+studio maps where the product sits across the whole video (the subject matte when the model is in, otherwise a quick
+edge-and-contrast map) and moves the words to the band it covers least. The call-to-action box does the same. The
+look's own position is kept while the product leaves it mostly clear. `run.log` shows the numbers, for example
+`caption placement (picture): low 47%, midlow 45%, high 7%, mid 39% → high (was low)`. A position you choose
+yourself (Captions tab or `CAPTION_POSITION`) is never moved; `CAPTION_AUTOPLACE=0` turns it off for a brand.
 
 ## Scenes (your product in a generated world)
 

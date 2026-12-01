@@ -88,6 +88,7 @@ def apply(brand, look, position=None, scale=None):
         if f:
             ch["CAPTION_FONT"] = ch["CAPTION_FONT_HEAVY"] = f
     brand.values.update(ch)
+    brand.caption_pos_auto = not position                 # the look's position is a starting point; finish may move it
     return ch
 
 

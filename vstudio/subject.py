@@ -267,6 +267,60 @@ def enable_expr(windows):
     return "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in windows) or "0"
 
 
+CLEAR_OK = 0.10             # the look's own caption position is kept while the subject covers ≤10% of its band
+
+
+def busy_rows(main, n=8, long=256):
+    """No-model stand-in for the matte stats: per-row share of 'busy' pixels (edges, or far from the frame's own
+    background tone) at n frames spread over the video. Same shape as stats()['rows']; [] when it can't read."""
+    import cv2
+    import numpy as np
+    p = probe(main)
+    if not p or not p.get("has_video") or not p.get("duration"):
+        return []
+    W, H = int(p.get("width") or 1080), int(p.get("height") or 1920)
+    s = long / max(W, H)
+    w, h = max(2, int(W * s) // 2 * 2), max(2, int(H * s) // 2 * 2)
+    rate = n / max(0.5, float(p["duration"]))
+    r = subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-i", main, "-vf",
+                        f"fps={rate:.4f},scale={w}:{h}:flags=area,format=gray", "-f", "rawvideo", "-"],
+                       capture_output=True)
+    buf, size, rows = r.stdout, w * h, []
+    k = np.ones((5, 5), np.uint8)
+    for i in range(len(buf) // size):
+        f = np.frombuffer(buf[i * size:(i + 1) * size], np.uint8).reshape(h, w)
+        g = cv2.GaussianBlur(f, (0, 0), 1.2).astype(np.float32)
+        mag = cv2.magnitude(cv2.Sobel(g, cv2.CV_32F, 1, 0), cv2.Sobel(g, cv2.CV_32F, 0, 1))
+        busy = (mag > 48) | (np.abs(g - float(np.median(g))) > 38)
+        busy = cv2.morphologyEx(busy.astype(np.uint8), cv2.MORPH_CLOSE, k)
+        rr = busy.astype(np.float32).mean(axis=1)
+        rows.append([round(float(v), 3) for v in rr[:: max(1, h // 64)]])
+    return rows
+
+
+def band_cover(rows, band):
+    """Mean share of the caption band the subject (or busy picture) covers, over all frames."""
+    top, bot = band
+    vals = []
+    for r in rows or []:
+        a = int(top * len(r)); b = max(a + 1, int(bot * len(r)))
+        seg = r[a:b] or [0.0]
+        vals.append(sum(seg) / len(seg))
+    return sum(vals) / len(vals) if vals else 0.0
+
+
+def clear_position(rows, table, scale=1.0, prefer="low"):
+    """The caption position whose band the subject covers least. The look's own position (prefer) is kept while
+    it is clear enough, or nearly as clear as the best. → (position, {position: cover})."""
+    order = [prefer] + [p for p in ("low", "midlow", "high", "mid") if p != prefer and p in table]
+    if not rows or prefer not in table:
+        return prefer, {}
+    cover = {p: round(band_cover(rows, caption_band(table[p], scale)), 3) for p in order}
+    best = min(order, key=lambda p: (cover[p], order.index(p)))
+    keep = cover[prefer] <= max(CLEAR_OK, cover[best] + 0.04)
+    return (prefer if keep else best), cover
+
+
 def caption_band(y, scale=1.0):
     """Where the caption block sits: its centre (fraction of height) ± about two lines of huge type."""
     half = 0.075 * max(0.6, float(scale))

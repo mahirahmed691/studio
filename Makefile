@@ -9,7 +9,7 @@ test:               ## everything, including the end-to-end render (~1 min)
 
 test-fast:          ## unit tests only
 	$(PY) -W ignore -m unittest tests.test_v13 tests.test_studio.ConfigTests tests.test_studio.CaptionTests \
-	  tests.test_cleanup tests.test_streamline tests.test_productcut.Pieces tests.test_subject.Planning \
+	  tests.test_cleanup tests.test_streamline tests.test_placement tests.test_productcut.Pieces tests.test_subject.Planning \
 	  tests.test_subject.Windows tests.test_scenes.Prompts tests.test_scenes.Runner tests.test_gemini tests.test_editor
 
 lint:

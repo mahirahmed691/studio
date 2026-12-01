@@ -108,6 +108,38 @@ def _caption_y(brand, ctx):
     return table.get(pos, mod.POS_Y.get(pos, 0.78))
 
 
+def place_captions(main, brand, ctx):
+    """Move the captions off the product: when the position came from a look (or the brand left it empty), pick the
+    band the subject covers least — the subject matte when there is one, else a quick edge/contrast map."""
+    if brand.CAPTION_MODE == "off" or not brand.CAPTION_AUTOPLACE or brand.CAPTION_BEHIND:
+        return None
+    if not getattr(brand, "caption_pos_auto", not brand.CAPTION_POSITION):
+        return None
+    from . import subject
+    import importlib.util as _u
+    spec = _u.spec_from_file_location("captions_tool", os.path.join(ctx.root, "tools", "captions.py"))
+    mod = _u.module_from_spec(spec); spec.loader.exec_module(mod)
+    prefer = brand.CAPTION_POSITION or mod.MODES.get(brand.CAPTION_MODE, {}).get("pos", "low")
+    table = mod.SAFE.get(ctx.fmt, mod.POS_Y) if brand.SAFE_ZONES else mod.POS_Y
+    rows, how = [], "picture"
+    try:
+        root = getattr(ctx, "root", None) or brand.root
+        if subject.ready(root, brand):
+            matte = subject.build(main, ctx, root, log=ctx.log)
+            rows, how = (subject.stats(matte).get("rows") or [] if matte else []), "subject"
+        if not rows:
+            rows, how = subject.busy_rows(main), "picture"
+    except Exception as e:                                  # noqa: BLE001 — placement is a nicety, never a failure
+        ctx.log.write(f"caption placement skipped ({str(e).splitlines()[0][:80]})")
+        return None
+    pos, cover = subject.clear_position(rows, table, brand.CAPTION_SCALE, prefer)
+    ctx.log.write(f"caption placement ({how}): " + ", ".join(f"{k} {v:.0%}" for k, v in cover.items())
+                  + (f" → {pos} (was {prefer})" if pos != prefer else f" → keep {pos}"))
+    brand.values["CAPTION_POSITION"] = pos
+    ctx.cover_rows = rows                                   # the call-to-action uses the same map to stay off the product
+    return pos
+
+
 def _behind_plan(main, brand, ctx, dur):
     """{"matte", "enable"} to put the subject in front of the captions where the words stay readable; None if off."""
     from . import subject
@@ -133,21 +165,25 @@ def _behind_plan(main, brand, ctx, dur):
 
 
 def cta_y(brand, ctx, box_h):
-    """Where the call-to-action box goes (top, as a fraction of the height): 62% down unless the captions live
-    there, then the nearest clear spot inside the platform-safe middle of the frame. They show at the same time."""
-    spots = (0.62, 0.40, 0.30, 0.70)
-    if brand.CAPTION_MODE == "off":
-        return spots[0]
-    try:
-        cy = _caption_y(brand, ctx)
-    except Exception:                                        # noqa: BLE001
-        return spots[0]
-    half = 0.075 * max(0.6, float(brand.CAPTION_SCALE or 1.0)) + 0.02
-    lo, hi = cy - half, cy + half
-    for top in spots:
-        if top + box_h < lo or top > hi:
-            return top
-    return spots[1] if cy > 0.5 else spots[0]
+    """Where the call-to-action box goes (top, as a fraction of the height): clear of the caption band (they show at
+    the same time) and, when finish has mapped the picture, on the spot the product covers least. Without a map:
+    62% down unless the captions live there, then the nearest clear spot inside the platform-safe middle."""
+    spots = (0.62, 0.40, 0.30, 0.70, 0.76)                  # 0.76 still clears the app buttons at 9:16
+    clear = list(spots)
+    if brand.CAPTION_MODE != "off":
+        try:
+            cy = _caption_y(brand, ctx)
+            half = 0.075 * max(0.6, float(brand.CAPTION_SCALE or 1.0)) + 0.02
+            clear = [t for t in spots if t + box_h < cy - half or t > cy + half]
+        except Exception:                                    # noqa: BLE001
+            clear = list(spots)
+    if not clear:
+        return spots[1] if brand.CAPTION_MODE != "off" and _caption_y(brand, ctx) > 0.5 else spots[0]
+    rows = getattr(ctx, "cover_rows", None)
+    if rows:
+        from . import subject
+        return min(clear, key=lambda t: (round(subject.band_cover(rows, (t, t + box_h)), 2), clear.index(t)))
+    return clear[0]
 
 
 def make_cta_png(brand, ctx, path):
@@ -280,6 +316,8 @@ def finish(main, dst, v, words, brand, ctx, seed=0, music=None, intro=None, sfx=
     if brand.CAPTION_LANG == "ar":
         words = []                                       # Arabic only: the Arabic lines carry the captions
     behind = None
+    if words or ar:
+        place_captions(main, brand, ctx)
     if (words or ar) and brand.CAPTION_MODE != "off" and brand.CAPTION_BEHIND:
         behind = _behind_plan(main, brand, ctx, dur)
         if behind:

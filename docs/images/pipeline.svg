@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 420" width="980" height="420" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Inter,Helvetica,Arial,sans-serif">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0e0e12"/><stop offset="1" stop-color="#17141a"/></linearGradient>
+<marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#c9a24a"/></marker>
+<marker id="ar2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#b07aa0"/></marker></defs>
+<rect width="980" height="420" rx="18" fill="url(#bg)"/>
+<text x="490.0" y="40" text-anchor="middle" fill="#f2eee6" font-size="20" font-weight="700">How a video gets made</text>
+<rect x="18" y="70" width="168" height="232" rx="14" fill="#1b1b21" stroke="#8a8a96" stroke-opacity=".55"/>
+<rect x="18" y="70" width="168" height="34" rx="14" fill="#8a8a96" fill-opacity=".16"/>
+<text x="102.0" y="92" text-anchor="middle" fill="#8a8a96" font-size="12.5" font-weight="800" letter-spacing="1.6">IN</text>
+<circle cx="33" cy="128" r="3" fill="#8a8a96"/>
+<text x="43" y="132" fill="#dcd8d0" font-size="13">Phone clips</text>
+<circle cx="33" cy="174" r="3" fill="#8a8a96"/>
+<text x="43" y="178" fill="#dcd8d0" font-size="13">Product photos</text>
+<circle cx="33" cy="220" r="3" fill="#8a8a96"/>
+<text x="43" y="224" fill="#dcd8d0" font-size="13">Brand kit</text>
+<circle cx="33" cy="266" r="3" fill="#8a8a96"/>
+<text x="43" y="270" fill="#dcd8d0" font-size="13">A script, or none</text>
+<line x1="189" y1="186" x2="209" y2="186" stroke="#c9a24a" stroke-width="2" marker-end="url(#ar)"/>
+<rect x="212" y="70" width="168" height="232" rx="14" fill="#1b1b21" stroke="#c9a24a" stroke-opacity=".55"/>
+<rect x="212" y="70" width="168" height="34" rx="14" fill="#c9a24a" fill-opacity=".16"/>
+<text x="296.0" y="92" text-anchor="middle" fill="#c9a24a" font-size="12.5" font-weight="800" letter-spacing="1.6">UNDERSTAND</text>
+<circle cx="227" cy="128" r="3" fill="#c9a24a"/>
+<text x="237" y="132" fill="#dcd8d0" font-size="13">Scan &amp; score every</text>
+<text x="237" y="148" fill="#dcd8d0" font-size="13">clip</text>
+<circle cx="227" cy="174" r="3" fill="#c9a24a"/>
+<text x="237" y="178" fill="#dcd8d0" font-size="13">Gemini watches the</text>
+<text x="237" y="194" fill="#dcd8d0" font-size="13">footage</text>
+<circle cx="227" cy="220" r="3" fill="#c9a24a"/>
+<text x="237" y="224" fill="#dcd8d0" font-size="13">SAM 3 cuts out the</text>
+<text x="237" y="240" fill="#dcd8d0" font-size="13">product</text>
+<circle cx="227" cy="266" r="3" fill="#c9a24a"/>
+<text x="237" y="270" fill="#dcd8d0" font-size="13">Scenes: relit,</text>
+<text x="237" y="286" fill="#dcd8d0" font-size="13">shadow, reflection</text>
+<line x1="383" y1="186" x2="403" y2="186" stroke="#c9a24a" stroke-width="2" marker-end="url(#ar)"/>
+<rect x="406" y="70" width="168" height="232" rx="14" fill="#1b1b21" stroke="#e0b85a" stroke-opacity=".55"/>
+<rect x="406" y="70" width="168" height="34" rx="14" fill="#e0b85a" fill-opacity=".16"/>
+<text x="490.0" y="92" text-anchor="middle" fill="#e0b85a" font-size="12.5" font-weight="800" letter-spacing="1.6">EDIT</text>
+<circle cx="421" cy="128" r="3" fill="#e0b85a"/>
+<text x="431" y="132" fill="#dcd8d0" font-size="13">Voiceover (Kokoro)</text>
+<circle cx="421" cy="174" r="3" fill="#e0b85a"/>
+<text x="431" y="178" fill="#dcd8d0" font-size="13">Shots matched to</text>
+<text x="431" y="194" fill="#dcd8d0" font-size="13">each line</text>
+<circle cx="421" cy="220" r="3" fill="#e0b85a"/>
+<text x="431" y="224" fill="#dcd8d0" font-size="13">Cuts on pauses &amp;</text>
+<text x="431" y="240" fill="#dcd8d0" font-size="13">beats</text>
+<circle cx="421" cy="266" r="3" fill="#e0b85a"/>
+<text x="431" y="270" fill="#dcd8d0" font-size="13">Edit tournament +</text>
+<text x="431" y="286" fill="#dcd8d0" font-size="13">taste</text>
+<line x1="577" y1="186" x2="597" y2="186" stroke="#c9a24a" stroke-width="2" marker-end="url(#ar)"/>
+<rect x="600" y="70" width="168" height="232" rx="14" fill="#1b1b21" stroke="#d98a4a" stroke-opacity=".55"/>
+<rect x="600" y="70" width="168" height="34" rx="14" fill="#d98a4a" fill-opacity=".16"/>
+<text x="684.0" y="92" text-anchor="middle" fill="#d98a4a" font-size="12.5" font-weight="800" letter-spacing="1.6">FINISH</text>
+<circle cx="615" cy="128" r="3" fill="#d98a4a"/>
+<text x="625" y="132" fill="#dcd8d0" font-size="13">Film grade &amp;</text>
+<text x="625" y="148" fill="#dcd8d0" font-size="13">effects</text>
+<circle cx="615" cy="174" r="3" fill="#d98a4a"/>
+<text x="625" y="178" fill="#dcd8d0" font-size="13">Captions placed off</text>
+<text x="625" y="194" fill="#dcd8d0" font-size="13">the product</text>
+<circle cx="615" cy="220" r="3" fill="#d98a4a"/>
+<text x="625" y="224" fill="#dcd8d0" font-size="13">Music lifts at the</text>
+<text x="625" y="240" fill="#dcd8d0" font-size="13">peak</text>
+<circle cx="615" cy="266" r="3" fill="#d98a4a"/>
+<text x="625" y="270" fill="#dcd8d0" font-size="13">CTA · mastered to</text>
+<text x="625" y="286" fill="#dcd8d0" font-size="13">−14 LUFS</text>
+<line x1="771" y1="186" x2="791" y2="186" stroke="#c9a24a" stroke-width="2" marker-end="url(#ar)"/>
+<rect x="794" y="70" width="168" height="232" rx="14" fill="#1b1b21" stroke="#b07aa0" stroke-opacity=".55"/>
+<rect x="794" y="70" width="168" height="34" rx="14" fill="#b07aa0" fill-opacity=".16"/>
+<text x="878.0" y="92" text-anchor="middle" fill="#b07aa0" font-size="12.5" font-weight="800" letter-spacing="1.6">OUT</text>
+<circle cx="809" cy="128" r="3" fill="#b07aa0"/>
+<text x="819" y="132" fill="#dcd8d0" font-size="13">9:16 · 4:5 · 1:1 ·</text>
+<text x="819" y="148" fill="#dcd8d0" font-size="13">16:9</text>
+<circle cx="809" cy="174" r="3" fill="#b07aa0"/>
+<text x="819" y="178" fill="#dcd8d0" font-size="13">Review page</text>
+<circle cx="809" cy="220" r="3" fill="#b07aa0"/>
+<text x="819" y="224" fill="#dcd8d0" font-size="13">Your phone</text>
+<circle cx="809" cy="266" r="3" fill="#b07aa0"/>
+<text x="819" y="270" fill="#dcd8d0" font-size="13">Posted</text>
+<path d="M878.0 306 C878.0 360 490.0 360 490.0 310" fill="none" stroke="#b07aa0" stroke-width="2" stroke-dasharray="5 5" marker-end="url(#ar2)"/>
+<text x="684.0" y="386" text-anchor="middle" fill="#cfa6c3" font-size="13" font-weight="600">learns from what you keep, delete and post · per brand</text>
+</svg>
