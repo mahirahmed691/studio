@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.28.2
+
+- The brand buttons on Library, Results and Brands are now one **brand dropdown** (`> BRAND  All brands ▾`): it stays one line however many brands you have, and on a phone it opens the phone's own picker. Real brands come first; edit folders are grouped under "Edits".
+- Fixed: two edit folders could both be labelled "My edits". Yours is still "My edits"; other people's read "Edits · name".
+
 ## 1.28.1
 
 - **A proper phone layout** for the dashboard and installed app:

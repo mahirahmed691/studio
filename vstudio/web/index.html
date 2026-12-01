@@ -457,6 +457,17 @@ body:not(.customer) .cust-only{display:none!important}
   .tabbar a,.tabbar button{white-space:nowrap}
 }
 @media(max-width:680px) and (prefers-reduced-motion:reduce){.btn:active,.opt:active,.run:active .cov{transform:none}}
+/* brand switcher: a labelled dropdown in the terminal skin */
+.bpick{display:inline-flex;align-items:stretch;border:1px solid var(--line2);background:var(--panel);border-radius:var(--r);overflow:hidden;max-width:100%;height:36px}
+.bpick span{display:flex;align-items:center;white-space:nowrap;padding:0 10px;font:600 10.5px var(--mono);text-transform:uppercase;letter-spacing:1px;color:var(--faint);
+  background:var(--panel2);border-right:1px solid var(--line2)}
+.bpick span:before{content:">";color:#ffd60a;margin-right:6px}[data-theme=light] .bpick span:before{color:#b89600}
+.bpick select{appearance:none;-webkit-appearance:none;border:0;background-color:transparent;color:var(--ink);font:600 13px var(--mono);cursor:pointer;
+  padding:0 34px 0 12px;min-width:150px;max-width:100%;text-overflow:ellipsis;
+  background-image:linear-gradient(45deg,transparent 50%,var(--ink) 50%),linear-gradient(135deg,var(--ink) 50%,transparent 50%);
+  background-position:calc(100% - 17px) 50%,calc(100% - 12px) 50%;background-size:5px 5px;background-repeat:no-repeat}
+.bpick:hover,.bpick:focus-within{border-color:#ffd60a}.bpick select:focus{outline:none}
+@media(max-width:680px){.bpick{height:42px;width:100%}.bpick select{flex:1;font-size:16px}.filters>.bpick{grid-column:1/-1}}
 </style>
 </head>
 <body>
@@ -602,7 +613,18 @@ const dur = s => s == null ? "–" : s < 60 ? Math.round(s) + "s" : Math.floor(s
 const num = n => n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(n ?? 0);
 const cap = s => String(s || "").replace(/^./, c => c.toUpperCase());
 const isEdit = b => b === "my-edits" || String(b || "").startsWith("edits-");
-const bname = b => isEdit(b) ? "My edits" : cap(b);                 // a brand as people should read it
+const bname = b => {                                                  // a brand as people should read it
+  if (!isEdit(b)) return cap(b);
+  const who = b === "my-edits" ? "" : String(b).slice(6);
+  return !who || who === ME.user ? "My edits" : `Edits · ${who}`;
+};
+// one brand switcher everywhere: a native dropdown (the phone's own picker), real brands first, edit folders grouped
+const brandPick = (id, list, cur, all = null) => {
+  const opt = b => `<option value="${esc(b)}" ${b === cur ? "selected" : ""}>${esc(bname(b))}</option>`;
+  const real = list.filter(b => !isEdit(b)), edits = list.filter(isEdit).sort((x, y) => (bname(y) === "My edits") - (bname(x) === "My edits"));
+  return `<label class="bpick"><span>brand</span><select id="${id}">${all !== null ? `<option value="${esc(all)}" ${cur === all ? "selected" : ""}>All brands</option>` : ""}
+    ${real.map(opt).join("")}${edits.length ? `<optgroup label="Edits">${edits.map(opt).join("")}</optgroup>` : ""}</select></label>`;
+};
 const realBrands = () => STATE.brands.filter(b => !isEdit(b));
 const runDate = r => { const m = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})/.exec(r || ""); return m ? new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]).toLocaleString("en-GB", {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}) : r; };
 
@@ -759,7 +781,7 @@ function library() {
       <div class="stat"><b>${best ? best.toFixed(1) : "–"}</b><span>best hook score</span></div>
     </div>
     <div class="filters">
-      <div class="seg" id="bf">${["all", ...STATE.brands].map(b => `<button data-b="${esc(b)}" class="${filters.brand === b ? "on" : ""}">${esc(b === "all" ? "All" : bname(b))}</button>`).join("")}</div>
+      ${brandPick("bf", STATE.brands, filters.brand, "all")}
       <input class="search" id="q" placeholder="Search hooks…" value="${esc(filters.q)}">
       <label class="switch small muted"><input type="checkbox" id="dr" ${filters.drafts ? "checked" : ""}><i></i>Drafts</label>
       <select class="search" id="sort" style="min-width:0;width:auto">${[["new", "newest"], ["old", "oldest"], ["hook", "best hook"], ["picked", "picked first"]]
@@ -823,7 +845,7 @@ function library() {
     toast(`Deleted ${ids.length}${errs.length ? ` · ${errs.length} skipped (${errs[0]})` : ""}`, !!errs.length && !ids.length, ids.length ? {label: "Undo", fn: () => undo(ids)} : null);
     library();
   };
-  $$("#bf button").forEach(b => b.onclick = () => { filters.brand = b.dataset.b; saveFilters(); $$("#bf button").forEach(x => x.classList.toggle("on", x === b)); draw(); });
+  $("#bf").onchange = e => { filters.brand = e.target.value; saveFilters(); draw(); };
   $("#q").oninput = e => { filters.q = e.target.value; draw(); };
   $("#dr").onchange = e => { filters.drafts = e.target.checked; saveFilters(); draw(); };
   $("#sort").onchange = e => { filters.sort = e.target.value; saveFilters(); draw(); };
@@ -1342,7 +1364,7 @@ async function insights(brand) {
   setTimeout(tasteCard, 0);
   main.innerHTML = `
     <div class="top"><div><h1><span class="serif">Results</span></h1><div class="sub">What you posted and what worked. Log results from any video's <b>Results</b> tab.</div></div>
-      <div class="seg" id="ib">${["", ...STATE.brands].map(b => `<button data-b="${esc(b)}" class="${b === brand ? "on" : ""}">${b ? esc(bname(b)) : "All"}</button>`).join("")}</div></div>
+      ${brandPick("ib", STATE.brands, brand || "", "")}</div>
     ${ME.role !== "customer" ? `<div class="card" id="taste" style="margin-bottom:18px"><div class="small faint">reading your taste…</div></div>` : ""}
     ${T.posts ? `
     <div class="stats"><div class="stat"><b>${T.posts}</b><span>posts logged</span></div><div class="stat"><b>${num(T.views)}</b><span>total views</span></div>
@@ -1355,7 +1377,7 @@ async function insights(brand) {
       ${I.top.map(t => `<tr><td>${esc(t.opening)}</td><td>${num(t.views)}</td><td>${t.engagement}</td><td class="muted">${esc(t.angle || "")}</td><td class="muted">${esc(t.platform)}</td>
         <td><a href="#/run/${encodeURIComponent(t.brand)}/${encodeURIComponent(t.run)}/${encodeURIComponent(t.variation)}">open</a></td></tr>`).join("")}</tbody></table></div>`
     : `<div class="empty"><b>No results logged yet</b>Post a video, then open it in the <a href="#/">Library</a> and add its numbers under <b>Results</b>.<br>After a few posts you'll see which hooks, styles and formats win — and new scripts learn from them.</div>`}`;
-  $$("#ib button").forEach(b => b.onclick = () => insights(b.dataset.b));
+  $("#ib").onchange = e => insights(e.target.value);
 }
 
 // ───────────────────────────────────── brands
@@ -1432,7 +1454,7 @@ async function brands(name) {
   };
   main.innerHTML = `
     <div class="top"><div><h1><span class="serif">Brands</span></h1><div class="sub">Settings are saved to <span class="kbd">brands/${esc(name)}.env</span> — still hand-editable, and versioned in git.</div></div>
-      <div class="seg" id="bs">${STATE.brands.filter(b => !isEdit(b) || b === name).map(b => `<button data-b="${esc(b)}" class="${b === name ? "on" : ""}">${esc(bname(b))}</button>`).join("")}</div>
+      ${brandPick("bs", STATE.brands.filter(b => !isEdit(b) || b === name), name)}
       <a class="btn sm" href="#/welcome" title="Set up a new brand from its website">+ new brand</a></div>
     ${B.error ? `<div class="card" style="border-color:var(--bad-line);color:var(--bad);margin-bottom:14px">${esc(B.error)}</div>` : ""}
     ${B.warnings.length ? `<div class="card" style="margin-bottom:14px">${B.warnings.map(w => `<div class="small" style="color:var(--warn)">⚠ ${esc(w)}</div>`).join("")}</div>` : ""}
@@ -1442,7 +1464,7 @@ async function brands(name) {
     <div class="form" style="max-width:none">${B.groups.map((g, gi) => `<div class="sect"><h3>${esc(g.title)}</h3><div class="kv">
       ${g.fields.map(f => `<div class="f" data-f="${f.key}"><label>${esc(cap(f.key.toLowerCase().replace(/_/g, " ")))}<code>${f.key}</code>${f.set ? "" : `<span class="faint small">· default</span>`}</label>${input(f)}
         ${f.hint ? `<div class="hint">${esc(f.hint)}</div>` : ""}</div>`).join("")}</div></div>`).join("")}</div>`;
-  $$("#bs button").forEach(b => b.onclick = () => location.hash = "#/brands/" + encodeURIComponent(b.dataset.b));
+  $("#bs").onchange = e => location.hash = "#/brands/" + encodeURIComponent(e.target.value);
   if (PHONE.matches) {                                     // phones: one section open at a time, tap a heading to switch
     const sects = $$(".form .sect");
     sects.forEach((sc, i) => { sc.classList.add("fold"); if (i) sc.classList.add("shut");
