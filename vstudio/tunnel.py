@@ -49,7 +49,7 @@ def setup(root, hostname, name="studio", say=print):
         if p.returncode != 0 or not os.path.exists(cert):
             raise RuntimeError("Cloudflare sign-in didn't finish. If the domain isn't in your list, its DNS isn't on "
                                "Cloudflare yet: add the site at dash.cloudflare.com and switch the nameservers first")
-    tunnels = json.loads(_run([cf, "tunnel", "list", "--output", "json"]).stdout or "[]")
+    tunnels = json.loads(_run([cf, "tunnel", "list", "--output", "json"]).stdout or "null") or []   # a new account prints "null"
     t = next((x for x in tunnels if x.get("name") == name), None)          # the list leaves out deleted tunnels
     if t:
         say(f"using your existing tunnel '{name}' ({t['id'][:8]}…)")

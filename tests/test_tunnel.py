@@ -15,7 +15,7 @@ FAKE = r'''#!/bin/sh
 echo "$@" >> "$LOG"
 case "$1 $2" in
   "tunnel login") mkdir -p "$HOME/.cloudflared"; echo cert > "$HOME/.cloudflared/cert.pem";;
-  "tunnel list") if [ -f "$HOME/made" ]; then echo '[{"id":"6ff42ae2-765d-4adf-8112-31c55c1551ef","name":"studio"}]'; else echo '[]'; fi;;
+  "tunnel list") if [ -f "$HOME/made" ]; then echo '[{"id":"6ff42ae2-765d-4adf-8112-31c55c1551ef","name":"studio"}]'; else echo 'null'; fi;;
   "tunnel create") touch "$HOME/made"; echo "Created tunnel studio with id 6ff42ae2-765d-4adf-8112-31c55c1551ef";;
   "tunnel route") echo "Added CNAME";;
 esac

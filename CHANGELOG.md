@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.12.1
+
+- Fix: `./studio tunnel setup` crashed on a Cloudflare account with no tunnels yet (cloudflared prints `null`, not `[]`).
+
 ## 1.12.0
 
 - **Your own address:** `./studio tunnel setup studio.yourdomain.co.uk` signs in to Cloudflare, creates (or reuses) a tunnel, points the hostname at it and saves it. After that, `./studio serve --tunnel` uses it automatically (the named tunnel is pointed straight at the dashboard, so there's no config.yml), and invite links default to it.
