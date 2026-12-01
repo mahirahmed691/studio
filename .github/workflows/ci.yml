@@ -17,14 +17,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with: { python-version: "3.12" }
       - run: pip install "ruff>=0.6"
       - run: ruff check .
       - name: shell scripts parse
         run: for f in studio install.sh setup-voice.sh make-video.sh; do bash -n "$f"; done
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with: { node-version: "22" }
       - name: dashboard JavaScript parses
         run: |
@@ -46,8 +46,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
           cache: pip
@@ -92,7 +92,7 @@ jobs:
       - name: dependency snapshot
         if: always()
         run: python -m pip freeze > pip-freeze-${{ matrix.os }}-${{ matrix.python }}.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: pip-freeze-${{ matrix.os }}-${{ matrix.python }}
