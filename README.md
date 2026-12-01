@@ -169,6 +169,13 @@ works for them). They watch and comment without an account, and each comment is 
 appear in the video's Comments tab, where you can jump to the moment, reply and tick them off. **Before / after**
 shows your raw clip against the finished frame.
 
+## Just an edit (no brand)
+
+On New video choose **Just an edit** for a personal video: your clips cut to music with captions, in a vibe
+(Chill, Hype, Cinematic, Nostalgic) and a length (15–60 s). No brand setup, logo or call to action; the captions are
+written about what's in the clips, like you'd caption your own post. Voiceover is optional. They live under
+**My edits** in the library.
+
 ## Cinematic effects
 
 ```bash

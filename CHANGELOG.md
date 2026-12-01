@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.16.0
+
+- **Just an edit:** New video now asks **Brand ad** or **Just an edit**. An edit needs no brand: each account gets its own "My edits" space automatically (customers each their own, private). It keeps captions, music, the look, effects and sound design, and drops the logo, call to action, intro and end card.
+- **Vibes:** Chill, Hype, Cinematic, Nostalgic set the grade, music mood, how hard cuts hit the beat, caption style and sound level. Length 15/20/30/60 s. **Voiceover** is off by default (captions + music); tick it to have the captions read out.
+- Captions for edits are written like people caption their own videos, from what's actually in the clips: first person, casual, no selling, no invented places or names. Or write your own.
+- `./studio render … --set KEY=VALUE` changes one setting for one render (repeatable).
+- New customers land on New video (Just an edit) instead of being sent to brand setup; brand setup has a "Not a brand? Just edit your own clips" link.
+
 ## 1.15.3
 
 - Fix: Brands showed "not found: 'undefined'" for an account with no brand yet (a new customer). It now says there's no brand yet with a Set up my brand button, and new customers are taken to brand setup once, wherever they land first.

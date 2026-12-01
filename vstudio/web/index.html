@@ -521,6 +521,9 @@ const ago = t => { const s = Date.now() / 1000 - t; if (s < 60) return "just now
 const dur = s => s == null ? "–" : s < 60 ? Math.round(s) + "s" : Math.floor(s / 60) + "m " + String(Math.round(s % 60)).padStart(2, "0") + "s";
 const num = n => n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(n ?? 0);
 const cap = s => String(s || "").replace(/^./, c => c.toUpperCase());
+const isEdit = b => b === "my-edits" || String(b || "").startsWith("edits-");
+const bname = b => isEdit(b) ? "My edits" : cap(b);                 // a brand as people should read it
+const realBrands = () => STATE.brands.filter(b => !isEdit(b));
 const runDate = r => { const m = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})/.exec(r || ""); return m ? new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]).toLocaleString("en-GB", {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}) : r; };
 
 async function refresh() {
@@ -551,9 +554,9 @@ async function route() {
   $$("#nav a").forEach(a => a.classList.toggle("on", a.dataset.r === here));
   $$("#tabbar [data-r]").forEach(a => a.classList.toggle("on", a.dataset.r === here || (a.dataset.r === "more" && ["insights", "system", "account"].includes(here))));
   await refresh();
-  const onlyExample = STATE.brands.filter(b => b !== "example").length === 0;
+  const onlyExample = STATE.brands.filter(b => b !== "example").length === 0 && !STATE.runs.length;
   let seen = false; try { seen = sessionStorage.getItem("studio.welcomed") || localStorage.getItem("studio.welcome.done"); } catch (e) {}
-  if (onlyExample && !seen && (r === "library" || (ME.role === "customer" && ["new", "brands"].includes(r) && !HQ.get("drive"))) && !location.hash.includes("library")) {
+  if (onlyExample && !seen && (r === "library" || (ME.role === "customer" && r === "brands" && !HQ.get("drive"))) && !location.hash.includes("library")) {
     try { sessionStorage.setItem("studio.welcomed", "1"); } catch (e) {}
     location.hash = "#/welcome"; return; }
   (routes[r] || library)(...rest);
@@ -589,7 +592,7 @@ function library() {
       <div class="stat"><b>${best ? best.toFixed(1) : "–"}</b><span>best hook score</span></div>
     </div>
     <div class="filters">
-      <div class="seg" id="bf">${["all", ...STATE.brands].map(b => `<button data-b="${esc(b)}" class="${filters.brand === b ? "on" : ""}">${esc(cap(b))}</button>`).join("")}</div>
+      <div class="seg" id="bf">${["all", ...STATE.brands].map(b => `<button data-b="${esc(b)}" class="${filters.brand === b ? "on" : ""}">${esc(b === "all" ? "All" : bname(b))}</button>`).join("")}</div>
       <input class="search" id="q" placeholder="Search hooks…" value="${esc(filters.q)}">
       <label class="switch small muted"><input type="checkbox" id="dr" ${filters.drafts ? "checked" : ""}><i></i>Drafts</label>
       <select class="search" id="sort" style="min-width:0;width:auto">${[["new", "newest"], ["old", "oldest"], ["hook", "best hook"], ["picked", "picked first"]]
@@ -619,7 +622,7 @@ function library() {
             ${r.best_hook ? `<span class="chip gold">hook ${r.best_hook.toFixed(1)}</span>` : ""}${r.formats.length > 1 ? `<span class="chip blue">${r.formats.length} formats</span>` : ""}
             ${r.lang && r.lang !== "en" ? `<span class="chip">عربي</span>` : ""}${r.legacy ? `<span class="chip">older</span>` : ""}</div>
           <div class="first">${esc(r.first)}</div></div>
-        <div class="meta"><b>${esc(r.brand)}</b><span>${r.ok}/${r.variations} · ${esc(ago(r.time))}</span></div></div>`).join("")}</div>`
+        <div class="meta"><b>${esc(bname(r.brand))}</b><span>${r.ok}/${r.variations} · ${esc(ago(r.time))}</span></div></div>`).join("")}</div>`
       : `<div class="empty"><b>${runs.length ? "Nothing matches" : "No videos found"}</b>${runs.length ? "Try another brand or search, or switch Drafts on."
           : STATE.customer ? `Your videos will show up here. <a href="#/new">Make your first one ▸</a>` : `Looking in:<br>${(STATE.libraries || []).map(l => `<span class="kbd">${esc(l)}</span>`).join("<br>")}<br><br>
              Videos made before the move live in your old folder — show them with<br><span class="kbd">./studio serve --library ~/MoneyPrinterTurbo/output</span>
@@ -663,16 +666,26 @@ function library() {
 // ───────────────────────────────────── new video
 function newVideo() {
   let fromGuide = null; try { fromGuide = sessionStorage.getItem("studio.guide.brand"); } catch (e) {}
-  const F = {brand: fromGuide && STATE.brands.includes(fromGuide) ? fromGuide : STATE.brands.includes("honey") ? "honey" : STATE.brands[0], count: 3, draft: read("studio.draft", "1") === "1", formats: [], lang: "", sfx: "", captions: "",
+  const RB = realBrands();
+  const F = {kind: HQ.get("mode") === "edit" || (!fromGuide && (read("studio.kind", "") === "edit" || (ME.role === "customer" && !RB.length))) ? "edit" : "ad",
+             vibe: read("studio.vibe", "chill"), length: +read("studio.length", "20"), voiceover: false,
+             brand: fromGuide && RB.includes(fromGuide) ? fromGuide : RB.includes("honey") ? "honey" : RB[0], count: 3, draft: read("studio.draft", "1") === "1", formats: [], lang: "", sfx: "", captions: "",
              candidates: 8, look: "", vfx: "", clips: localStorage.getItem("studio.clips") || "", upload: null, script: "", no_intro: false, no_outro: false, no_direct: false, no_vision: false};
   const opt = (k, v, title, sub) => `<div class="opt ${F[k] === v ? "on" : ""}" data-k="${k}" data-v="${esc(v)}"><b>${title}</b>${sub ? `<span>${sub}</span>` : ""}</div>`;
   main.innerHTML = `
-    <div class="top"><div><h1><span class="serif">New video</span></h1><div class="sub">Pick a brand, ${ME.role === "customer" ? "upload your clips" : "point at your clips"}, choose the outputs.</div></div></div>
+    <div class="top"><div><h1><span class="serif">New video</span></h1><div class="sub" id="nvsub"></div></div></div>
     ${planBanner()}
-    ${ME.role === "customer" && !STATE.brands.length ? `<div class="empty"><b>Make your brand first</b>It takes a minute: paste your website and studio picks up your logo, colours and voice. <a href="#/welcome">Start ▸</a></div>` : ""}
+    <div class="seg" id="kind" style="margin-bottom:16px"><button data-k="ad">Brand ad</button><button data-k="edit">Just an edit</button></div>
     ${fromGuide ? `<div class="live" style="cursor:default;margin-bottom:18px"><b>step 2 of 2</b><span class="muted">Add a few clips of your product (10–30 seconds each is plenty), then press Render. Your first draft takes a few minutes.</span></div>` : ""}
     <div class="form">
-      <div class="sect"><h3>1 · Brand</h3><div class="opts" id="brands">${STATE.brands.map(b => opt("brand", b, cap(b), "")).join("")}</div></div>
+      <div class="sect" id="s-brand"><h3>1 · Brand</h3>${RB.length ? `<div class="opts" id="brands">${RB.map(b => opt("brand", b, cap(b), "")).join("")}</div>`
+        : `<div class="small muted">No brand yet. <a href="#/welcome">Set one up</a> (about a minute), or switch to <b>Just an edit</b> above.</div>`}</div>
+      <div class="sect" id="s-vibe"><h3>1 · Vibe</h3>
+        <div class="opts">${opt("vibe", "chill", "Chill", "warm, easy, soft cuts")}${opt("vibe", "hype", "Hype", "punchy colour, hits on the beat")}${opt("vibe", "cinematic", "Cinematic", "film look, moody music")}${opt("vibe", "nostalgic", "Nostalgic", "faded film, gentle")}</div>
+        <div class="row" style="margin-top:12px"><label class="small muted" style="width:120px">Length</label>
+          <div class="seg" id="len">${[15, 20, 30, 60].map(n => `<button data-n="${n}" class="${n === F.length ? "on" : ""}">${n}s</button>`).join("")}</div></div>
+        <div class="row" style="margin-top:8px"><label class="switch"><input type="checkbox" id="vo"><i></i>Voiceover (read the captions out)</label></div>
+        <div class="small faint">Captions and music either way · no logo, no call to action</div></div>
       <div class="sect"><h3>2 · Footage</h3>
         <div class="field team-only"><label>Clips folder on the studio Mac</label><input class="in" id="clips" placeholder="~/Desktop/clips" value="${esc(F.clips)}"><div class="hint" id="uphint">Or upload them below.</div></div>
         <div class="team-only"><div class="drop" id="drop" role="button" tabindex="0">Tap to choose videos or photos, or drop them here<div class="files" id="files"></div></div>
@@ -680,8 +693,8 @@ function newVideo() {
         <div class="field" id="earlier" hidden><label>Or reuse an earlier upload</label><select class="in" id="prev"></select></div></div>
         <div class="cust-only" id="gd"><div class="small muted">loading…</div></div>
       </div>
-      <div class="sect"><h3>3 · Script</h3>
-        <div class="opts">${opt("mode", "ai", "AI writes it", "hook tournament picks the best")}${opt("mode", "own", "My script", "one or more, separated by ---")}</div>
+      <div class="sect"><h3>3 · <span id="s-script">Script</span></h3>
+        <div class="opts">${opt("mode", "ai", `<span data-ad>AI writes it</span><span data-edit>AI writes the captions</span>`, `<span data-ad>hook tournament picks the best</span><span data-edit>from what's in your clips</span>`)}${opt("mode", "own", `<span data-ad>My script</span><span data-edit>My own captions</span>`, "one line per shot · more versions: separate with ---")}</div>
         <div id="scriptbox" hidden><textarea class="in" id="script" placeholder="Most honey in UK shops isn't what you think.&#10;This is raw Libyan thyme honey.&#10;…&#10;---&#10;Second script…"></textarea></div>
         <div id="tourn" class="row"><label class="small muted" style="width:170px">Scripts to write and judge</label><input type="range" min="0" max="16" value="8" id="cand" style="width:220px"><b id="candv">8</b><span class="small faint">0 = no tournament</span></div>
       </div>
@@ -701,10 +714,17 @@ function newVideo() {
     </div>`;
   F.mode = "ai";
   const sync = () => {
+    const ed = F.kind === "edit";
+    $$("#kind button").forEach(b => b.classList.toggle("on", b.dataset.k === F.kind));
+    $("#s-brand").hidden = ed; $("#s-vibe").hidden = !ed;
+    $$("[data-ad]", main).forEach(x => x.hidden = ed); $$("[data-edit]", main).forEach(x => x.hidden = !ed);
+    $("#s-script").textContent = ed ? "Captions" : "Script";
+    $("#nvsub").textContent = ed ? "Your own clips, cut to music with captions. No brand needed."
+      : `Pick a brand, ${ME.role === "customer" ? "choose your clips" : "point at your clips"}, choose the outputs.`;
     $$(".opt[data-k]").forEach(o => o.classList.toggle("on", String(F[o.dataset.k]) === o.dataset.v));
-    $("#scriptbox").hidden = F.mode !== "own"; $("#tourn").hidden = F.mode !== "ai";
+    $("#scriptbox").hidden = F.mode !== "own"; $("#tourn").hidden = F.mode !== "ai" || ed;
     $$("#fmts .opt").forEach(o => o.classList.toggle("on", F.formats.includes(o.dataset.f)));
-    const parts = ["./studio render", F.brand, F.drive ? "(from Google Drive)" : F.upload ? "(uploaded clips)" : (F.clips || "<clips>"), "-n", F.count];
+    const parts = ["./studio render", ed ? `(my edits · ${F.vibe})` : F.brand, F.drive ? "(from Google Drive)" : F.upload ? "(uploaded clips)" : (F.clips || "<clips>"), "-n", F.count];
     if (F.draft) parts.push("--draft"); if (F.formats.length) parts.push("--formats", F.formats.join(","));
     if (F.lang) parts.push("--lang", F.lang); if (F.look) parts.push("--look", F.look); if (F.vfx) parts.push("--vfx", F.vfx); if (F.sfx) parts.push("--sfx", F.sfx); if (F.captions) parts.push("-c", F.captions);
     if (F.mode === "ai") parts.push("--candidates", F.candidates);
@@ -720,6 +740,10 @@ function newVideo() {
   };
   $(".form").addEventListener("click", e => { const o = e.target.closest(".opt[data-k]"); if (o) { F[o.dataset.k] = o.dataset.v; sync(); }
     const f = e.target.closest("#fmts .opt"); if (f) { const v = f.dataset.f; F.formats = F.formats.includes(v) ? F.formats.filter(x => x !== v) : [...F.formats, v]; sync(); } });
+  $$("#kind button").forEach(b => b.onclick = () => { F.kind = b.dataset.k; store("studio.kind", F.kind); sync(); });
+  $$("#len button").forEach(b => b.onclick = () => { F.length = +b.dataset.n; store("studio.length", String(F.length));
+    $$("#len button").forEach(x => x.classList.toggle("on", x === b)); sync(); });
+  $("#vo").onchange = e => { F.voiceover = e.target.checked; };
   $$("#cnt button").forEach(b => b.onclick = () => { F.count = +b.dataset.n; $$("#cnt button").forEach(x => x.classList.toggle("on", x === b)); sync(); });
   $("#draft").onchange = e => { F.draft = e.target.checked; store("studio.draft", F.draft ? "1" : "0"); sync(); };
   $("#cand").oninput = e => { F.candidates = +e.target.value; $("#candv").textContent = F.candidates; sync(); };
@@ -760,7 +784,10 @@ function newVideo() {
     $("#prev").onchange = e => { F.upload = e.target.value || null; if (F.upload) { $("#clips").value = ""; F.clips = ""; $("#files").innerHTML = ""; } sync(); };
   }).catch(() => {});
   $("#go").onclick = async () => {
-    const body = {...F, script: F.mode === "own" ? $("#script").value : "", candidates: F.mode === "ai" ? F.candidates : 0};
+    if (F.kind === "edit") store("studio.vibe", F.vibe);
+    else if (!F.brand) return toast("Set up a brand first, or switch to Just an edit", true);
+    const body = {...F, mode: F.kind, script: F.mode === "own" ? $("#script").value : "",
+                  candidates: F.mode === "ai" && F.kind !== "edit" ? F.candidates : 0};
     if (F.mode === "own" && !body.script.trim()) return toast("Write a script, or let the AI write it", true);
     try { $("#go").disabled = true; if (F.clips) localStorage.setItem("studio.clips", F.clips);
       await api("/api/render", {method: "POST", body}); whoami(); location.hash = "#/activity";
@@ -853,8 +880,8 @@ async function runPage(brand, run, vsel) {
     const fm = cur.formats && cur.formats.length > 1 ? cur.formats : [{fmt: "9:16", file: cur.file}];
     const picked = (m.picked || []).includes(cur.variation);
     main.innerHTML = `
-      <div class="top"><div><div class="small"><a href="#/">Library</a> <span class="faint">/ ${esc(cap(brand))}</span></div>
-        <h1><span class="serif">${esc(cap(brand))}</span> <span class="muted" style="font-size:18px">· ${esc(runDate(run))}</span></h1>
+      <div class="top"><div><div class="small"><a href="#/">Library</a> <span class="faint">/ ${esc(bname(brand))}</span></div>
+        <h1><span class="serif">${esc(bname(brand))}</span> <span class="muted" style="font-size:18px">· ${esc(runDate(run))}</span></h1>
         <div class="sub">${vs.length} video${vs.length > 1 ? "s" : ""}${m.draft ? " · draft" : ""}${m.elapsed_seconds ? " · made in " + dur(m.elapsed_seconds) : ""}</div></div>
         <div class="row">${m.review ? `<a class="btn" href="${base}review.html" target="_blank">Review page ↗</a>` : ""}<a class="btn" href="#/watch/${encodeURIComponent(brand)}/${encodeURIComponent(run)}/${encodeURIComponent(cur.variation)}">▶ Watch</a><button class="btn team-only" id="openf">Show in Finder</button>
           <button class="btn bad" id="delrun" title="Move the whole run to the trash">${TRASH_SVG} delete run</button></div></div>
@@ -903,7 +930,7 @@ async function runPage(brand, run, vsel) {
     $("#delv").onclick = delVideo;
     if ($("#gdretry")) $("#gdretry").onclick = async () => { try { $("#gdretry").disabled = true; await api("/api/google/deliver", {method: "POST", body: {brand, run}});
       toast("Sent to your Drive"); runPage(brand, run, cur.variation); } catch (e) { toast(e.message, true); $("#gdretry").disabled = false; } };
-    $("#sharefile").onclick = () => shareVideo(`/drivefile/${encodeURIComponent(brand)}/${encodeURIComponent(run)}/${encodeURIComponent(cur.file)}`, `${brand}-${cur.variation}.mp4`, `${cap(brand)} · ${cur.variation.toUpperCase()}`);
+    $("#sharefile").onclick = () => shareVideo(`/drivefile/${encodeURIComponent(brand)}/${encodeURIComponent(run)}/${encodeURIComponent(cur.file)}`, `${brand}-${cur.variation}.mp4`, `${bname(brand)} · ${cur.variation.toUpperCase()}`);
     $("#sharev").onclick = async () => {
       try {
         const r = await api("/api/share", {method: "POST", body: {brand, run, variation: cur.variation}});
@@ -1070,7 +1097,7 @@ async function insights(brand) {
   };
   main.innerHTML = `
     <div class="top"><div><h1><span class="serif">Results</span></h1><div class="sub">What you posted and what worked. Log results from any video's <b>Results</b> tab.</div></div>
-      <div class="seg" id="ib">${["", ...STATE.brands].map(b => `<button data-b="${esc(b)}" class="${b === brand ? "on" : ""}">${b ? esc(cap(b)) : "All"}</button>`).join("")}</div></div>
+      <div class="seg" id="ib">${["", ...STATE.brands].map(b => `<button data-b="${esc(b)}" class="${b === brand ? "on" : ""}">${b ? esc(bname(b)) : "All"}</button>`).join("")}</div></div>
     ${T.posts ? `
     <div class="stats"><div class="stat"><b>${T.posts}</b><span>posts logged</span></div><div class="stat"><b>${num(T.views)}</b><span>total views</span></div>
       <div class="stat"><b>${num(T.saves + T.shares)}</b><span>saves + shares</span></div><div class="stat"><b>${T.orders}</b><span>orders</span></div></div>
@@ -1091,7 +1118,8 @@ function welcome() {
   const slug = s => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
   main.innerHTML = `
     <div class="top"><div><h1><span class="serif">Set up your brand</span></h1>
-      <div class="sub">Paste your website and studio reads it: logo, colours, fonts, products, how you talk. About a minute.</div></div></div>
+      <div class="sub">Paste your website and studio reads it: logo, colours, fonts, products, how you talk. About a minute.</div>
+      <div class="small" style="margin-top:8px">Not a brand? <a href="#/new?mode=edit" onclick="try{sessionStorage.setItem('studio.welcomed','1')}catch(e){}">Just edit your own clips ▸</a></div></div></div>
     <div class="form" style="max-width:720px">
       <div class="sect"><h3>step 1 of 2 · your brand</h3>
         <div class="field"><label>Your website</label><input class="in" id="w-site" placeholder="yourshop.co.uk" inputmode="url" autocapitalize="none" spellcheck="false">
@@ -1136,7 +1164,7 @@ function welcome() {
 }
 
 async function brands(name) {
-  name = name || STATE.brands[0];
+  name = name || realBrands()[0];
   if (!name) {                                             // nothing yet (a new customer): start one, don't error
     main.innerHTML = `<div class="top"><div><h1><span class="serif">Brands</span></h1><div class="sub">Your brand's look, voice and settings.</div></div></div>
       <div class="empty"><b>No brand yet</b>Paste your website and studio picks up your logo, colours, fonts and how you talk. About a minute.
@@ -1158,7 +1186,7 @@ async function brands(name) {
   };
   main.innerHTML = `
     <div class="top"><div><h1><span class="serif">Brands</span></h1><div class="sub">Settings are saved to <span class="kbd">brands/${esc(name)}.env</span> — still hand-editable, and versioned in git.</div></div>
-      <div class="seg" id="bs">${STATE.brands.map(b => `<button data-b="${esc(b)}" class="${b === name ? "on" : ""}">${esc(cap(b))}</button>`).join("")}</div>
+      <div class="seg" id="bs">${STATE.brands.filter(b => !isEdit(b) || b === name).map(b => `<button data-b="${esc(b)}" class="${b === name ? "on" : ""}">${esc(bname(b))}</button>`).join("")}</div>
       <a class="btn sm" href="#/welcome" title="Set up a new brand from its website">+ new brand</a></div>
     ${B.error ? `<div class="card" style="border-color:var(--bad-line);color:var(--bad);margin-bottom:14px">${esc(B.error)}</div>` : ""}
     ${B.warnings.length ? `<div class="card" style="margin-bottom:14px">${B.warnings.map(w => `<div class="small" style="color:var(--warn)">⚠ ${esc(w)}</div>`).join("")}</div>` : ""}
@@ -1494,7 +1522,7 @@ async function watch(brand, run, vsel) {
     <div class="feed" id="feed">${items.map((it, i) => `<section class="slide paused" data-i="${i}">
       <video playsinline loop preload="none" ${feedMuted ? "muted" : ""} ${Math.abs(i - start) < 3 ? `poster="${poster(it)}"` : ""}></video>
       <div class="playmark"></div>
-      <div class="cap"><b>${esc(cap(it.brand))}</b> · ${esc(it.v.toUpperCase())}${it.hook != null ? ` · hook ${it.hook.toFixed(1)}` : ""}
+      <div class="cap"><b>${esc(bname(it.brand))}</b> · ${esc(it.v.toUpperCase())}${it.hook != null ? ` · hook ${it.hook.toFixed(1)}` : ""}
         ${it.draft ? ` <span class="chip">draft</span>` : ""}<p>${esc(it.line)}</p><span class="small" style="opacity:.75">${esc(runDate(it.run))}</span></div>
       <div class="rail">
         <button data-a="pick" class="${it.picked ? "on" : ""}"><span>${ICON.star}</span>${it.picked ? "picked" : "pick"}</button>
@@ -1535,7 +1563,7 @@ async function watch(brand, run, vsel) {
       try {
         if (a === "pick") { const r = await api("/api/pick", {method: "POST", body: {brand: it.brand, run: it.run, variation: it.v, on: !it.picked}});
           it.picked = r.picked.includes(it.v); b.classList.toggle("on", it.picked); b.lastChild.textContent = it.picked ? "picked" : "pick"; }
-        if (a === "share") shareVideo(`/drivefile/${P(it)}${encodeURIComponent(it.file)}`, `${it.brand}-${it.v}.mp4`, `${cap(it.brand)} · ${it.v.toUpperCase()}`);
+        if (a === "share") shareVideo(`/drivefile/${P(it)}${encodeURIComponent(it.file)}`, `${it.brand}-${it.v}.mp4`, `${bname(it.brand)} · ${it.v.toUpperCase()}`);
         if (a === "final") { await api("/api/final", {method: "POST", body: {brand: it.brand, run: it.run, variations: [it.v]}});
           toast(`Final of ${it.v.toUpperCase()} queued: full quality`); b.remove(); }
         if (a === "open") location.hash = `#/run/${encodeURIComponent(it.brand)}/${encodeURIComponent(it.run)}/${encodeURIComponent(it.v)}`;

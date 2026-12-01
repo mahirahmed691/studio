@@ -25,6 +25,11 @@ STYLES = {
                 "and why it matters to the viewer. Spoken, warm and plain, with full sentences, contractions and "
                 "connecting words, never ad-copy fragments or lists of adjectives. A line can hold one or two sentences."),
     "punchy":  "One short punchy sentence per line.",
+    "edit":    ("These are on-screen captions for a personal video edit (a vlog or montage of someone's own day, trip, "
+                "night out or moment), not an advert. Write in the first person, casual and warm, the way people "
+                "caption their own videos: what's happening, how it felt, a small detail or a little story. "
+                "Short lines, 3-10 words each, one per shot. No selling, no products, no brand names, no calls to "
+                "action, no questions to the viewer, no hashtags."),
 }
 PRONOUNS = re.compile(r"\b(i|i'm|i've|we|we're|we've|our|us|my|you|you're|you'll|your|yours)\b", re.I)
 
@@ -64,7 +69,7 @@ REWRITE = ("Rewrite this voiceover so it sounds like one real person talking to 
 
 def naturalise(llm, brand, script):
     """One rewrite pass when the script reads like notes. Keeps the original unless the rewrite is measurably better."""
-    if brand.VOICE_STYLE == "punchy":
+    if brand.VOICE_STYLE in ("punchy", "edit"):
         return script
     before = note_form(script)
     if not before:
@@ -138,9 +143,16 @@ def write_scripts(llm, brand, subject, count, clips=None, quiet=False, on_each=N
             ui.step(f"script v{i + 1}", f"angle: {angle}")
         try:
             rules = (RULES.replace(" Minimum 45 words.", "") if words else RULES) + budget + (LABEL_RULE if brand.LABELS else "")
-            rules += _voice_rules(brand)
             style = STYLES.get(brand.VOICE_STYLE, STYLES["natural"])
-            s = clean_script(llm.chat(f"You write short-form video voiceovers. {rules} {style} {brand.SCRIPT_PROMPT}",
+            if brand.VOICE_STYLE == "edit":                  # a personal edit: captions about the footage, not an ad
+                rules = (RULES.replace(" Minimum 45 words.", "").replace("the words to be spoken", "the caption text")
+                         + budget + f" Use {brand.SPELLING} English spelling. Never use these words: {', '.join(CLICHES)}."
+                         + " Only describe what the footage shows; don't invent places, names or events.")
+                who = "You write captions for people's own short videos."
+            else:
+                rules += _voice_rules(brand)
+                who = "You write short-form video voiceovers."
+            s = clean_script(llm.chat(f"{who} {rules} {style} {brand.SCRIPT_PROMPT}",
                                       f"Subject: {subject}. Creative angle for this version: {angle}.{footage}",
                                       temperature=0.8 + 0.1 * (i // len(angles) % 3)))   # later rounds: bolder
             if s:

@@ -785,6 +785,9 @@ class Studio:
 
     # renders
     def start_render(self, req):
+        edit = req.get("mode") == "edit"
+        if edit:                                              # "Just an edit": the account's own space, no brand
+            req["brand"] = workspace.edit_brand(self.root, getattr(_who, "user", None) or LOCAL_OWNER)
         brand = req.get("brand")
         if brand not in self.brand_names():
             raise ValueError("pick a brand")
@@ -815,6 +818,17 @@ class Studio:
         fmts = [f for f in (req.get("formats") or []) if f in ("4:5", "1:1", "16:9")]
         if fmts:
             argv += ["--formats", ",".join(fmts)]
+        if edit:
+            vibe = workspace.VIBES.get(req.get("vibe") or "chill", workspace.VIBES["chill"])
+            for k, v in vibe["set"].items():
+                argv += ["--set", f"{k}={v}"]
+            secs = req.get("length")
+            if secs in (15, 20, 30, 45, 60, "15", "20", "30", "45", "60"):
+                argv += ["--set", f"TARGET_SECONDS={int(secs)}"]
+            argv += ["--voice-engine", "kokoro" if req.get("voiceover") else "none", "--no-intro", "--no-outro"]
+            for key in ("look", "sfx", "captions"):          # the vibe's defaults, unless they picked their own
+                if not req.get(key) and vibe.get(key):
+                    req[key] = vibe[key]
         for flag, key, ok in (("--look", "look", ("none", "golden", "clean-luxe", "noir", "film")),
                               ("--vfx", "vfx", ("auto", "on", "off")), ("--lang", "lang", ("en", "en+ar", "ar")), ("--sfx", "sfx", ("off", "subtle", "balanced", "full")),
                               ("-c", "captions", ("off", "min", "clean", "karaoke", "bold", "max"))):
@@ -840,7 +854,8 @@ class Studio:
                     f.write(p + "\n")
             job["argv"] += ["-t", sd]
             job["argv"][4] = str(min(max(n, len(parts)), workspace.MAX_VIDEOS if cust else 10))
-        return self.jobs.submit("render", brand, argv, f"{brand} · {n} video{'s' if n > 1 else ''}"
+        name = (f"{(req.get('vibe') or 'chill').title()} edit" if edit else brand)
+        return self.jobs.submit("render", brand, argv, f"{name} · {n} video{'s' if n > 1 else ''}"
                                 + (" · draft" if req.get("draft") else ""), meta, prepare)
 
     def upload(self, session, name, stream, length, user=""):
@@ -1626,7 +1641,8 @@ class Handler(BaseHTTPRequestHandler):
         if method == "POST":
             if a == ["render"]:
                 b = self._body()
-                self._see(b.get("brand", ""))
+                if b.get("mode") != "edit":
+                    self._see(b.get("brand", ""))
                 counted = self._pay()
                 j = S.start_render(b)
                 counted()
@@ -1651,9 +1667,10 @@ class Handler(BaseHTTPRequestHandler):
                 cust = workspace.is_customer(self.user)
                 if cust:                                         # names that can't be mistaken for anyone else's
                     taken = S.brand_names()
-                    if name == "example" or any(name == t or t.startswith(name + "-") or name.startswith(t + "-") for t in taken):
+                    if name == "example" or workspace.is_edit_brand(name) or any(name == t or t.startswith(name + "-") or name.startswith(t + "-") for t in taken):
                         raise ValueError("that brand name is taken: try a longer one (your shop's full name works)")
-                    mine = [x for x, who in workspace.owners(S.root).items() if who == self.user["name"] and x in taken]
+                    mine = [x for x, who in workspace.owners(S.root).items() if who == self.user["name"] and x in taken
+                            and not workspace.is_edit_brand(x)]
                     if len(mine) >= 5:
                         raise ValueError("you can have up to 5 brands: delete one first")
                     workspace.set_owner(S.root, name, self.user["name"])   # claimed before the file exists

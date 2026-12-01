@@ -68,7 +68,7 @@ CHOICES = {
     "EDIT_STYLE": {"cinematic", "clean"},
     "GRADE": {"warm", "cool", "film", "mono", "punch", "none", "golden", "luxe", "print", "noir", "natural"},
     "DENOISE": {"auto", "on", "off"},
-    "VOICE_STYLE": {"natural", "story", "punchy"},
+    "VOICE_STYLE": {"natural", "story", "punchy", "edit"},
     "CAPTION_MODE": {"off", "min", "clean", "karaoke", "bold", "max", "mpt"},
     "CAPTION_POSITION": {"", "low", "midlow", "mid", "high"},
     "CAPTION_CASE": {"", "upper", "as-is"},

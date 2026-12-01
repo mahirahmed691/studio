@@ -19,6 +19,7 @@ import time
 from . import analyze as A
 from . import arabic, beats, coverage, director, formats, tournament, look, musicbed, edit, finish, plan, planfile, review, scripts, sound, titles, vision, voice
 from .assets import scan
+from . import config
 from .config import ConfigError, load_brand
 from .llm import LLMUnavailable, Ollama
 from . import ui
@@ -72,6 +73,12 @@ def _brand(name, args=None):
             ov["SFX"] = args.sfx
         if getattr(args, "formats", None):
             ov["FORMATS"] = args.formats
+        for kv in getattr(args, "set", None) or []:            # --set KEY=VALUE: one setting, just for this render
+            k, _, v = kv.partition("=")
+            k = k.strip().upper()
+            if k not in config.DEFAULTS or k in ("POST_DIR",):
+                die(f"--set: unknown or locked setting {k!r}")
+            ov[k] = v
     try:
         b = load_brand(ROOT, name, ov)
     except ConfigError as e:
@@ -1348,6 +1355,7 @@ def main(argv=None):
     r.add_argument("--sfx", choices=["off", "subtle", "balanced", "full"], help="how much sound design (default: brand SFX, balanced)")
     r.add_argument("--formats", metavar="LIST", help="extra aspect ratios, e.g. 4:5,1:1,16:9 or all (9:16 is always made)")
     r.add_argument("--hq", action="store_true", help="slower, higher-quality final encode")
+    r.add_argument("--set", action="append", metavar="KEY=VALUE", help="change one brand setting for this render only")
     r.add_argument("--plan", action="store_true", help="make editable shot plans (plan-v*.json) and stop")
     r.add_argument("--use-plan", help="render from a plan-v*.json file or a folder of them")
     r.add_argument("--no-vision", action="store_true", help="skip clip descriptions / script matching")
