@@ -1642,6 +1642,16 @@ def cmd_doctor(args):
         else:
             ui.say(f"  [{ui.BAD}]✗[/] {ui.e(label)}  [{ui.DIM}]→ {ui.e(fix)}[/]", f"  ✗ {label}   → {fix}")
         ok &= bool(good)
+    from . import cleanup as _cl
+    fg = _cl.free_gb(ROOT)                                   # the thing that most often stops a render on a small Mac
+    if fg >= _cl.LOW_GB:
+        check(f"disk: {fg:.1f} GB free", True)
+    elif fg >= _cl.need_gb():
+        ui.say(f"  [{ui.WARN}]![/] disk: {fg:.1f} GB free — renders work, but it's tight  [{ui.DIM}]→ ./studio clean --all[/]",
+               f"  ! disk: {fg:.1f} GB free — tight   → ./studio clean --all")
+    else:
+        check(f"disk: {fg:.2f} GB free — a full render needs {_cl.need_gb():g} GB, a draft {_cl.need_gb(True):g} GB",
+              False, "./studio clean --all, then System → Storage")
     check("ffmpeg", shutil.which("ffmpeg"), "brew install ffmpeg")
     if shutil.which("ffmpeg"):
         from .edit import _has_filter

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.28.5
+
+- `./studio doctor` opens with free disk space: a tick at 5 GB or more, a warning when it's tight, and a failure (with what to run) when there isn't room for a render.
+
 ## 1.28.4
 
 - The free-space check before a render now fits the render: a 540p draft needs about 0.5 GB of working space, a full render about 1 GB, and a plan-only run almost nothing (it was 1 GB for everything). The message names the exact free space and suggests a draft when a full render won't fit.
