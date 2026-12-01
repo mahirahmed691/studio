@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.13.3
+
+- `./studio billing setup` warns when it ran with a live key, and its next steps match the mode. Re-running setup removes the previous webhook even when switching between test and live.
+
 ## 1.13.2
 
 - `./studio billing setup` says what was wrong with a pasted key (nothing pasted, the publishable key, or something else) and ignores stray spaces and quotes.

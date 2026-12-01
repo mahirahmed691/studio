@@ -745,9 +745,14 @@ def cmd_billing(args):
         if args.trial is not None:
             _write_setting(ROOT, "billing", "trial_renders", str(max(0, args.trial)) if args.trial else "0")
         ui.step("price", cfg["label"])
-        ui.note("next", ["restart the dashboard: ./studio serve --tunnel --install",
-                         "sign up as a test customer, use card 4242 4242 4242 4242, then ./studio users",
-                         "all good? run setup again with your live key (sk_live_…)"])
+        if billing.mode(cfg) == "live":
+            ui.warn("LIVE mode: payments are real. To test first: ./studio billing off, then setup again with sk_test_…")
+            ui.note("next", ["restart the dashboard: ./studio serve --tunnel --install",
+                             "test with a real card, refund yourself in Stripe → Payments"])
+        else:
+            ui.note("next", ["restart the dashboard: ./studio serve --tunnel --install",
+                             "sign up as a test customer, use card 4242 4242 4242 4242, then ./studio users",
+                             "all good? ./studio billing off, then setup again with your live key (sk_live_…)"])
         return 0
     if args.action == "off":
         billing.off(ROOT)

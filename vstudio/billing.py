@@ -251,9 +251,9 @@ def setup(root, secret, base, amount=None, price_id=None, currency="gbp", say=pr
     sym = {"gbp": "£", "usd": "$", "eur": "€"}.get(price["currency"], price["currency"].upper() + " ")
     label = f"{sym}{price['unit_amount'] / 100:.2f}/month".replace(".00/", "/")
     old = settings(root)
-    if old["webhook_id"] and old["secret"] and old["secret"][:8] == secret[:8]:
+    if old["webhook_id"] and old["secret"]:                    # the previous webhook goes, test or live
         try:
-            api(secret, "DELETE", f"/webhook_endpoints/{old['webhook_id']}")
+            api(old["secret"], "DELETE", f"/webhook_endpoints/{old['webhook_id']}")
         except BillingError:
             pass
     hook = api(secret, "POST", "/webhook_endpoints", {"url": f"{base}/api/stripe/webhook", "enabled_events": EVENTS,
