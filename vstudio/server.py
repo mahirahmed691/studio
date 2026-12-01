@@ -25,6 +25,7 @@ from html import escape as html_escape
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import __version__, auth, billing, config, extras, results, share, signup, storage, trash, workspace
+from .util import Log, StudioError, file_key, hkey
 
 MEDIA = {".mp4", ".mov", ".m4v", ".jpg", ".jpeg", ".png", ".heic", ".webp", ".gif"}
 VIDEO = {".mp4", ".mov", ".m4v"}
@@ -349,6 +350,24 @@ class Studio:
             trash.purge(root, trash.KEEP_DAYS)                 # the trash empties itself after a month
         except OSError:
             pass
+        threading.Thread(target=self._daily_cleanup, daemon=True).start()
+
+    def _daily_cleanup(self):
+        """Failed renders to the Trash, temp files and cache over its cap deleted, and the daily backup (when a backup
+        folder is set): a minute after start, then daily."""
+        from . import cleanup
+        time.sleep(60)
+        while True:
+            try:
+                if not any(j.get("state") == "running" for j in self.jobs.all()):
+                    cleanup.apply(self.root, cleanup.AUTO)
+                    trash.purge(self.root, trash.KEEP_DAYS)
+                from . import backup
+                if backup.due(self.root):
+                    backup.run(self.root)
+            except Exception:                                  # noqa: BLE001 — housekeeping never takes the dashboard down
+                pass
+            time.sleep(24 * 3600)
 
     def _job_before(self, j, say):
         d = (j.get("meta") or {}).get("drive")
@@ -845,6 +864,122 @@ class Studio:
         return self.jobs.submit("final", brand, argv, f"{brand} · final of {names} ({run})", meta, prepare)
 
     # renders
+    # ── scenes page: a photo → a moving scene, with the cut-out checked first
+    def _scene_photo(self, req):
+        if not re.fullmatch(r"[a-f0-9]{12}", str(req.get("upload") or "")):
+            raise ValueError("upload the photo first")
+        d = storage.session_dir(self.root, req["upload"], create=False)
+        name = os.path.basename(str(req.get("name") or ""))
+        p = os.path.join(d, name)
+        if not name or os.path.splitext(name)[1].lower() not in (".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp") \
+                or not os.path.isfile(p):
+            raise ValueError("pick a photo (jpg, png or heic)")
+        return p
+
+    @staticmethod
+    def _scene_point(req):
+        pt = req.get("point")
+        if isinstance(pt, (list, tuple)) and len(pt) == 2:
+            x, y = float(pt[0]), float(pt[1])
+            if 0 <= x <= 1 and 0 <= y <= 1:
+                return (round(x, 4), round(y, 4))
+        return None
+
+    def scene_cut(self, req):
+        """Show what would be cut out of the photo (and let a tap fix it), before spending minutes on a scene."""
+        from . import productcut
+        photo = self._scene_photo(req)
+        product = re.sub(r"\s+", " ", str(req.get("product") or "")).strip()[:60]
+        pt = self._scene_point(req)
+        cache = os.path.join(self.root, ".cache")
+        log = Log(os.path.join(self.root, ".studio", "scene-cut.log"))
+        key = hkey(file_key(photo), product.lower(), list(pt or []), productcut.sam_ready(self.root), 2)
+        out = os.path.join(self.root, ".studio", "scenecut", key + ".jpg")
+        meta = out[:-4] + ".json"
+        if not os.path.exists(out):
+            try:
+                rgb, a, info = productcut.matte(self.root, photo, product, pt, cache, log)
+            except StudioError as e:
+                return {"ok": False, "error": str(e).splitlines()[0]}
+            productcut.preview(rgb, a, out)
+            json.dump(info, open(meta, "w"))
+        info = _read_json(meta) or {}
+        return {"ok": True, "preview": f"/scenecut/{key}.jpg", "by": info.get("by", ""), "note": info.get("note", ""),
+                "sam3": productcut.sam_ready(self.root)}
+
+    def start_scene(self, req):
+        photo = self._scene_photo(req)
+        brand = str(req.get("brand") or "")
+        if brand and brand not in self.brand_names():
+            raise ValueError("pick a brand (or none)")
+        os.makedirs(os.path.join(self.root, ".studio", "scenes"), exist_ok=True)
+        sid = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:4]
+        out = os.path.join(self.root, ".studio", "scenes", f"scene-{sid}.mp4")
+        clean = lambda k, n: re.sub(r"\s+", " ", str(req.get(k) or "")).strip()[:n]   # noqa: E731
+        argv = ["scene", photo, "-o", out, "--product", clean("product", 60)]
+        if clean("prompt", 200):
+            argv += ["-p", clean("prompt", 200)]
+        if brand:
+            argv += ["--brand", brand]
+        if req.get("place") in ("ground", "float"):
+            argv += ["--place", req["place"]]
+        if req.get("backdrop"):
+            argv.append("--backdrop")
+        pt = self._scene_point(req)
+        if pt:
+            argv += ["--pick", f"{pt[0]},{pt[1]}"]
+        return self.jobs.submit("scene", brand or "scenes", argv, f"Scene · {os.path.basename(photo)}", {"scene": out})
+
+    def scene_to_upload(self, name):
+        """A finished scene → a fresh upload session, so New video opens with it in the clips."""
+        if not re.fullmatch(r"scene-[\w-]{4,60}\.mp4", name or ""):
+            raise KeyError(name)
+        src = os.path.join(self.root, ".studio", "scenes", name)
+        if not os.path.isfile(src):
+            raise KeyError(name)
+        sid = uuid.uuid4().hex[:12]
+        d = storage.session_dir(self.root, sid)
+        shutil.copyfile(src, os.path.join(d, name))
+        return {"session": sid}
+
+    # ── presets: New video choices, one tap
+    def presets(self):
+        return (_read_json(os.path.join(self.root, ".studio", "presets.json")) or {}).get("presets", [])
+
+    def _write_presets(self, ps):
+        p = os.path.join(self.root, ".studio", "presets.json")
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p + ".tmp", "w") as f:
+            json.dump({"presets": ps}, f, indent=1)
+        os.replace(p + ".tmp", p)
+
+    def save_preset(self, name, form):
+        name = re.sub(r"\s+", " ", str(name or "")).strip()[:40]
+        if not name:
+            raise ValueError("give the preset a name")
+        if not isinstance(form, dict):
+            raise ValueError("nothing to save")
+        keep = {k: v for k, v in form.items() if isinstance(k, str) and len(k) < 30
+                and isinstance(v, (str, int, float, bool, list)) and len(json.dumps(v)) < 400}
+        ps = [p for p in self.presets() if p.get("name") != name] + [{"name": name, "form": keep}]
+        self._write_presets(ps[-20:])
+        return {"presets": ps[-20:]}
+
+    def delete_preset(self, name):
+        self._write_presets([p for p in self.presets() if p.get("name") != name])
+        return {"presets": self.presets()}
+
+    def scenes_list(self):
+        d = os.path.join(self.root, ".studio", "scenes")
+        out = []
+        if os.path.isdir(d):
+            for f in sorted(os.listdir(d), reverse=True):
+                if f.endswith(".mp4") and not f.endswith(".part.mp4"):
+                    m = _read_json(os.path.join(d, f[:-4] + ".json")) or {}
+                    out.append({"file": f, "url": f"/scenefile/{f}", **{k: m.get(k, "") for k in
+                                ("photo", "prompt", "product", "generator", "cut", "brand", "created")}})
+        return out[:60]
+
     def start_render(self, req):
         edit = req.get("mode") == "edit"
         if edit:                                              # "Just an edit": the account's own space, no brand
@@ -935,6 +1070,9 @@ class Studio:
             sp = re.sub(r"\s+", " ", str(req.get("scene_prompt") or "")).strip()[:200]
             if sp:
                 argv += ["--scene-prompt", sp]
+            spr = re.sub(r"\s+", " ", str(req.get("scene_product") or "")).strip()[:60]
+            if spr:
+                argv += ["--scene-product", spr]
         script = (req.get("script") or "").strip()
         meta = {"clips": clips, "count": n}
         if drive:
@@ -1036,6 +1174,14 @@ class Studio:
 # ───────────────────────────────────────────────────────── http
 LOOPBACK = ("127.0.0.1", "::1", "::ffff:127.0.0.1")
 LOCAL_OWNER = {"name": "this mac", "admin": True, "local": True}
+
+
+def _brand_product(root, name):
+    try:
+        b = config.load_brand(root, name)
+        return b.SCENE_PRODUCT
+    except Exception:                                        # noqa: BLE001
+        return ""
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1355,6 +1501,7 @@ class Handler(BaseHTTPRequestHandler):
                            if not __import__("vstudio.gemini", fromlist=["x"]).settings(self.studio.root)["customers"] else
                            "Studio uses Google's Gemini AI to watch small, low-resolution copies of the clips you choose, pick "
                            "the best moments and write captions. Those copies are sent to Google only for that purpose."),
+                    "byline": str(site.get("company") or "studio") + ("" if str(site.get("company") or "studio").lower() == "studio" else " · studio"),
                     "updated": str(site.get("privacy_updated") or time.strftime("%d %B %Y", time.localtime(os.path.getmtime(os.path.join(web, "privacy.html")))))}
             for k, v in fill.items():
                 page = page.replace("{{" + k + "}}", html_escape(v))
@@ -1675,6 +1822,11 @@ class Handler(BaseHTTPRequestHandler):
         if parts[0] == "thumb" and method == "GET" and len(parts) == 4:
             p = S.thumb(parts[1], parts[2], parts[3])
             return self._file(p, os.path.dirname(p))
+        if parts[0] in ("scenecut", "scenefile") and method in ("GET", "HEAD") and len(parts) == 2:
+            if not re.fullmatch(r"[\w.-]{4,80}\.(jpg|mp4)", parts[1]):
+                raise KeyError(parts[1])
+            d = os.path.join(S.root, ".studio", "scenecut" if parts[0] == "scenecut" else "scenes")
+            return self._file(os.path.join(d, parts[1]), d)
         if parts[0] == "assets" and method == "GET":
             return self._file(os.path.join(S.root, "brands", *parts[1:]), os.path.join(S.root, "brands"))
         if parts[0] == "clip" and method == "GET":                   # a clip from a plan's clips folder (shot editor)
@@ -1753,6 +1905,22 @@ class Handler(BaseHTTPRequestHandler):
                                         "looks": sorted(extras.looks(S.root))})
             if a == ["storage"]:
                 return self._send(200, storage.status(S.root))
+            if a == ["presets"]:
+                return self._send(200, {"presets": S.presets()})
+            if a == ["cleanup"]:
+                from . import cleanup
+                p = cleanup.plan(S.root)
+                for it in p["items"]:
+                    it.pop("files", None); it.pop("ids", None)
+                    it["label"] = cleanup.LABELS[it["kind"]]
+                    it["path"] = os.path.relpath(it["path"], S.root) if it["path"].startswith(S.root) else os.path.basename(it["path"])
+                p["last"] = cleanup.last(S.root)
+                return self._send(200, p)
+            if a == ["scenes"]:
+                from . import generate, productcut
+                return self._send(200, {"scenes": S.scenes_list(), "generator": generate.pick(S.root)[0],
+                                        "sam3": productcut.sam_ready(S.root),
+                                        "brands": [{"name": b, "product": _brand_product(S.root, b)} for b in S.brand_names()]})
             if a == ["uploads"]:
                 if workspace.is_customer(self.user):
                     n = self.user["name"]
@@ -1835,6 +2003,23 @@ class Handler(BaseHTTPRequestHandler):
                 j = S.rerender_plan(a[1], a[2], a[3], b.get("shots") or [], bool(b.get("draft", True)))
                 counted()
                 return self._send(200, self._job_out(j))
+            if a == ["cleanup"]:
+                from . import cleanup
+                kinds = tuple(k for k in (self._body().get("kinds") or cleanup.AUTO) if k in cleanup.LABELS)
+                r = cleanup.apply(S.root, kinds)
+                r["free_gb"] = round(cleanup.free_gb(S.root), 2)
+                return self._send(200, r)
+            if a[:1] == ["scenes"] and len(a) == 3 and a[2] == "use":
+                return self._send(200, S.scene_to_upload(a[1]))
+            if a == ["presets"]:
+                b = self._body()
+                return self._send(200, S.save_preset(b.get("name"), b.get("form")))
+            if a[:1] == ["presets"] and len(a) == 3 and a[2] == "delete":
+                return self._send(200, S.delete_preset(unquote(a[1])))
+            if a == ["scene", "cut"]:
+                return self._send(200, S.scene_cut(self._body()))
+            if a == ["scene"]:
+                return self._send(200, self._job_out(S.start_scene(self._body())))
             if a == ["recaption"]:
                 b = self._body()
                 self._see(b.get("brand", ""))

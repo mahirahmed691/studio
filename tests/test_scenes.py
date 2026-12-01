@@ -82,9 +82,11 @@ class Runner(unittest.TestCase):
             "assert '--fast' in a and '--prompt' in a\n"
             "subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', f'testsrc=s={w}x{h}:r=16:d=2',\n"
             "                '-pix_fmt', 'yuv420p', out], check=True)\n"))
-        vb = os.path.join(self.root, generate.VENV, "bin")
+        vb = os.path.join(self.root, ".venv-ml", "bin")
         os.makedirs(vb, exist_ok=True)
-        os.symlink(sys.executable, os.path.join(vb, "python"))
+        os.makedirs(os.path.join(self.root, ".venv-ml", "lib", "python3.12", "site-packages", "fastvideo"), exist_ok=True)
+        if not os.path.exists(os.path.join(vb, "python")):
+            os.symlink(sys.executable, os.path.join(vb, "python"))
 
     def test_nothing_installed_is_backdrop(self):
         self.assertEqual(generate.pick(self.root)[0], "backdrop")
@@ -132,7 +134,7 @@ class Compositor(unittest.TestCase):
         self.d = tempfile.mkdtemp()
 
     def test_png_alpha_cutout_is_trimmed(self):
-        cut = scenes.cutout(ROOT, product_png(os.path.join(self.d, "p.png")))
+        cut, _ = scenes.cutout(ROOT, product_png(os.path.join(self.d, "p.png")))
         self.assertEqual(cut.shape[2], 4)
         self.assertLess(cut.shape[1], 260)                     # trimmed to the bottle, not the 600px canvas
 
@@ -143,7 +145,7 @@ class Compositor(unittest.TestCase):
         self.assertEqual(generate.backdrop(self.d, "#8a5a3a", w=270, h=480, seconds=1.0, fps=12), p)   # cached
 
     def test_layers(self):
-        cut = scenes.cutout(ROOT, product_png(os.path.join(self.d, "p.png"), colour=(40, 40, 200)))
+        cut, _ = scenes.cutout(ROOT, product_png(os.path.join(self.d, "p.png"), colour=(40, 40, 200)))
         pl = plate(os.path.join(self.d, "plate.mp4"), colour="0x406080", d=1.0)          # shorter than the shot
         out = scenes.composite(cut, pl, os.path.join(self.d, "s.mp4"), 360, 640, 24, 2.0, dof=0.6)
         info = probe(out)

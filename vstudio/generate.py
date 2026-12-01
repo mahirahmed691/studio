@@ -5,8 +5,8 @@ Generators, best first (all local, all free):
   fastmetal-1.3b  FastMetal-1.3B-QAD (Wan 2.1 T2V 1.3B, DMD2 3-step, INT8), 480p, ~4 GB peak: the 8 GB Mac tier
   backdrop        no model at all: a lit studio set in the brand's colour, drawn here (always available)
 
-FastMetal comes from FastVideo (Hao AI Lab, UCSD) and runs on Apple Silicon through MLX, in its own environment
-(.venv-gen, Python 3.12) so it can never disturb studio's. ./studio generate setup installs it (~14 GB, mostly
+FastMetal comes from FastVideo (Hao AI Lab, UCSD) and runs on Apple Silicon through MLX, in the shared Mac AI
+environment (.venv-ml, see mlenv.py) so it can never disturb studio's. ./studio setup gen installs it (~14 GB, mostly
 the text encoder). Plates are cached by prompt and size, so a re-render never generates again.
 
 Before generating, studio unloads Ollama's models and checks free memory; if there isn't enough the plate falls
@@ -22,7 +22,6 @@ import time
 from .util import StudioError, hkey, ram_gb
 
 GEN_DIR = ".gen"
-VENV = ".venv-gen"
 MODELS = {   # name: (model dir under models/, script, min RAM GB, min free GB, (portrait w, h), frames)
     "fastmetal-5b": ("FastMetal-5B-QAD", "mlx_wan22_generate.py", 16, 10.0, (704, 1280), 121),
     "fastmetal-1.3b": ("FastMetal-1.3B-QAD", "mlx_wan_prompt_to_video.py", 8, 4.5, (480, 832), 81),
@@ -40,8 +39,8 @@ def _model_dir(root, name):
 
 
 def python(root):
-    p = os.path.join(root, VENV, "bin", "python")
-    return p if os.path.isfile(p) else ""
+    from . import mlenv
+    return mlenv.python_for(root, "fastvideo")
 
 
 def installed(root, name):

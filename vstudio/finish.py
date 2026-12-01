@@ -169,7 +169,9 @@ VOICE_FX = {
 
 
 def finish(main, dst, v, words, brand, ctx, seed=0, music=None, intro=None, sfx=(), gfx=None, punches=(), arabic=None,
-           emphasis=()):
+           emphasis=(), reframe=None):
+    """reframe=(fmt, focus_y): main is the 9:16 master and is reframed to ctx's size inside this one encode
+    (other formats: one lossy generation fewer than reframing to a file first)."""
     p = probe(main)
     dur, has_audio = p["duration"], p["has_audio"]
     W, H, fps = ctx.W, ctx.H, brand.FPS
@@ -220,14 +222,18 @@ def finish(main, dst, v, words, brand, ctx, seed=0, music=None, intro=None, sfx=
     chain = fx + chain                                       # beat hits on the picture, before grade/grain
     if pf:
         chain.insert(0, pf)                                  # punch first, so grain/vignette stay put
+    src, pre = "[0:v]", []
+    if reframe:
+        pre = [formats.reframe_filter(reframe[0], W, H, reframe[1]).replace("[v]", "[rf]")]
+        src = "[rf]"
     if brand.GLOW and brand.GLOW > 0:                        # halation: highlights bloom warm
         sig = max(4, H // 60)
-        fc = [f"[0:v]{','.join(chain)},{to_rgb('gbrp')},split[ga][gb]",
+        fc = pre + [f"{src}{','.join(chain)},{to_rgb('gbrp')},split[ga][gb]",
               f"[gb]curves=all='0/0 0.70/0 1/1',gblur=sigma={sig},colorchannelmixer=rr=1.0:gg=0.78:bb=0.45[gl]",
               f"[ga][gl]blend=all_mode=screen:all_opacity={brand.GLOW}[glowed]"]
         last = "glowed"
     else:
-        fc = [f"[0:v]{','.join(chain)}[glowed]"]
+        fc = pre + [f"{src}{','.join(chain)}[glowed]"]
         last = "glowed"
     if brand.LIGHT_LEAKS:                                     # warm light leaks into the first line and the end card
         windows = [(0.0, min(1.4, dur * 0.3), 0.55)]

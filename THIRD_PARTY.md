@@ -18,6 +18,7 @@ allow it. The defaults below do.
 | [ISNet / DIS](https://github.com/xuebinqin/DIS) (`isnet-general-use`, ONNX from [rembg](https://github.com/danielgatis/rembg), MIT) | subject cut-out: words behind the subject, smart crops | Apache 2.0 | yes |
 | [U²-Net portable](https://github.com/xuebinqin/U-2-Net) (`u2netp`, ONNX from rembg) | fast subject cut-out for drafts | Apache 2.0 | yes |
 | [FastMetal-QAD](https://huggingface.co/FastVideo) via [FastVideo](https://github.com/hao-ai-lab/FastVideo) (optional, `./studio generate setup`; not bundled) | scene backgrounds from a prompt | based on Wan 2.1 / 2.2 (Apache 2.0); the FastMetal model cards don't state a licence yet: check before commercial use | see licence note |
+| [SAM 3](https://github.com/facebookresearch/sam3) (Meta; [MLX 8-bit build](https://huggingface.co/mlx-community/sam3-8bit) via mlx-vlm; optional, `./studio sam setup`; not bundled) | finding a named product in busy photos | SAM License (commercial use allowed; keep the licence and attribution with the weights; no military, nuclear or espionage use) | yes |
 | [RIFE (ncnn-vulkan)](https://github.com/nihui/rife-ncnn-vulkan) | AI slow motion | MIT | yes |
 | [Pillow](https://python-pillow.org), [NumPy](https://numpy.org), OpenCV, ONNX Runtime | images, maths, effects | HPND / BSD / Apache 2.0 / MIT | yes |
 

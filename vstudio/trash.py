@@ -48,10 +48,19 @@ def _save(d, item):
     os.replace(tmp, os.path.join(d, "item.json"))
 
 
-def trash_run(root, run_dir, brand, run):
-    item = {"kind": "run", "brand": brand, "run": run, "origin": os.path.abspath(run_dir), "bytes": _size(run_dir)}
+def trash_run(root, run_dir, brand, run, why=""):
+    item = {"kind": "run", "brand": brand, "run": run, "origin": os.path.abspath(run_dir), "bytes": _size(run_dir), "why": why}
     tid, d = _new(root, item)
     shutil.move(run_dir, os.path.join(d, "data", run))
+    _save(d, item)
+    return item
+
+
+def trash_path(root, path, kind, label, why=""):
+    """Any folder or file (an old upload, a plan-only folder): moved whole, restored to the same place."""
+    item = {"kind": kind, "brand": kind, "run": label, "origin": os.path.abspath(path), "bytes": _size(path), "why": why}
+    tid, d = _new(root, item)
+    shutil.move(path, os.path.join(d, "data", os.path.basename(path.rstrip(os.sep))))
     _save(d, item)
     return item
 
@@ -129,7 +138,12 @@ def restore(root, tid):
     except (OSError, ValueError):
         raise KeyError(f"trash item {tid}") from None
     origin = it["origin"]
-    if it["kind"] == "run":
+    if it["kind"] not in ("run", "variation"):              # a whole folder or file, back where it was
+        if os.path.exists(origin):
+            raise ValueError(f"something already exists at {origin}")
+        os.makedirs(os.path.dirname(origin), exist_ok=True)
+        shutil.move(os.path.join(d, "data", os.path.basename(origin.rstrip(os.sep))), origin)
+    elif it["kind"] == "run":
         if os.path.exists(origin):
             raise ValueError(f"something already exists at {origin}")
         os.makedirs(os.path.dirname(origin), exist_ok=True)
@@ -154,6 +168,10 @@ def restore(root, tid):
         os.replace(mp + ".tmp", mp)
     shutil.rmtree(d, ignore_errors=True)
     return it
+
+
+def oldest_first(root):
+    return sorted(items(root), key=lambda i: float(i.get("trashed", 0)))
 
 
 def purge(root, older_than_days=None, tid=None):

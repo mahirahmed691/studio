@@ -148,6 +148,7 @@ if (invite) {
   cfg = sg || {};
   if (me.setup) {                                   // no accounts yet, and this is the studio Mac itself
     mode = "setup";
+    show("#links", false);
     $("#title").textContent = "create your account"; $("#sub").textContent = "the first account is the admin";
     $("#u-label").textContent = "username"; newPw(); $("#go").textContent = "create account";
     $("#hint").textContent = "at least 10 characters · you can add more people later in System → Accounts";

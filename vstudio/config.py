@@ -60,6 +60,7 @@ DEFAULTS = {
     "PACKS": "final", "POST_DIR": "", "PLATFORMS": "tiktok,reels,shorts", "HASHTAGS": "",
     # scenes: photos composited into generated backgrounds
     "SCENES": "off", "SCENE_PROMPT": "", "SCENE_PLATE": "", "SCENE_SECONDS": 5.0, "SCENE_PLACE": "ground",
+    "SCENE_PRODUCT": "",
 }
 
 # keys only the old MoneyPrinterTurbo path used — accepted, ignored

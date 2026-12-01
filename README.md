@@ -228,11 +228,22 @@ Backgrounds come from, best first:
   other apps. Studio unloads Ollama first and checks free memory; if there isn't enough it says so and uses:
 - **a studio backdrop**: a lit set in the brand's `ACCENT` colour with a drifting key light. Needs nothing.
 
-Backgrounds and scenes are cached, so re-cuts and re-captions are instant. A PNG with a transparent background is
-used as it is; any other photo needs the subject model (`./install.sh --vfx`). Generated shots are marked
+Backgrounds and scenes are cached, so re-cuts and re-captions are instant.
+
+**Busy photos**: name the product ("black cap") and **SAM 3** finds it even on a cluttered table, then ISNet redraws
+its edges. `./studio setup sam` installs it (~1 GB, Meta's SAM License, which allows commercial use);
+`./studio sam test photo.jpg "black cap"` writes `photo-cut.jpg` showing what it found. Without it, the most
+eye-catching thing is cut out. If the cut-out is implausible (nothing, or nearly the whole photo) the photo stays a
+photo and says why. A PNG with a transparent background is used as it is; any other photo needs the subject model
+(`./install.sh --vfx`).
+
+**In the app: Scenes** (owner only, phone too): upload a photo, name the product, check what gets cut out (bright,
+with a gold edge) and **tap the product** if it picked the wrong thing, then describe the place and make it.
+Finished scenes play and download there, and **Use in a video** opens New video with the scene already in the clips. `./studio scene photo.jpg --product "black cap" --pick 0.5,0.6`
+does the same from the terminal; `SCENE_PRODUCT` in a brand sets the product for every render. Generated shots are marked
 `"generated"` in the plan. Scenes are for the owner's renders (customers can't switch them on: the video model
 runs on this Mac). Brand settings: `SCENES=photos`, `SCENE_PROMPT`, `SCENE_PLATE`, `SCENE_SECONDS`,
-`SCENE_PLACE=ground|float`.
+`SCENE_PLACE=ground|float`, `SCENE_PRODUCT`.
 
 ## Just an edit (no brand)
 
@@ -443,6 +454,46 @@ Safety rails:
 - nothing starts with under 3 GB free
 
 `watch.log` and `status.json` in the inbox show what it's doing.
+
+## Setting up the optional pieces
+
+```bash
+./studio setup              # every optional piece: what it adds, its size, installed or not, whether it fits
+./studio setup sam          # install one (checks there's room first): voice, vfx, gemini, vision, sam, gen, gen5b
+```
+
+SAM 3 and the FastMetal video models share one environment (`.venv-ml`), so their common tools are installed
+once; downloads skip the Hugging Face chunk cache and pip/uv caches are cleared afterwards.
+
+## Backups
+
+```bash
+./studio backup ~/Google\ Drive/My\ Drive/studio-backups   # once: the folder is remembered
+./studio backup --restore studio-backup-20261201-153000.zip
+```
+
+Accounts, sign-ins, settings, brands, presets and the music library (not videos or footage), zipped and readable
+only by you, the last 7 kept. Once a folder is set the dashboard backs up there every day. The zip holds your keys:
+keep that folder private.
+
+## Clean-up and disk space
+
+Studio tidies up after itself. Every day (and before a render when the disk is low) it moves **failed renders** and
+old plan-only folders to the Trash, and deletes **leftover temp folders**, **cache over its 2 GB cap** (oldest first,
+never anything used in the last two days) and old previews and job logs. It also *suggests*, without doing it:
+**drafts you've already made final**, **footage uploaded 21+ days ago that no video uses any more** (footage a
+re-cut would need is always kept) and, when space is short, Trash items over a week old.
+
+Your renders and footage only ever go to the Trash (restorable for 30 days); only rebuildable files are deleted.
+System → Storage shows what can go and cleans up in one click; from the terminal:
+
+```bash
+./studio clean --dry-run      # what would go, and why
+./studio clean                # the automatic kinds
+./studio clean --all          # plus the suggested ones
+```
+
+A render won't start with under 1 GB free: it'd fail halfway.
 
 ## Extras (looks, brand kits, sound, music)
 
