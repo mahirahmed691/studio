@@ -42,7 +42,7 @@ def items(root):
          "done": generate.installed(root, "fastmetal-1.3b"), "cmd": ["./setup-ml.sh", "gen"]},
         {"name": "gen5b", "what": "FastMetal 5B: 720p scene backgrounds", "gb": 20.0 if shared else 21.0,
          "done": generate.installed(root, "fastmetal-5b"), "cmd": ["./setup-ml.sh", "gen5b"],
-         "blocked": "" if (not ram or ram >= 15.5) else f"needs a 16 GB Mac (this one has {ram:.0f} GB)"},
+         "blocked": "" if (not ram or ram >= 15.5) else f"needs a 16 GB Mac (this one has {ram * 1e9 / 2 ** 30:.0f} GB)"},
     ]
 
 

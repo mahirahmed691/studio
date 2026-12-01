@@ -6,7 +6,7 @@ Two kinds of things take space:
 
 What it looks for:
   failed     render folders with no finished video (a crash, a stopped job), at least 6 h old       → Trash  · auto
-  plans      plan-only folders (render --plan) older than 14 days                                  → Trash  · auto
+  plans      plan-only and script-only folders (render --plan, ./studio scripts) older than 14 days                                  → Trash  · auto
   temp       leftover .staging folders from renders that stopped, a day or more old                → delete · auto
   cache      .cache over its size cap (oldest first, nothing used in the last 2 days), and
              anything in it untouched for 60 days                                                   → delete · auto
@@ -170,9 +170,9 @@ def plan(root, now=None, cache_gb=CACHE_GB):
             add("temp", st, "temp files from a render that stopped", brand=brand, run=run)
         if rd in running or age < 6 * HOUR:
             continue
-        if run.startswith("plans-"):
+        if run.startswith(("plans-", "scripts-")):          # plans / scripts written for review: no video expected
             if age > 14 * DAY:
-                add("plans", rd, "plan-only folder, 14+ days old", brand=brand, run=run)
+                add("plans", rd, f"{run.split('-')[0][:-1]}-only folder, 14+ days old", brand=brand, run=run)
             continue
         if not _finished(rd, m):
             errs = [v.get("error") for v in (m or {}).get("variations") or [] if v.get("error")]

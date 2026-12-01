@@ -55,11 +55,11 @@ class Presets(unittest.TestCase):
 class Setup(unittest.TestCase):
     def test_checklist_marks_what_fits(self):
         with mock.patch.object(setupcheck, "_free_gb", return_value=4.0), \
-                mock.patch.object(setupcheck, "ram_gb", return_value=8.0):
+                mock.patch.object(setupcheck, "ram_gb", return_value=8.59):
             st = setupcheck.status(tempfile.mkdtemp())
         by = {i["name"]: i for i in st["items"]}
         self.assertIn("won't fit", by["gen"]["status"])          # 15 GB on a 4 GB-free disk
-        self.assertIn("16 GB Mac", by["gen5b"]["status"])
+        self.assertIn("has 8 GB", by["gen5b"]["status"])          # 8 GiB reads as 8, not 9
         self.assertTrue(by["vfx"]["fits"])
 
     def test_shared_env_first_then_its_own(self):

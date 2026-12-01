@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.26.1
+
+- Clean-up: folders from `./studio scripts` (script drafts, no video by design) were counted as failed renders; they're now treated like plan-only folders (suggested after 14 days). Anything moved by 1.26.0 is in the Trash to restore.
+- `./studio setup` showed an 8 GB Mac as "9 GB".
+
 ## 1.26.0
 
 - **Streamlined New video**: Look, effects, music, scenes and sound now sit under **More options** (open or closed, remembered), with a one-line summary of anything you've changed; the Render bar stays on screen on desktop as well as phones, and on phones it's one compact line. **Presets**: save the current choices with a name (e.g. "Voir Noir drop") and apply them with one tap. The caption look and caption language are no longer both called "Captions", and the command preview shows everything the render will actually do.

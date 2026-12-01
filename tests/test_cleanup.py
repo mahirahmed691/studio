@@ -127,6 +127,13 @@ class Rules(unittest.TestCase):
         touch(os.path.join(pd, "plan-v1.json"), 20); age_dir(pd, 20)
         self.assertEqual(self.kinds(cleanup.plan(self.root)), [("plans", "plans-20261001-100000"), ("temp", "20261101-100000")])
 
+    def test_script_folders_are_not_failed_renders(self):
+        sd = os.path.join(self.root, "output", "honey", "scripts-20261130-033224"); os.makedirs(sd)
+        touch(os.path.join(sd, "script-1.txt"), 2); age_dir(sd, 2)
+        self.assertEqual(self.kinds(cleanup.plan(self.root)), [])             # fresh: kept, never "failed"
+        age_dir(sd, 20)
+        self.assertEqual(self.kinds(cleanup.plan(self.root)), [("plans", "scripts-20261130-033224")])
+
     def test_old_trash_only_offered_when_low(self):
         rd = run(self.root, "honey", "20261101-100000", [{"variation": "v1", "file": "a.mp4"}])
         it = trash.trash_run(self.root, rd, "honey", "20261101-100000")
