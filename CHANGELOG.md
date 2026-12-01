@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.22.0
+
+- **Subject layer**: an open model (ISNet, Apache-2.0; U²-Net portable for drafts) cuts the person or product out of every frame on your Mac, no cloud and no cost. `./install.sh --vfx` downloads it (~185 MB). It runs about 8 times per second of video, interpolates between those runs, never blends across a cut, smooths edge flicker, and is cached per edit, so re-captions and other formats reuse it.
+- **Behind**, a new caption look: huge words tucked behind the subject, magazine-cover style. Where the subject would hide too much of the words, they come in front for that moment (with short flips smoothed out), so they stay readable. Auto picks it for fashion brands once the model is in; Gemini can pick it for any video with one clear subject. Without the model the look isn't offered.
+- **Smart crops**: 4:5 and 1:1 versions follow where the subject sits, unless the brand sets `CROP_FOCUS`.
+- `SUBJECT_LAYER=auto|off`; `./studio doctor` shows the subject models.
+
 ## 1.21.0
 
 - **Free music library** (Music → Free library, `MUSIC_SOURCE=library`): real tracks from Openverse (Jamendo, Freesound, Wikimedia Commons), no key needed. Only licences that allow ads without binding your video: CC0, CC BY and public domain (CC BY-SA and non-commercial are left out). Picked for the mood (warm/bright/dark, energetic for hype edits), long enough for the video, downloaded once and cached, then played from its best section and cut on its beats.

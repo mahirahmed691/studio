@@ -97,6 +97,19 @@ def brain():
     return local
 
 
+
+def _subject_stats(main, brand, ctx, fmts):
+    """Subject matte stats for steering 4:5 / 1:1 crops, when the brand leaves CROP_FOCUS at 0.5 and the model is in."""
+    from . import subject
+    if brand.CROP_FOCUS != 0.5 or not any(subject.crop_frac(f) < 1.0 for f in fmts) or not subject.ready(ROOT, brand):
+        return None
+    try:
+        m = subject.build(main, ctx, ROOT, log=ctx.log)
+        return subject.stats(m) if m else None
+    except Exception as e:                                   # noqa: BLE001 — steering is a nicety, never a failure
+        ctx.log.write(f"subject focus skipped: {e}")
+        return None
+
 def prepare_clips(folder, brand, log, stage, use_vision, llm):
     with log.stage("scan"):
         clips, skipped = scan(folder, stage, brand, log)
@@ -317,7 +330,7 @@ def cmd_render(args):
                                 music, t0 = musiclib.fit(raw, need, os.path.join(ROOT, ".cache"))
                             rec["music"] = {"source": "library", "start": t0, **minfo}
                             ui.step(f"v{v} music", f"\"{minfo['title']}\" by {minfo['creator']} · {(minfo['license'] or '').upper()}"
-                                    + (f" · credit goes in the caption" if minfo["credit"] else "")
+                                    + (" · credit goes in the caption" if minfo["credit"] else "")
                                     + (f" · from {int(t0 // 60)}:{int(t0 % 60):02d}" if t0 else ""))
                             ctx.log.write(f"library track: {json.dumps(minfo)}")
                         except musiclib.MusicError as e:
@@ -500,11 +513,18 @@ def cmd_render(args):
             if fmts and not args.no_finish:
                 rec["formats"] = [{"fmt": "9:16", "file": os.path.basename(final), "use": formats.USE["9:16"]}]
                 with ctx.log.stage("formats"), ui.progress(f"v{v} · other formats", len(fmts)) as advance:
+                    sst = _subject_stats(main, brand, ctx, fmts)
                     for fmt in fmts:
                         fctx = formats.ctx_for(ctx, fmt)
                         fdst = final.replace(".mp4", f"{fctx.tag}.mp4")
                         try:
-                            fmain = formats.reframe(main, fmt, fctx, brand.CROP_FOCUS)
+                            fy = brand.CROP_FOCUS
+                            if sst:                         # CROP_FOCUS left at 0.5 = follow the subject
+                                from . import subject
+                                fy = subject.focus_y(sst, subject.crop_frac(fmt))
+                                fy = brand.CROP_FOCUS if fy is None else fy
+                                ctx.log.write(f"{fmt} crop focus {fy}")
+                            fmain = formats.reframe(main, fmt, fctx, fy)
                             finish.finish(fmain, fdst, v, words, brand, fctx, seed=v, music=music, intro=None,
                                           sfx=sfx, gfx=gfx, punches=punches, arabic=ar_spans, emphasis=cap_emph)
                             rec["formats"].append({"fmt": fmt, "file": os.path.basename(fdst), "use": formats.USE[fmt]})
@@ -1433,6 +1453,13 @@ def cmd_doctor(args):
     else:
         ui.say(f"  [{ui.DIM}]· VFX depth effects off — ./install.sh --vfx adds them (~150 MB)[/]",
                "  · VFX depth effects off — ./install.sh --vfx adds them (~150 MB)")
+    from . import subject as _subj
+    ss = _subj.status(ROOT)
+    if ss["ready"]:
+        check("subject layer: " + " + ".join(k for k in _subj.MODELS if ss[k]) + " (words behind the subject, smart crops)", True)
+    else:
+        ui.say(f"  [{ui.DIM}]· subject layer off — ./install.sh --vfx adds it (ISNet, ~180 MB)[/]",
+               "  · subject layer off — ./install.sh --vfx adds it (ISNet, ~180 MB)")
     if vs["rife"]:
         check("RIFE AI slow-mo", True)
     else:

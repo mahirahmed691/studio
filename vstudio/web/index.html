@@ -717,7 +717,7 @@ function newVideo() {
         <div class="field"><label>Formats <span class="faint small">· 9:16 is always made</span></label><div class="opts" id="fmts">
           ${[["4:5", "Instagram feed"], ["1:1", "square · ads"], ["16:9", "YouTube · web"]].map(([f, s]) => `<div class="opt" data-f="${f}"><b>${f}</b><span>${s}</span></div>`).join("")}</div></div>
         <div class="field"><label>Captions</label><div class="opts">${opt("lang", "", "Brand default", "")}${opt("lang", "en", "English", "")}${opt("lang", "en+ar", "English + عربي", "Arabic line under")}${opt("lang", "ar", "عربي only", "")}</div></div>
-        <div class="field"><label>Captions <span class="faint small">· auto picks the look for the content and feel</span></label><div class="opts">${opt("caption_look", "", "Auto", "picked for this video")}${[["editorial", "Editorial", "soft serif"], ["pop", "Pop", "big, bold"], ["karaoke", "Karaoke", "words light up"], ["boxed", "Boxed", "on a box"], ["cinematic", "Cinematic", "thin, spaced"], ["story", "Story", "word by word"], ["impact", "Impact", "huge words"]].map(([k, t, d]) => opt("caption_look", k, t, d)).join("")}${opt("captions", "off", "Off", "no captions")}</div></div>
+        <div class="field"><label>Captions <span class="faint small">· auto picks the look for the content and feel</span></label><div class="opts">${opt("caption_look", "", "Auto", "picked for this video")}${[["editorial", "Editorial", "soft serif"], ["pop", "Pop", "big, bold"], ["karaoke", "Karaoke", "words light up"], ["boxed", "Boxed", "on a box"], ["cinematic", "Cinematic", "thin, spaced"], ["story", "Story", "word by word"], ["impact", "Impact", "huge words"], ["behind", "Behind", "words behind the subject"]].map(([k, t, d]) => opt("caption_look", k, t, d)).join("")}${opt("captions", "off", "Off", "no captions")}</div></div>
         <div class="field"><label>Look <span class="faint small">· grade, glow, lens and light together</span></label><div class="opts">${opt("look", "", "Brand default", "")}${opt("look", "golden", "Golden", "warm, glowing, amber flare")}${opt("look", "clean-luxe", "Clean luxe", "crisp, restrained")}${opt("look", "noir", "Noir", "black & white, hard light")}${opt("look", "film", "Film", "grain, lens character")}</div></div>
         <div class="field"><label>Cinematic effects <span class="faint small">· depth camera moves, focus pulls, relight, lens, transitions</span></label><div class="opts">${opt("vfx", "", "Brand default", "")}${opt("vfx", "auto", "Auto", "when the depth model is installed")}${opt("vfx", "on", "On", "always")}${opt("vfx", "off", "Off", "plain edit")}</div></div>
         <div class="field" id="musicf"><label>Music</label>
@@ -1344,6 +1344,7 @@ const CAPLOOK = {     // a CSS stand-in for each look, for the live preview and 
   cinematic: {font: "'Helvetica Neue', Helvetica, Arial, sans-serif", weight: 300, size: 54, upper: true, chunk: 7, track: .16, shadow: true},
   story:     {font: "Arial, Helvetica, sans-serif", weight: 700, size: 28, upper: false, chunk: 5, shadow: true, reveal: true},
   impact:    {font: "Impact, 'Arial Black', sans-serif", weight: 400, size: 13, upper: true, chunk: 2, stroke: true, active: true},
+  behind:    {font: "'Arial Black', Arial, sans-serif", weight: 900, size: 10, upper: true, chunk: 2, shadow: true, active: true},
 };
 const CAPY = {low: .70, midlow: .62, mid: .50, high: .24};
 let capTimer = null;
@@ -1372,7 +1373,7 @@ async function captionEditor(P, brand, run, cur, m) {
     P.innerHTML = `
       <div class="small muted">${saved.look ? `Now: <b>${esc((info.looks[saved.look] || {}).label || saved.look)}</b>${saved.by ? ` · picked by ${esc(saved.by)}` : ""}${saved.why ? ` (${esc(saved.why)})` : ""}` : "Pick a look: the preview on the video updates as it plays."}</div>
       <div class="looks">${Object.entries(info.looks).map(([k, L]) => `<div class="lookc ${k === S.look ? "on" : ""}" data-look="${k}">
-        <b>${esc(L.label)}</b><div class="smp" data-smp="${k}">${k === "story" ? "words appear" : k === "impact" ? "BIG" : "the best bit"}</div><span>${esc(L.for)}</span></div>`).join("")}</div>
+        <b>${esc(L.label)}</b><div class="smp" data-smp="${k}">${k === "story" ? "words appear" : k === "impact" ? "BIG" : k === "behind" ? "BEHIND" : "the best bit"}</div><span>${esc(L.for)}</span></div>`).join("")}</div>
       <div class="row" style="gap:14px;flex-wrap:wrap;margin-bottom:12px">
         <div><div class="small muted">Position</div><div class="seg" id="cpos">${[["", "auto"], ["high", "top"], ["mid", "middle"], ["midlow", "lower"], ["low", "bottom"]].map(([v, t]) => `<button data-v="${v}" class="${S.position === v ? "on" : ""}">${t}</button>`).join("")}</div></div>
         <div><div class="small muted">Size</div><div class="seg" id="csz">${[[.85, "S"], [1, "M"], [1.2, "L"]].map(([v, t]) => `<button data-v="${v}" class="${Math.abs(S.scale - v) < .01 ? "on" : ""}">${t}</button>`).join("")}</div></div></div>
@@ -1409,7 +1410,7 @@ async function captionEditor(P, brand, run, cur, m) {
     const intro = (cur.timing && cur.timing.intro) || 0;
     const show = () => {
       const t = vid.currentTime - intro, H = vid.clientHeight || 600;
-      ov.style.top = ((CAPY[S.position] || CAPY[{editorial: "low", pop: "midlow", karaoke: "low", boxed: "midlow", cinematic: "low", story: "midlow", impact: "mid"}[S.look]]) * 100) + "%";
+      ov.style.top = ((CAPY[S.position] || CAPY[{editorial: "low", pop: "midlow", karaoke: "low", boxed: "midlow", cinematic: "low", story: "midlow", impact: "mid", behind: "high"}[S.look]]) * 100) + "%";
       ov.style.fontSize = (H / L.size * S.scale * (L.size >= 40 ? 1.1 : 1)) + "px";
       capStyle(ov, S.look, S.scale, color, hl);
       const li = lines.findIndex(l => t >= l.start - .1 && t <= l.end + .3);

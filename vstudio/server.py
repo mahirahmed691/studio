@@ -1720,7 +1720,10 @@ class Handler(BaseHTTPRequestHandler):
                 except config.ConfigError:
                     out["style"] = {"color": "#FFFFFF", "highlight": "#F5C542", "look": "auto"}
                 from . import caplooks
-                out["looks"] = {k: {"label": v["label"], "feel": v["feel"], "for": v["for"]} for k, v in caplooks.LOOKS.items()}
+                ok = caplooks.available(S.root)
+                out["looks"] = {k: {"label": v["label"], "feel": v["feel"], "ok": k in ok,
+                                    "for": v["for"] if k in ok else v["for"] + " · needs the subject model: ./install.sh --vfx"}
+                                for k, v in caplooks.LOOKS.items()}
                 return self._send(200, out)
             if a[:1] == ["jobs"] and len(a) == 2:
                 j = S.jobs.get(a[1])

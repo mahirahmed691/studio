@@ -192,11 +192,16 @@ recognise, so add chart music inside the app when you post.
 
 ## Captions
 
-Seven caption looks: Editorial, Pop, Karaoke, Boxed, Cinematic, Story, Impact. On **Auto** each video gets the one
+Eight caption looks: Editorial, Pop, Karaoke, Boxed, Cinematic, Story, Impact and Behind. On **Auto** each video gets the one
 that fits its content and feel (Gemini picks, with the 1-2 words per line worth emphasising; rules when it's off).
 Every video has a **Captions** tab to change the look with a live preview, fix wording, choose emphasised words,
 position and size, then re-render just the captions. Brands that set `CAPTION_MODE` keep their own captions; add
 `CAPTION_LOOK="auto"` to the brand to switch them over.
+
+**Behind** puts huge words behind the person or product, magazine-cover style. It needs the subject model
+(`./install.sh --vfx`), which cuts the subject out of every frame on your Mac. Where the subject would hide more than
+about 40% of the words, they come in front for that moment, so they stay readable. Auto picks Behind for fashion
+brands once the model is in. `SUBJECT_LAYER=off` in a brand turns the subject layer off.
 
 ## Just an edit (no brand)
 
@@ -208,7 +213,7 @@ written about what's in the clips, like you'd caption your own post. Voiceover i
 ## Cinematic effects
 
 ```bash
-./install.sh --vfx                                   # depth model + RIFE, ~150 MB, all local
+./install.sh --vfx                                   # depth + subject models + RIFE, ~330 MB, all local
 ./studio render my-brand ~/Desktop/clips --look golden
 ```
 
@@ -355,7 +360,7 @@ then `./studio render my-brand <clips> --use-plan <plan file or folder>`. The vo
 
 `--formats all` (or `FORMATS="all"`) makes 4:5, 1:1 and 16:9 next to the 9:16 master: `…-v1-4x5.mp4`, `…-v1-1x1.mp4`, `…-v1-16x9.mp4`.
 The master picture is reframed (crop for 4:5/1:1, a blurred pillarbox for 16:9), then captions, title, labels, watermark, intro and end card are laid out natively at that size, not squashed.
-Captions sit in each platform's safe zone (9:16 clears the TikTok/Reels caption and button area). `CROP_FOCUS` moves the 4:5/1:1 crop up or down.
+Captions sit in each platform's safe zone (9:16 clears the TikTok/Reels caption and button area). With the subject model installed, the 4:5/1:1 crop follows the subject; set `CROP_FOCUS` (0 top … 1 bottom) to fix it yourself.
 The review page has format pills: click to preview, ⤓ to download.
 
 ## Arabic captions

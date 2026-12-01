@@ -51,6 +51,10 @@ LOOKS = {
                   "for": "hype edits, sport, gym, fast montages, big claims",
                   "font": "impact", "MODE": "max", "STYLE": "outline", "CASE": "upper", "POSITION": "mid", "SCALE": 1.0,
                   "TRACKING": 0.02, "emphasis": 1},
+    "behind":    {"label": "Behind", "feel": "huge words tucked behind the person or product, magazine-cover style",
+                  "for": "fashion, product hero shots, one clear subject on camera, bold edits",
+                  "font": "heavy", "MODE": "max", "STYLE": "shadow", "CASE": "upper", "POSITION": "high", "SCALE": 1.3,
+                  "TRACKING": 0.0, "emphasis": 1, "behind": 1, "needs": "subject"},
 }
 
 STOP = set("a an the and or but so of to in on at for with from by is are was were be been it its this that these those "
@@ -78,7 +82,7 @@ def apply(brand, look, position=None, scale=None):
         return {}
     ch = {"CAPTION_MODE": L["MODE"], "CAPTION_STYLE": L["STYLE"], "CAPTION_CASE": L["CASE"],
           "CAPTION_POSITION": position or L["POSITION"], "CAPTION_SCALE": round(float(scale) if scale else L["SCALE"], 3),
-          "CAPTION_TRACKING": L["TRACKING"]}
+          "CAPTION_TRACKING": L["TRACKING"], "CAPTION_BEHIND": int(L.get("behind", 0))}
     if not has_own_font(brand):
         f = font_for(L["font"])
         if f:
@@ -109,14 +113,23 @@ def content_kind(brand):
     return "brand video"
 
 
-RULES = {"food brand": "editorial", "beauty brand": "editorial", "fashion brand": "cinematic", "fitness brand": "pop",
+RULES = {"food brand": "editorial", "beauty brand": "editorial", "fashion brand": "behind", "fitness brand": "pop",
          "tips / explainer": "boxed", "hype edit": "impact", "cinematic edit": "cinematic", "nostalgic edit": "story",
          "chill personal edit": "story", "brand video": "pop"}
 
 
-def rule_look(brand, voiced):
+def available(root=None, brand=None):
+    """Looks this machine can render as designed: "behind" needs the subject model (vstudio/subject.py)."""
+    from . import subject
+    ok = root is not None and subject.ready(root, brand)
+    return {k: v for k, v in LOOKS.items() if v.get("needs") != "subject" or ok}
+
+
+def rule_look(brand, voiced, root=None):
     kind = content_kind(brand)
     look = RULES.get(kind, "pop")
+    if look not in available(root, brand):
+        look = "cinematic" if kind == "fashion brand" else "pop"
     if voiced and look in ("pop", "impact") and brand.VOICE_STYLE in ("natural", "story"):
         look = "karaoke"                                     # a person talking: let the words follow the voice
     return look, kind
@@ -142,13 +155,14 @@ PICK = ("You design captions for short vertical videos. Choose the ONE caption l
 
 def decide(root, brand, lines, voiced, footage="", choice="auto", log=None):
     """→ {"look", "kind", "why", "emphasis": [[words per line]], "by"}. choice: auto / a look name."""
-    look, kind = rule_look(brand, voiced)
+    look, kind = rule_look(brand, voiced, root)
+    looks = available(root, brand)
     res = {"look": choice if choice in LOOKS else look, "kind": kind, "why": kind, "by": "rules",
            "emphasis": rule_emphasis(lines)}
     from . import gemini
     if not gemini.enabled(root) or not lines:
         return res
-    cat = "\n".join(f"- {k}: {v['feel']} (best for {v['for']})" for k, v in LOOKS.items())
+    cat = "\n".join(f"- {k}: {v['feel']} (best for {v['for']})" for k, v in looks.items())
     user = (f"Kind of video: {kind}. Subject: {brand.SUBJECT}. "
             + ("It has a voiceover reading these lines." if voiced else "No voiceover: the captions are the only words.")
             + (f"\nFootage: {footage}" if footage else "") + "\nScript lines:\n"
@@ -161,7 +175,7 @@ def decide(root, brand, lines, voiced, footage="", choice="auto", log=None):
         if log:
             log.write(f"caption look pick failed: {e}")
         return res
-    if choice not in LOOKS and d.get("look") in LOOKS:
+    if choice not in LOOKS and d.get("look") in looks:
         res.update(look=d["look"], why=str(d.get("why") or "")[:160], by="gemini")
     em = d.get("emphasis")
     if isinstance(em, list) and len(em) == len(lines):

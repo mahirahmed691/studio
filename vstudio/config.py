@@ -35,7 +35,7 @@ DEFAULTS = {
     "CAPTION_MODE": "bold", "CAPTION_FONT": f"{MAC_FONTS}/Arial Bold.ttf", "CAPTION_FONT_HEAVY": f"{MAC_FONTS}/Arial Black.ttf",
     "CAPTION_COLOR": "#FFFFFF", "CAPTION_HIGHLIGHT": "#F5A623", "CAPTION_POSITION": "", "CAPTION_CASE": "",
     "CAPTION_SCALE": 1.0, "CAPTION_STYLE": "", "CAPTION_TRACKING": 0.0, "CAPTION_GRADIENT": "",
-    "CAPTION_LOOK": "auto", "CAPTION_EMPHASIS": 1,
+    "CAPTION_LOOK": "auto", "CAPTION_EMPHASIS": 1, "CAPTION_BEHIND": 0, "SUBJECT_LAYER": "auto",
     "TITLE_FONT": "", "TAGLINE_TRACKING": 0.25,
     "TITLE_MODE": "auto", "HOOK_TITLE": "", "TITLE_SECONDS": 2.0, "LABELS": 1,
     "DIRECTOR": 1, "DIRECTOR_MIN_QUALITY": 3,
@@ -71,7 +71,7 @@ CHOICES = {
     "DENOISE": {"auto", "on", "off"},
     "VOICE_STYLE": {"natural", "story", "punchy", "edit"},
     "CAPTION_MODE": {"off", "min", "clean", "karaoke", "bold", "max", "reveal", "mpt"},
-    "CAPTION_LOOK": {"auto", "brand", "editorial", "pop", "karaoke", "boxed", "cinematic", "story", "impact"},
+    "CAPTION_LOOK": {"auto", "brand", "editorial", "pop", "karaoke", "boxed", "cinematic", "story", "impact", "behind"},
     "CAPTION_POSITION": {"", "low", "midlow", "mid", "high"},
     "CAPTION_CASE": {"", "upper", "as-is"},
     "INTRO": {"off", "logo", "clip"},
@@ -89,6 +89,7 @@ CHOICES = {
     "TRANSITIONS": {"auto", "whip", "zoom", "off"},
     "INTERPOLATE": {"auto", "rife", "ffmpeg"},
     "PACKS": {"final", "always", "off"},
+    "SUBJECT_LAYER": {"auto", "off"},
 }
 PATH_KEYS = {"LOGO", "LUT", "MUSIC", "SFX_INTRO", "SFX_CTA", "INTRO_CLIP", "OUTRO_CLIP"}
 FONT_KEYS = ("CAPTION_FONT", "CAPTION_FONT_HEAVY", "CTA_FONT", "TITLE_FONT", "ARABIC_FONT")

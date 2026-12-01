@@ -98,6 +98,40 @@ def make_outro(main, v, brand, ctx):
     return out
 
 
+def _caption_y(brand, ctx):
+    """Where captions.py puts the caption block (fraction of height), for this format and position."""
+    import importlib.util as _u
+    spec = _u.spec_from_file_location("captions_tool", os.path.join(ctx.root, "tools", "captions.py"))
+    mod = _u.module_from_spec(spec); spec.loader.exec_module(mod)
+    pos = brand.CAPTION_POSITION or mod.MODES.get(brand.CAPTION_MODE, {}).get("pos", "low")
+    table = mod.SAFE.get(ctx.fmt, mod.POS_Y) if brand.SAFE_ZONES else mod.POS_Y
+    return table.get(pos, mod.POS_Y.get(pos, 0.78))
+
+
+def _behind_plan(main, brand, ctx, dur):
+    """{"matte", "enable"} to put the subject in front of the captions where the words stay readable; None if off."""
+    from . import subject
+    root = getattr(ctx, "root", None) or brand.root
+    if not subject.ready(root, brand):
+        ctx.log.write("behind captions: no subject model — words stay in front (./install.sh --vfx adds it)")
+        return None
+    try:
+        matte = subject.build(main, ctx, root, log=ctx.log)
+    except Exception as e:                                  # noqa: BLE001 — a matte problem never costs the render
+        warn(f"subject layer skipped ({str(e).splitlines()[0][:80]})")
+        return None
+    if not matte:
+        return None
+    try:
+        band = subject.caption_band(_caption_y(brand, ctx), brand.CAPTION_SCALE)
+    except Exception:                                       # noqa: BLE001
+        band = subject.caption_band(0.24, brand.CAPTION_SCALE)
+    wins = subject.behind_windows(subject.stats(matte), band, dur)
+    ctx.log.write(f"behind captions: band {band[0]:.2f}-{band[1]:.2f}, {len(wins)} window(s) "
+                  f"{sum(b - a for a, b in wins):.1f}s of {dur:.1f}s")
+    return {"matte": matte, "enable": subject.enable_expr(wins), "windows": wins} if wins else None
+
+
 def make_cta_png(brand, ctx, path):
     from PIL import Image, ImageDraw, ImageFont
     W, H = ctx.W, ctx.H
@@ -220,6 +254,11 @@ def finish(main, dst, v, words, brand, ctx, seed=0, music=None, intro=None, sfx=
     ar = [a for a in (arabic or []) if a["start"] >= title_end - 0.05] if brand.CAPTION_LANG != "en" else []
     if brand.CAPTION_LANG == "ar":
         words = []                                       # Arabic only: the Arabic lines carry the captions
+    behind = None
+    if (words or ar) and brand.CAPTION_MODE != "off" and brand.CAPTION_BEHIND:
+        behind = _behind_plan(main, brand, ctx, dur)
+        if behind:
+            fc.append("[base]split=2[basem][bsub]"); cur = "basem"
     if (words or ar) and brand.CAPTION_MODE != "off":
         cdir = os.path.join(ctx.stage, f"cap-v{v}{ctx.tag}")
         wj = os.path.join(ctx.stage, f"words-v{v}{ctx.tag}.json")
@@ -261,6 +300,12 @@ def finish(main, dst, v, words, brand, ctx, seed=0, music=None, intro=None, sfx=
             fc.append(f"[{n}:v]{overlay_ready()}[gx];[{cur}][gx]overlay=0:0:eof_action=pass[v{n}]"); cur = f"v{n}"; n += 1
         except StudioError as e:
             warn(f"title/labels failed — rendering without ({str(e).splitlines()[0]})")
+
+    if behind:                                              # the subject, cut out of the same picture, back over the words
+        args += ["-i", behind["matte"]]
+        fc.append(f"[{n}:v]scale={W}:{H}:flags=bicubic,format=gray,boxblur=1:1[mt];[bsub]format=yuva420p[bs];"
+                  f"[bs][mt]alphamerge[subj];[{cur}][subj]overlay=0:0:eof_action=pass:enable='{behind['enable']}'[v{n}]")
+        cur = f"v{n}"; n += 1
 
     logo = brand.path("LOGO")
     if logo and brand.WATERMARK:
