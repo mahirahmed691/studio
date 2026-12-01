@@ -203,6 +203,37 @@ position and size, then re-render just the captions. Brands that set `CAPTION_MO
 about 40% of the words, they come in front for that moment, so they stay readable. Auto picks Behind for fashion
 brands once the model is in. `SUBJECT_LAYER=off` in a brand turns the subject layer off.
 
+## Scenes (your product in a generated world)
+
+Photos become moving shots: the product or person is cut out of the photo and composited into a background scene,
+then cut into the video like any other clip.
+
+```bash
+./studio scene cap.jpg -p "rainy neon street at night"        # one photo → cap-scene.mp4
+./studio render my-brand ~/clips --scenes                       # every photo in the folder becomes a scene
+./studio render my-brand ~/clips --scenes --scene-plate bg.mov  # your own background clip instead
+```
+
+The layers: a background plate, a slow camera push with depth of field, a contact shadow, your subject colour-matched
+to the scene (its own colours kept) and pushed in faster than the background for parallax, and the scene's light
+wrapping its edges. The normal edit then adds the film look, grain, captions (Behind works well here), music and
+sound over everything.
+
+Backgrounds come from, best first:
+
+- **FastMetal-5B** (720p, Macs with 16 GB+) or **FastMetal-1.3B** (480p, ~4 GB while generating: the 8 GB tier),
+  local video models from FastVideo that run on Apple Silicon. `./studio generate setup` installs the 1.3B
+  (~14 GB download, its own Python so studio's is untouched), `./studio generate setup 5b` the bigger one.
+  `./studio generate test "a quiet marble kitchen"` tries it. 2-4 minutes per background on an 8 GB Mac: close
+  other apps. Studio unloads Ollama first and checks free memory; if there isn't enough it says so and uses:
+- **a studio backdrop**: a lit set in the brand's `ACCENT` colour with a drifting key light. Needs nothing.
+
+Backgrounds and scenes are cached, so re-cuts and re-captions are instant. A PNG with a transparent background is
+used as it is; any other photo needs the subject model (`./install.sh --vfx`). Generated shots are marked
+`"generated"` in the plan. Scenes are for the owner's renders (customers can't switch them on: the video model
+runs on this Mac). Brand settings: `SCENES=photos`, `SCENE_PROMPT`, `SCENE_PLATE`, `SCENE_SECONDS`,
+`SCENE_PLACE=ground|float`.
+
 ## Just an edit (no brand)
 
 On New video choose **Just an edit** for a personal video: your clips cut to music with captions, in a vibe

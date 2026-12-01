@@ -58,6 +58,8 @@ DEFAULTS = {
     "GRADE_STRENGTH": 1.0, "DETAIL": 0.5, "DENOISE": "auto", "BEAT_FX": 0.35, "TITLE_GLINT": 1,
     # publishing: ready-to-post packs
     "PACKS": "final", "POST_DIR": "", "PLATFORMS": "tiktok,reels,shorts", "HASHTAGS": "",
+    # scenes: photos composited into generated backgrounds
+    "SCENES": "off", "SCENE_PROMPT": "", "SCENE_PLATE": "", "SCENE_SECONDS": 5.0, "SCENE_PLACE": "ground",
 }
 
 # keys only the old MoneyPrinterTurbo path used — accepted, ignored
@@ -90,8 +92,10 @@ CHOICES = {
     "INTERPOLATE": {"auto", "rife", "ffmpeg"},
     "PACKS": {"final", "always", "off"},
     "SUBJECT_LAYER": {"auto", "off"},
+    "SCENES": {"off", "photos"},
+    "SCENE_PLACE": {"ground", "float"},
 }
-PATH_KEYS = {"LOGO", "LUT", "MUSIC", "SFX_INTRO", "SFX_CTA", "INTRO_CLIP", "OUTRO_CLIP"}
+PATH_KEYS = {"LOGO", "LUT", "MUSIC", "SFX_INTRO", "SFX_CTA", "INTRO_CLIP", "OUTRO_CLIP", "SCENE_PLATE"}
 FONT_KEYS = ("CAPTION_FONT", "CAPTION_FONT_HEAVY", "CTA_FONT", "TITLE_FONT", "ARABIC_FONT")
 
 LINE = re.compile(r'^\s*([A-Z][A-Z0-9_]*)\s*=\s*(.*)$')

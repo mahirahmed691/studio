@@ -27,7 +27,7 @@ PATH_KEYS = {"LOGO", "LUT", "MUSIC", "SFX_INTRO", "SFX_CTA", "CAPTION_FONT", "CA
 FONT_KEYS = {"CAPTION_FONT", "CAPTION_FONT_HEAVY", "TITLE_FONT", "CTA_FONT", "ARABIC_FONT"}
 FONT_DIRS = ("/System/Library/Fonts", "/Library/Fonts")
 # settings only the owner of this Mac may change (models load into its memory; POST_DIR writes anywhere)
-LOCKED_KEYS = {"POST_DIR", "VISION_MODEL", "ALIGN_MODEL", "VOICE_ENGINE"}
+LOCKED_KEYS = {"POST_DIR", "VISION_MODEL", "ALIGN_MODEL", "VOICE_ENGINE", "SCENES", "SCENE_PLATE"}   # scenes: video model
 _lock = threading.Lock()
 
 

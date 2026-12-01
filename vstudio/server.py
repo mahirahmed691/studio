@@ -930,6 +930,11 @@ class Studio:
         for k in ("no_intro", "no_outro", "no_direct", "no_vision"):
             if req.get(k):
                 argv.append("--" + k.replace("_", "-"))
+        if req.get("scenes") and not cust:                     # the video model runs on this Mac: team only
+            argv.append("--scenes")
+            sp = re.sub(r"\s+", " ", str(req.get("scene_prompt") or "")).strip()[:200]
+            if sp:
+                argv += ["--scene-prompt", sp]
         script = (req.get("script") or "").strip()
         meta = {"clips": clips, "count": n}
         if drive:

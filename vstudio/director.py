@@ -72,7 +72,7 @@ def review(main, final, shots, offset, brand, llm, vision_model, log):
                 issues.append("too dark")
             elif m > 215:
                 issues.append("blown out")
-            if med and sharp[i] < 0.45 * med:
+            if med and sharp[i] < 0.45 * med and not getattr(s.clip, "generated", ""):   # scenes: soft background on purpose
                 issues.append("soft focus")
             if i > 0 and frames[i - 1] is not None and int((_dhash(f) != _dhash(frames[i - 1])).sum()) <= 6:
                 issues.append("looks like the previous shot")

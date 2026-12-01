@@ -73,6 +73,13 @@ def _brand(name, args=None):
             ov["SFX"] = args.sfx
         if getattr(args, "formats", None):
             ov["FORMATS"] = args.formats
+        if getattr(args, "scenes", False) is True:
+            ov["SCENES"] = "photos"
+        if isinstance(getattr(args, "scene_prompt", None), str) and args.scene_prompt:
+            ov["SCENE_PROMPT"] = args.scene_prompt
+        if isinstance(getattr(args, "scene_plate", None), str) and args.scene_plate:
+            ov["SCENES"] = "photos"
+            ov["SCENE_PLATE"] = os.path.abspath(os.path.expanduser(args.scene_plate))
         for kv in getattr(args, "set", None) or []:            # --set KEY=VALUE: one setting, just for this render
             k, _, v = kv.partition("=")
             k = k.strip().upper()
@@ -115,6 +122,14 @@ def prepare_clips(folder, brand, log, stage, use_vision, llm):
         clips, skipped = scan(folder, stage, brand, log)
     if not clips:
         die(f"no usable clips/photos in {folder}")
+    if brand.SCENES == "photos" and any(c.kind == "photo" for c in clips):
+        from . import scenes
+        n_ph = sum(1 for c in clips if c.kind == "photo")
+        with log.stage("scenes"), ui.status(f"scenes · {n_ph} photo(s) into moving scenes…"):
+            clips, made = scenes.apply(clips, brand, ROOT, os.path.join(ROOT, ".cache"), log, llm, say=ui.warn)
+        if made:
+            gens = sorted({m["generator"] for m in made})
+            ui.step("scenes", f"{len(made)} made · background: {', '.join(gens)}")
     with log.stage("analyze"):
         cdir = os.path.join(ROOT, ".cache", "analysis"); os.makedirs(cdir, exist_ok=True)
         for c in clips:
@@ -201,6 +216,13 @@ def cmd_render(args):
             ui.step("estimate", f"{estimate.say(per * args.count)} for {args.count} video{'s' if args.count > 1 else ''} "
                     f"(from your last {n_hist} {'draft' if args.draft else 'final'}s{'' if same_brand else ', any brand'})")
 
+    if plan_files and brand.SCENES != "photos":           # a plan made with scenes: rebuild them (from the cache)
+        try:
+            sc = json.load(open(plan_files[0], encoding="utf-8")).get("scenes")
+        except (OSError, ValueError):
+            sc = None
+        if isinstance(sc, dict):
+            brand.values.update({k: config.coerce(k, str(v)) for k, v in sc.items() if k in planfile.SCENE_KEYS})
     clips = prepare_clips(os.path.abspath(os.path.expanduser(args.clips)), brand, ctx.log, ctx.stage,
                           not args.no_vision and not args.use_plan, llm)
     if args.use_plan:                                     # reuse cached descriptions for the review page
@@ -386,11 +408,13 @@ def cmd_render(args):
 
             rec["shots"] = [{"start": round(s.start, 2), "end": round(s.end, 2), "clip": s.clip.name,
                              "desc": s.clip.description, "src_in": s.src_in, "slow": s.slow, "ramp": bool(s.ramp),
+                             **({"generated": s.clip.generated} if getattr(s.clip, "generated", "") else {}),
                              "match": getattr(s, "match", None)}
                             for s in shots]
             if args.plan:
                 pf = planfile.save(os.path.join(out_dir, f"plan-v{v}.json"), v, script, wav, words, lines, total,
-                                   shots, music, os.path.abspath(os.path.expanduser(args.clips)))
+                                   shots, music, os.path.abspath(os.path.expanduser(args.clips)),
+                                   scenes=planfile.scenes_of(brand))
                 rows = []
                 for k, s in enumerate(shots, 1):
                     tag = "ramp" if s.ramp else (("×%.1f" % s.slow) if abs(s.slow - 1) > 0.05 else "")
@@ -504,7 +528,8 @@ def cmd_render(args):
                                                punches=punches, arabic=ar_spans, emphasis=cap_emph)
                         rec["shots"] = [{"start": round(s_.start, 2), "end": round(s_.end, 2), "clip": s_.clip.name,
                                          "desc": s_.clip.description, "src_in": s_.src_in, "slow": s_.slow,
-                                         "ramp": bool(s_.ramp)} for s_ in shots]
+                                         "ramp": bool(s_.ramp),
+                                         **({"generated": s_.clip.generated} if getattr(s_.clip, "generated", "") else {})} for s_ in shots]
                     elif not notes:
                         ui.step(f"v{v} review", "director: no notes")
                     rec["director"] = {"notes": notes, "fixes": fixes}
@@ -547,7 +572,7 @@ def cmd_render(args):
             # keep an editable plan next to every render, so a near-miss can be fixed by hand
             planfile.save(os.path.join(out_dir, f"plan-v{v}.json"), v, script,
                           _keep(wav, out_dir, v), words, lines, total, shots, music,
-                          os.path.abspath(os.path.expanduser(args.clips)), captions=cap_rec)
+                          os.path.abspath(os.path.expanduser(args.clips)), captions=cap_rec, scenes=planfile.scenes_of(brand))
         except StudioError as e:
             warn(f"v{v} failed: {str(e).splitlines()[0]}  (details: {ctx.log.f.name})")
             ctx.log.write(f"v{v} FAILED: {e}")
@@ -927,6 +952,59 @@ def cmd_google(args):
     ui.step("callback", f"{base}/api/google/callback" if base else "—")
     ui.step("customers", f"{n} connected their Drive")
     return 0
+
+
+def cmd_scene(args):
+    from . import generate, scenes, subject
+    photo = os.path.abspath(os.path.expanduser(args.photo))
+    if not os.path.isfile(photo):
+        die(f"no such photo: {args.photo}")
+    if not subject.ready(ROOT) and not photo.lower().endswith(".png"):
+        die("scenes need the subject model: ./install.sh --vfx (or use a PNG with a transparent background)")
+    brand = _brand(args.brand) if args.brand else None
+    out = os.path.abspath(os.path.expanduser(args.out)) if args.out else os.path.splitext(photo)[0] + "-scene.mp4"
+    tmp = os.path.join(ROOT, ".cache", "logs"); os.makedirs(tmp, exist_ok=True)
+    log = Log(os.path.join(tmp, "scene.log"))
+    gen = "backdrop" if args.backdrop else ""
+    if not args.plate and not gen:
+        name, why = generate.pick(ROOT)
+        ui.step("background", name + (f"  ({why})" if why and name == "backdrop" else ""))
+    t0 = time.time()
+    with ui.status("making the scene… (a generated background takes a few minutes on an 8 GB Mac)"):
+        r = scenes.make(ROOT, photo, os.path.join(ROOT, ".cache"), log, brand, args.prompt,
+                        os.path.abspath(os.path.expanduser(args.plate)) if args.plate else "", args.seconds,
+                        fps=brand.FPS if brand else 30, place=args.place, llm=brain(), say=ui.warn, generator=gen)
+    shutil.copyfile(r["path"], out)
+    if r["prompt"]:
+        ui.step("prompt", r["prompt"][:140])
+    ui.step("scene", f"{os.path.relpath(out)}  ·  background: {r['generator']}  ·  {time.time() - t0:.0f}s")
+
+
+def cmd_generate(args):
+    from . import generate
+    if args.action == "setup":
+        script = os.path.join(ROOT, "setup-generate.sh")
+        os.execv("/bin/bash", ["/bin/bash", script, args.model])
+    st = generate.status(ROOT)
+    if args.action == "test":
+        if st["generator"] == "backdrop":
+            die("no video model installed: ./studio generate setup")
+        tmp = os.path.join(ROOT, ".cache", "logs"); os.makedirs(tmp, exist_ok=True)
+        log = Log(os.path.join(tmp, "generate.log"))
+        prompt = generate.write_prompt(args.prompt, None, None)
+        t0 = time.time()
+        with ui.status(f"generating with {st['generator']} ({st['free_gb']} GB free)…"):
+            path, gen = generate.generate(ROOT, prompt, os.path.join(ROOT, ".cache"), log, st["generator"],
+                                          llm_unload=Ollama(ROOT).unload, say=ui.warn)
+        if not path:
+            die(f"generation didn't finish: see {log.f.name}")
+        out = os.path.join(ROOT, "output", "generate-test.mp4"); os.makedirs(os.path.dirname(out), exist_ok=True)
+        shutil.copyfile(path, out)
+        ui.step("plate", f"{os.path.relpath(out)} · {gen} · {time.time() - t0:.0f}s")
+        return
+    ui.step("generator", st["generator"] + (f"  ({st['why']})" if st["why"] else ""))
+    ui.step("memory", f"{st['ram_gb']} GB · {st['free_gb']} GB free now")
+    ui.step("installed", ", ".join(st["installed"]) or "none: ./studio generate setup (~14 GB download)")
 
 
 def cmd_ai(args):
@@ -1460,6 +1538,13 @@ def cmd_doctor(args):
     else:
         ui.say(f"  [{ui.DIM}]· subject layer off — ./install.sh --vfx adds it (ISNet, ~180 MB)[/]",
                "  · subject layer off — ./install.sh --vfx adds it (ISNet, ~180 MB)")
+    from . import generate as _gen
+    gs = _gen.status(ROOT)
+    if gs["generator"] != "backdrop":
+        check(f"scene backgrounds: {gs['generator']} (local video model)", True)
+    else:
+        ui.say(f"  [{ui.DIM}]· scene backgrounds: studio backdrop — ./studio generate setup adds the video model (~14 GB)[/]",
+               "  · scene backgrounds: studio backdrop — ./studio generate setup adds the video model (~14 GB)")
     if vs["rife"]:
         check("RIFE AI slow-mo", True)
     else:
@@ -1561,8 +1646,11 @@ def main(argv=None):
     r.add_argument("--formats", metavar="LIST", help="extra aspect ratios, e.g. 4:5,1:1,16:9 or all (9:16 is always made)")
     r.add_argument("--hq", action="store_true", help="slower, higher-quality final encode")
     r.add_argument("--set", action="append", metavar="KEY=VALUE", help="change one brand setting for this render only")
-    r.add_argument("--caption-look", choices=["auto", "brand", "editorial", "pop", "karaoke", "boxed", "cinematic", "story", "impact"],
+    r.add_argument("--caption-look", choices=["auto", "brand", "editorial", "pop", "karaoke", "boxed", "cinematic", "story", "impact", "behind"],
                    help="caption design for this render (auto = picked for the content and feel)")
+    r.add_argument("--scenes", action="store_true", help="turn every photo into a moving scene: the product cut out, in a generated background")
+    r.add_argument("--scene-prompt", metavar="TEXT", help="the place for scenes, e.g. 'rainy neon street at night' (default: the AI picks)")
+    r.add_argument("--scene-plate", metavar="CLIP", help="use this background clip for scenes instead of generating one")
     r.add_argument("--plan", action="store_true", help="make editable shot plans (plan-v*.json) and stop")
     r.add_argument("--use-plan", help="render from a plan-v*.json file or a folder of them")
     r.add_argument("--no-vision", action="store_true", help="skip clip descriptions / script matching")
@@ -1584,6 +1672,19 @@ def main(argv=None):
     sg = sub.add_parser("signup", help="public sign-up (customers): status | setup | on | off | test <email>")
     sg.add_argument("action", nargs="?", choices=["status", "setup", "on", "off", "test"], default="status")
     sg.add_argument("email", nargs="?")
+    sc = sub.add_parser("scene", help="a photo → a moving scene: the subject cut out, in a generated background")
+    sc.add_argument("photo")
+    sc.add_argument("-p", "--prompt", default="", help="the place, e.g. 'marble kitchen, morning light' (default: the AI picks)")
+    sc.add_argument("--plate", help="a background clip of your own instead of generating one")
+    sc.add_argument("--backdrop", action="store_true", help="skip the video model: a lit studio set in the brand colour")
+    sc.add_argument("--brand", help="brand for the colour and the AI's sense of the product")
+    sc.add_argument("--place", choices=["ground", "float"], default="", help="stand it on the floor (default) or float it")
+    sc.add_argument("--seconds", type=float, default=5.0)
+    sc.add_argument("-o", "--out", help="output .mp4 (default: next to the photo)")
+    gn = sub.add_parser("generate", help="the local video model for scene backgrounds: status | setup | test \"prompt\"")
+    gn.add_argument("action", nargs="?", choices=["status", "setup", "test"], default="status")
+    gn.add_argument("prompt", nargs="?", default="")
+    gn.add_argument("--model", choices=["1.3b", "5b"], default="1.3b", help="setup: which model to install (5b needs 16 GB+)")
     ai = sub.add_parser("ai", help="Gemini as the AI that watches footage and writes: status | setup | off | customers on|off")
     ai.add_argument("action", nargs="?", choices=["status", "setup", "off", "customers"], default="status")
     ai.add_argument("value", nargs="?", choices=["on", "off"])
@@ -1662,6 +1763,7 @@ def main(argv=None):
         return {"render": cmd_render, "scripts": cmd_scripts, "watch": cmd_watch, "update": cmd_update, "serve": cmd_serve, "analyze": cmd_analyze, "review": cmd_review,
                 "brands": cmd_brands, "doctor": cmd_doctor, "fonts": cmd_fonts, "looks": cmd_looks,
                 "init": cmd_init, "extras": cmd_extras, "users": cmd_users,
-                "storage": cmd_storage, "tunnel": cmd_tunnel, "signup": cmd_signup, "billing": cmd_billing, "google": cmd_google, "ai": cmd_ai}[args.cmd](args)
+                "storage": cmd_storage, "tunnel": cmd_tunnel, "signup": cmd_signup, "billing": cmd_billing, "google": cmd_google, "ai": cmd_ai,
+                "scene": cmd_scene, "generate": cmd_generate}[args.cmd](args)
     except KeyboardInterrupt:
         ui.error("stopped"); return 130

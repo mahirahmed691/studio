@@ -724,6 +724,10 @@ function newVideo() {
           <div class="opts">${opt("msrc", "auto", "Auto", "your brand's track, or a studio bed")}${opt("msrc", "score", "Original score", "composed for this video")}${opt("msrc", "library", "Free library", "real tracks, OK for ads")}${opt("msrc", "track", "My track", "a song you have the rights to")}${opt("msrc", "none", "None", "")}</div>
           <div id="mtrack" hidden style="margin-top:10px"></div>
           <div class="small faint" id="mnote" style="margin-top:6px"></div></div>
+        ${ME.role !== "customer" ? `<div class="field"><label>Scenes <span class="faint small">· photos become moving shots: your product cut out, in a generated background</span></label>
+          <label class="switch small"><input type="checkbox" data-sw="scenes"><i></i>Turn photos into scenes</label>
+          <input id="scenep" placeholder="the place, e.g. rainy neon street at night (empty = AI picks)" style="margin-top:8px;width:100%" maxlength="200">
+          <div class="small faint" style="margin-top:6px">A few minutes per photo on an 8 GB Mac. Without the video model (./studio generate setup) the background is a lit studio set in your brand colour.</div></div>` : ""}
         <div class="field"><label>Sound design</label><div class="opts">${opt("sfx", "", "Brand default", "")}${opt("sfx", "subtle", "Subtle", "big moments only")}${opt("sfx", "balanced", "Balanced", "")}${opt("sfx", "full", "Full", "everything")}${opt("sfx", "off", "Off", "")}</div></div>
         <div class="row">${[["no_intro", "Skip logo intro"], ["no_outro", "Skip end card"], ["no_direct", "Skip AI director"], ["no_vision", "No vision matching"]].map(([k, t]) => `<label class="switch small"><input type="checkbox" data-sw="${k}"><i></i>${t}</label>`).join("")}</div>
       </div>
@@ -810,7 +814,7 @@ function newVideo() {
     if (F.kind === "edit") store("studio.vibe", F.vibe);
     else if (!F.brand) return toast("Set up a brand first, or switch to Just an edit", true);
     if (F.msrc === "track" && !(ME.role === "customer" ? F.drive && F.musicName : F.track)) return toast("Choose your song first", true);
-    const body = {...F, mode: F.kind, music: {source: F.msrc, track: F.track, start: F.mstart}, script: F.mode === "own" ? $("#script").value : "",
+    const body = {...F, scene_prompt: ($("#scenep") || {}).value || "", mode: F.kind, music: {source: F.msrc, track: F.track, start: F.mstart}, script: F.mode === "own" ? $("#script").value : "",
                   candidates: F.mode === "ai" && F.kind !== "edit" ? F.candidates : 0};
     if (F.mode === "own" && !body.script.trim()) return toast("Write a script, or let the AI write it", true);
     try { $("#go").disabled = true; if (F.clips) localStorage.setItem("studio.clips", F.clips);

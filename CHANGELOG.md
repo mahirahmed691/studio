@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.23.0
+
+- **Scenes**: a photo becomes a moving shot. The product or person is cut out and composited into a background scene, in layers: the plate, a slow camera push with depth of field, a contact shadow, the subject colour-matched (keeping its real colours) and pushed in faster than the background for parallax, then light wrap on its edges. The film look, grain, captions, music and sound go over everything as usual.
+- **Backgrounds from a prompt, locally**: FastMetal (FastVideo's Mac builds of Wan) — the 1.3B model for 8 GB Macs, the 5B at 720p for 16 GB+ — in its own environment (`./studio generate setup`, `generate test`, `generate status`). Before generating, studio unloads Ollama and checks free memory; when there isn't enough, or the model fails, it says why and uses a **studio backdrop** in the brand colour instead. Plate prompts are written by the AI to keep the middle of the frame empty for the subject.
+- `./studio scene <photo> -p "…"`, `render --scenes [--scene-prompt …] [--scene-plate clip]`, and a **Scenes** switch on New video (owner only). Plans remember the scene settings, so re-cuts rebuild the same scenes from the cache. Scenes are never set aside as weak footage or flagged as "soft focus" for their deliberately soft background, and are marked `"generated"` in plans.
+- Fixed: `--caption-look behind` was missing from the command line's choices.
+
 ## 1.22.0
 
 - **Subject layer**: an open model (ISNet, Apache-2.0; U²-Net portable for drafts) cuts the person or product out of every frame on your Mac, no cloud and no cost. `./install.sh --vfx` downloads it (~185 MB). It runs about 8 times per second of video, interpolates between those runs, never blends across a cut, smooths edge flicker, and is cached per edit, so re-captions and other formats reuse it.
