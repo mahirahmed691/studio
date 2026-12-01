@@ -81,6 +81,15 @@ class Customers(LanDashboard):
             self.assertEqual(self.post("cara", path, body)[0], 404, path)
         self.assertTrue(os.path.isdir(os.path.join(self.root, "output", "honey", "run1")))
 
+    def test_watch_feed_is_scoped(self):
+        _, f, _, _ = self.get("cara", "/api/feed")
+        self.assertEqual({i["brand"] for i in f["items"]}, {"cara-cakes"})
+        self.assertEqual(self.get("cara", "/api/feed?brand=honey&run=run1")[0], 404)
+        self.assertEqual(self.get("cara", "/preview/honey/run1/v1.mp4")[0], 404)
+        _, f, _, _ = self.get("mahir", "/api/feed")
+        self.assertEqual({i["brand"] for i in f["items"]}, {"honey", "cara-cakes", "dev-fits"})
+        self.assertEqual(self.get("mahir", "/preview/honey/run1/../../../studio.toml")[0], 404)
+
     def test_customers_cant_reach_the_mac(self):
         for path in ("/api/system", "/api/storage", "/api/users", "/api/invites"):
             self.assertIn(self.get("cara", path)[0], (403,), path)

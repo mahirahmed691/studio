@@ -1367,22 +1367,20 @@ const ICON = {
   more: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>`};
 async function watch(brand, run, vsel) {
   let items = [];
-  const add = (b, r, m) => m.variations.filter(v => v.file).forEach(v => items.push({brand: b, run: r, v: v.variation, file: v.file,
-    cover: v.cover, hook: v.hook_score, line: (v.script || "").trim().split("\n")[0], picked: (m.picked || []).includes(v.variation), draft: !!m.draft}));
-  try {
-    if (brand && run) add(brand, run, await api(`/api/runs/${encodeURIComponent(brand)}/${encodeURIComponent(run)}`));
-    else for (const [r, m] of await Promise.all(STATE.runs.slice(0, 10).map(async r => [r, await api(`/api/runs/${encodeURIComponent(r.brand)}/${encodeURIComponent(r.run)}`).catch(() => null)])))
-      if (m) add(r.brand, r.run, m);
-  } catch (e) { main.innerHTML = `<div class="empty"><b>Couldn't load</b>${esc(e.message)}</div>`; return; }
+  try { items = (await api("/api/feed" + (brand && run ? `?brand=${encodeURIComponent(brand)}&run=${encodeURIComponent(run)}` : ""))).items; }
+  catch (e) { main.innerHTML = `<div class="empty"><b>Couldn't load</b>${esc(e.message)}</div>`; return; }
   if (!items.length) { main.innerHTML = `<div class="empty"><b>Nothing to watch yet</b><a href="#/new">Make a video ▸</a></div>`; return; }
   const exit = () => { if (history.length > 1) history.back(); else location.hash = brand ? `#/run/${encodeURIComponent(brand)}/${encodeURIComponent(run)}` : "#/"; };
   document.body.classList.add("watching");
-  const src = it => `/files/${encodeURIComponent(it.brand)}/${encodeURIComponent(it.run)}/${encodeURIComponent(it.file)}`;
+  const start = Math.max(0, items.findIndex(it => it.v === vsel && (!run || it.run === run)));
+  const P = it => `${encodeURIComponent(it.brand)}/${encodeURIComponent(it.run)}/`;
+  const src = it => `/files/${P(it)}${encodeURIComponent(it.file)}`;          // full quality: share / download
+  const lite = it => `/preview/${P(it)}${encodeURIComponent(it.file)}`;       // phone-sized: for playing here
+  const poster = it => it.cover ? `/files/${P(it)}${encodeURIComponent(it.cover)}` : `/thumb/${P(it)}${encodeURIComponent(it.file)}`;
   main.innerHTML = `<div class="feedtop"><button id="fx" aria-label="Close">${ICON.close}</button><span class="count" id="fcount"></span>
       <button id="fm" aria-label="Sound">${feedMuted ? ICON.mute : ICON.sound}</button></div>
     <div class="feed" id="feed">${items.map((it, i) => `<section class="slide paused" data-i="${i}">
-      <video playsinline loop preload="${i < 2 ? "metadata" : "none"}" ${feedMuted ? "muted" : ""} src="${src(it)}"
-        ${it.cover ? `poster="/files/${encodeURIComponent(it.brand)}/${encodeURIComponent(it.run)}/${encodeURIComponent(it.cover)}"` : ""}></video>
+      <video playsinline loop preload="none" ${feedMuted ? "muted" : ""} ${Math.abs(i - start) < 3 ? `poster="${poster(it)}"` : ""}></video>
       <div class="playmark"></div>
       <div class="cap"><b>${esc(cap(it.brand))}</b> · ${esc(it.v.toUpperCase())}${it.hook != null ? ` · hook ${it.hook.toFixed(1)}` : ""}
         ${it.draft ? ` <span class="chip">draft</span>` : ""}<p>${esc(it.line)}</p><span class="small" style="opacity:.75">${esc(runDate(it.run))}</span></div>
@@ -1397,16 +1395,21 @@ async function watch(brand, run, vsel) {
   const feed = $("#feed"), slides = $$(".slide", feed);
   $("#fx").onclick = exit;
   $("#fm").onclick = () => { feedMuted = !feedMuted; $$("video", feed).forEach(v => v.muted = feedMuted); $("#fm").innerHTML = feedMuted ? ICON.mute : ICON.sound; };
-  let active = null, dwell = null;
+  let active = null;
+  // only this video and its neighbours hold a source: the rest download nothing until you get to them
+  const load = (x, on, pre) => { const v = $("video", x), it = items[+x.dataset.i];
+    if (!v.poster) v.poster = poster(it);
+    if (on && !v.getAttribute("src")) { v.preload = pre; v.src = lite(it); }
+    else if (on) v.preload = pre;
+    else if (v.getAttribute("src")) { v.pause(); v.removeAttribute("src"); v.load(); } };
   const play = sl => {
     if (active === sl) return; active = sl;
-    slides.forEach(x => { const v = $("video", x); if (x !== sl) { v.pause(); x.classList.add("paused"); } });
+    const now = $$(".slide", feed), at = now.indexOf(sl);
+    now.forEach((x, k) => { if (x !== sl) { $("video", x).pause(); x.classList.add("paused"); }
+      load(x, Math.abs(k - at) <= 1, k === at ? "auto" : k === at + 1 ? "auto" : "metadata"); });
     const v = $("video", sl), i = +sl.dataset.i;
     v.muted = feedMuted; v.play().then(() => sl.classList.remove("paused")).catch(() => sl.classList.add("paused"));
-    const nx = slides[i + 1]; if (nx) $("video", nx).preload = "auto";
-    $("#fcount").textContent = `${i + 1} / ${items.length}`;
-    clearTimeout(dwell);                                   // after a moment, get the file ready so Share is instant
-    if (navigator.canShare) dwell = setTimeout(() => fileFor(src(items[i]), `${items[i].brand}-${items[i].v}.mp4`).catch(() => {}), 1800);
+    $("#fcount").textContent = `${at + 1} / ${now.length}`;
   };
   feedObs = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting && e.intersectionRatio > .6) play(e.target); }), {root: feed, threshold: [.6]});
   slides.forEach(sl => {
@@ -1430,7 +1433,6 @@ async function watch(brand, run, vsel) {
       } catch (err) { if (!err.quiet) toast(err.message, true); }
     });
   });
-  const start = Math.max(0, items.findIndex(it => it.v === vsel && (!run || it.run === run)));
   slides[start].scrollIntoView({block: "start"}); play(slides[start]);
 }
 

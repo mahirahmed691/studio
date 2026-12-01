@@ -336,7 +336,32 @@ class Studio:
         A = auth.Auth(self.root)
         admins = [n for n, u in A.users().items() if u.get("admin")]
         host = configured(self.root)["hostname"]
+        out = (j.get("result") or {}).get("out_dir")
+        if j.get("state") == "done" and out and os.path.isdir(out):   # phone-sized copies for Watch, in the background
+            from . import preview
+            m, _ = self._manifest(out)
+            preview.queue_run(out, [v.get("file") for v in (m or {}).get("variations", [])])
         push.job_done(self.root, j, admins, f"https://{host}" if host else "mailto:studio@localhost")
+
+    def feed(self, pairs):
+        out = []
+        for brand, run in pairs:
+            try:
+                d, _ = self.locate(brand, run)
+            except KeyError:
+                continue
+            m, _ = self._manifest(d)
+            if not m:
+                continue
+            picked = self.picks().get(f"{brand}/{run}", [])
+            for v in m.get("variations", []):
+                if not v.get("file") or not os.path.isfile(os.path.join(d, v["file"])):
+                    continue
+                out.append({"brand": brand, "run": run, "v": v.get("variation"), "file": v["file"],
+                            "cover": v.get("cover") if v.get("cover") and os.path.isfile(os.path.join(d, v["cover"])) else None,
+                            "hook": v.get("hook_score"), "line": (v.get("script") or "").strip().split("\n")[0],
+                            "picked": v.get("variation") in picked, "draft": bool(m.get("draft")) or run.endswith("-draft")})
+        return out
 
     def locate(self, brand, run):
         """(run dir, library root) for brand/run — first library that has it. Names can't climb out."""
@@ -942,7 +967,7 @@ class Handler(BaseHTTPRequestHandler):
             if self._auth_route(method, parts):
                 return
             if self.user is None:                               # signed out: pages go to the login, the rest is refused
-                if method == "GET" and (not parts or parts[0] not in ("api", "files", "thumb", "clip", "assets")):
+                if method == "GET" and (not parts or parts[0] not in ("api", "files", "thumb", "clip", "assets", "preview")):
                     return self._send(303, b"", "text/plain", {"Location": "/login?next=" + quote(self.path, safe="")})
                 return self._err(401, "sign in first")
             if parts[:2] in (["api", "update"], ["api", "users"], ["api", "invites"]) and not self.user.get("admin"):
@@ -972,7 +997,7 @@ class Handler(BaseHTTPRequestHandler):
         """Brand-level access for every account, and the short list of things a customer can reach at all."""
         u, root = self.user, self.studio.root
         p0, a = (parts[0] if parts else ""), parts[1:]
-        if p0 in ("files", "thumb", "compare", "clip") and a:
+        if p0 in ("files", "thumb", "compare", "clip", "preview") and a:
             self._see(a[0])
         if p0 == "api" and len(a) >= 2 and a[0] in ("brands", "runs", "plan", "compare") and a[1] != "new":
             self._see(a[1])
@@ -988,10 +1013,10 @@ class Handler(BaseHTTPRequestHandler):
             if not workspace.asset_ok(root, u, a):
                 raise KeyError("/".join(a))
             return
-        if p0 in ("files", "thumb", "compare", "clip", "jobframe"):
+        if p0 in ("files", "thumb", "compare", "clip", "jobframe", "preview"):
             return
         allowed = {
-            "GET": [["state"], ["brands", "*"], ["runs", "*", "*"], ["plan", "*", "*", "*"], ["jobs", "*"], ["extras"],
+            "GET": [["state"], ["feed"], ["brands", "*"], ["runs", "*", "*"], ["plan", "*", "*", "*"], ["jobs", "*"], ["extras"],
                     ["uploads"], ["trash"], ["results"], ["compare", "*", "*", "*"]],
             "POST": [["render"], ["jobs", "*", "cancel"], ["jobs", "*", "retry"], ["brands", "new"], ["brands", "*"],
                      ["plan", "*", "*", "*"], ["final"], ["pick"], ["delete"], ["trash", "*", "restore"], ["upload", "new"],
@@ -1338,6 +1363,13 @@ class Handler(BaseHTTPRequestHandler):
                 raise KeyError("/".join(parts))
             d, _ = S.locate(parts[1], parts[2])
             return self._file(os.path.join(d, *parts[3:]), d)
+        if parts[0] == "preview" and method in ("GET", "HEAD") and len(parts) == 4:   # light copy for the Watch feed
+            from . import preview
+            d, _ = S.locate(parts[1], parts[2])
+            src = os.path.join(d, parts[3])
+            if os.path.dirname(os.path.realpath(src)) != os.path.realpath(d) or not os.path.isfile(src):
+                raise KeyError(parts[3])
+            return self._file(preview.best(d, parts[3]), d)
         if parts[0] == "jobframe" and method == "GET" and len(parts) == 3:     # a shot frame from a running render
             if not re.fullmatch(r"[\w-]{4,40}", parts[1]) or not re.fullmatch(r"v\d+-\d{2}\.jpg", parts[2]):
                 raise KeyError(parts[2])
@@ -1385,6 +1417,14 @@ class Handler(BaseHTTPRequestHandler):
                                         "libraries": [] if cust else S.libraries, "build": BUILD, "customer": cust})
             if a == ["system"]:
                 return self._send(200, S.system(deep=q.get("deep") == "1"))
+            if a == ["feed"]:                                 # everything the Watch feed needs, in one go
+                if q.get("brand"):
+                    self._see(q["brand"])
+                    pairs = [(q["brand"], q.get("run", ""))]
+                else:
+                    o = workspace.owners(S.root)
+                    pairs = [(r["brand"], r["run"]) for r in S.runs() if workspace.can_see(S.root, self.user, r["brand"], o)][:12]
+                return self._send(200, {"items": S.feed(pairs)})
             if a[:1] == ["brands"] and len(a) == 2:
                 return self._send(200, S.brand(a[1]))
             if a[:1] == ["runs"] and len(a) == 3:

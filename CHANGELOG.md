@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.14.1
+
+- **Watch is much faster:** it plays light 720p copies (about 2 Mbps, made in the background with the Mac's hardware encoder after each render, and for older videos the first time they're watched) instead of the 1080p finals, which were more than a home connection uploads. Share and Download still send the full-quality original.
+- Only the video you're on and its neighbours load; the rest download nothing until you get there. It no longer downloads a whole file in the background to speed up Share, which was fighting playback.
+- The feed loads in one request, with a still frame showing straight away.
+
 ## 1.14.0
 
 - **Installable app:** add studio to your Home Screen (iPhone: Share → Add to Home Screen; Android/Chrome: Install). It opens full screen with its own icon, and shows a friendly "can't reach your studio" page when the Mac is asleep or you're offline. Nothing private is cached on the phone.
