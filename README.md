@@ -708,6 +708,20 @@ MIT (see [LICENSE](LICENSE)). Third-party tools and models keep their own licenc
 
 ## Engineering
 
+<p align="center"><img src="docs/images/term-dev.svg" width="820" alt="Developer commands: make check, make test-fast, make fix, make release, and reading a render's stage timings"></p>
+
+<details><summary>Copy the commands</summary>
+
+```sh
+make check                 # what CI runs: lint, shell syntax, the full suite
+make test-fast             # unit tests only
+make fix                   # let ruff fix what it safely can
+make release V=x.y.z       # after adding "## x.y.z" to CHANGELOG.md
+jq '.stage_seconds' output/<brand>/<run>/manifest.json
+```
+
+</details>
+
 - **Releases:** add a `## x.y.z` section to `CHANGELOG.md`, then run `make release V=x.y.z`. This bumps the version, runs lint and tests, then tags and pushes. CI tests the tag and publishes a GitHub release with the zip and notes.
 - **CI** (`.github/workflows/ci.yml`):
   - ruff (real-bug rules only) and shell syntax

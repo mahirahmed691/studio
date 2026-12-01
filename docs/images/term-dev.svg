@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 374" width="820" height="374" font-family='"JetBrains Mono","SF Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace' font-size="14">
+<rect x=".5" y=".5" width="819" height="373" rx="6" fill="#0a0a0a" stroke="#232323"/>
+<path d="M.5 30V6.5a6 6 0 0 1 6-6h807a6 6 0 0 1 6 6V30z" fill="#101010"/>
+<line x1="0" y1="30.5" x2="820" y2="30.5" stroke="#232323"/>
+<rect x="0" y="30" width="2" height="338" fill="#ffd60a"/>
+<circle cx="18" cy="15.5" r="5" fill="#3a3a3a"/>
+<circle cx="34" cy="15.5" r="5" fill="#2c2c2c"/>
+<circle cx="50" cy="15.5" r="5" fill="#202020"/>
+<text x="410.0" y="20" text-anchor="middle" fill="#8c8c86" font-size="12"><tspan fill="#ffd60a">&gt;_</tspan> ~/studio · dev</text>
+<text x="22" y="58" xml:space="preserve"><tspan fill="#5a5a55"># what CI runs: lint (real-bug rules), shell syntax, the full suite</tspan></text>
+<text x="22" y="80" xml:space="preserve"><tspan fill="#ffd60a" font-weight="700">$ </tspan><tspan fill="#ecece6" font-weight="700">make</tspan><tspan fill="#ecece6"> </tspan><tspan fill="#ecece6">check</tspan></text>
+<text x="22" y="102" xml:space="preserve"><tspan fill="#5a5a55"># unit tests only, about a minute</tspan></text>
+<text x="22" y="124" xml:space="preserve"><tspan fill="#ffd60a" font-weight="700">$ </tspan><tspan fill="#ecece6" font-weight="700">make</tspan><tspan fill="#ecece6"> </tspan><tspan fill="#ecece6">test-fast</tspan></text>
+<text x="22" y="146" xml:space="preserve"><tspan fill="#5a5a55"># let ruff fix what it safely can</tspan></text>
+<text x="22" y="168" xml:space="preserve"><tspan fill="#ffd60a" font-weight="700">$ </tspan><tspan fill="#ecece6" font-weight="700">make</tspan><tspan fill="#ecece6"> </tspan><tspan fill="#ecece6">fix</tspan></text>
+<text x="22" y="212" xml:space="preserve"><tspan fill="#5a5a55"># release: add &#x27;## x.y.z&#x27; to CHANGELOG.md first</tspan></text>
+<text x="22" y="234" xml:space="preserve"><tspan fill="#ffd60a" font-weight="700">$ </tspan><tspan fill="#ecece6" font-weight="700">make</tspan><tspan fill="#ecece6"> </tspan><tspan fill="#ecece6">release</tspan><tspan fill="#ecece6"> </tspan><tspan fill="#ecece6">V</tspan><tspan fill="#5a5a55">=</tspan><tspan fill="#ffd60a">1.28.0</tspan></text>
+<text x="22" y="256" xml:space="preserve"><tspan fill="#ffd60a" font-weight="700">→ </tspan><tspan fill="#8c8c86">bump · lint · test · tag · push   (CI publishes the zip + notes)</tspan></text>
+<text x="22" y="300" xml:space="preserve"><tspan fill="#5a5a55"># what a render decided, and how long each stage took</tspan></text>
+<text x="22" y="322" xml:space="preserve"><tspan fill="#ffd60a" font-weight="700">$ </tspan><tspan fill="#ecece6" font-weight="700">jq</tspan><tspan fill="#ecece6"> </tspan><tspan fill="#ffd60a">&#x27;.stage_seconds&#x27;</tspan><tspan fill="#ecece6"> </tspan><tspan fill="#8c8c86">output/&lt;brand&gt;/&lt;run&gt;/manifest.json</tspan></text>
+<text x="22" y="344" xml:space="preserve"><tspan fill="#ffd60a" font-weight="700">$ </tspan></text>
+<rect x="38.8" y="331" width="8.5" height="17" fill="#ffd60a"><animate attributeName="opacity" values="1;1;0;0" keyTimes="0;.5;.5;1" dur="1.1s" repeatCount="indefinite"/></rect>
+</svg>
