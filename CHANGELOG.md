@@ -1,5 +1,42 @@
 # Changelog
 
+## 1.15.3
+
+- Fix: Brands showed "not found: 'undefined'" for an account with no brand yet (a new customer). It now says there's no brand yet with a Set up my brand button, and new customers are taken to brand setup once, wherever they land first.
+
+## 1.15.2
+
+- `./studio users add <name> --customer [--email you@x] [--free]` makes a customer account from the Mac, to try the customer experience (Drive, paywall) without opening sign-up.
+
+## 1.15.1
+
+- Google client IDs pasted with `https://` (or quotes, or a trailing slash) are cleaned up, including ones already saved; the project number keeps only its digits.
+
+## 1.15.0
+
+- **Customers' own Google Drive:** customers connect their Drive (Google's sign-in, `drive.file` only: studio sees just the files they choose and the ones it makes) and choose footage from it with Google's picker, or upload from their phone straight into "studio/uploads" in their Drive. Footage never goes through, or sits on, this Mac until a render starts.
+- When a customer's render runs, this Mac downloads just the chosen clips, renders, then deletes them. Finished (non-draft) videos are uploaded to "studio/<Brand> <date>" in their Drive and each full-size file here is swapped for its 720p preview, so the library, Watch and client links still work. Share streams the full-quality file from their Drive without saving it; Download becomes "Open in Drive". Make final and re-cuts fetch the clips again. If delivery fails, the run page has "Try again".
+- Customers can no longer upload to this Mac at all. Team accounts work as before.
+- `./studio google setup` walks you through the Google Cloud setup and saves the keys; `./studio google` shows status. A public `/privacy` page (company and contact from `[site]` in studio.toml) covers what Google asks for, including the Limited Use statement.
+- Customers never see paths on this Mac or Drive ids in job details.
+
+## 1.14.2
+
+- Watch fills the whole phone screen (edge to edge, like Reels/TikTok) instead of letterboxing 9:16 on taller screens; wider screens still fit the whole frame. No more strip of page under Safari's toolbar.
+
+## 1.14.1
+
+- **Watch is much faster:** it plays light 720p copies (about 2 Mbps, made in the background with the Mac's hardware encoder after each render, and for older videos the first time they're watched) instead of the 1080p finals, which were more than a home connection uploads. Share and Download still send the full-quality original.
+- Only the video you're on and its neighbours load; the rest download nothing until you get there. It no longer downloads a whole file in the background to speed up Share, which was fighting playback.
+- The feed loads in one request, with a still frame showing straight away.
+
+## 1.14.0
+
+- **Installable app:** add studio to your Home Screen (iPhone: Share → Add to Home Screen; Android/Chrome: Install). It opens full screen with its own icon, and shows a friendly "can't reach your studio" page when the Mac is asleep or you're offline. Nothing private is cached on the phone.
+- **Share to your apps:** a Share button on every video sends the file itself through the phone's share sheet (Instagram, TikTok, WhatsApp, Save to Photos…). The swipe feed gets the file ready while you watch, so Share opens straight away.
+- **Watch:** a full-screen vertical feed (▶ Watch in the Library or on a run): swipe up for the next video, tap to pause, and pick, share, make final, open or delete from the side. Sound toggles for the whole feed.
+- **Notifications:** turn them on in Account; you get "Honey: 3 videos ready" (tap to watch them) or "render failed". They go to whoever started the render (your own and CLI/inbox renders: the admins). The push is an empty, signed wake-up (VAPID ES256, no extra packages); the phone then asks studio, with its own sign-in, what happened, so no video details pass through Apple's or Google's servers. Only real push services are ever contacted, and dead subscriptions are dropped.
+
 ## 1.13.3
 
 - `./studio billing setup` warns when it ran with a live key, and its next steps match the mode. Re-running setup removes the previous webhook even when switching between test and live.

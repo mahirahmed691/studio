@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Privacy · {{company}}</title>
+<style>body{background:#0a0a0a;color:#ecece6;font:15px/1.7 "SF Mono",ui-monospace,Menlo,monospace;margin:0;padding:32px 20px 60px}
+main{max-width:720px;margin:0 auto}h1{font-size:24px}h1:before{content:"> ";color:#ffd60a}h2{font-size:16px;margin-top:30px;color:#ffd60a}
+a{color:#ffd60a}p,li{color:#cfcfc8}.muted{color:#8c8c86;font-size:13px}</style></head>
+<body><main>
+<h1>Privacy</h1>
+<p class="muted">{{company}} · studio · last updated {{updated}}</p>
+<p>studio turns your own footage into short brand videos. This page explains what it stores, where, and why.</p>
+
+<h2>Your account</h2>
+<p>When you sign up we keep your username, email address and a scrambled form of your password (we can't read it).
+We keep a record of when you sign in and of the renders you start, so the free trial and your subscription work.</p>
+
+<h2>Google Drive</h2>
+<ul>
+<li>studio asks Google for one permission, <b>drive.file</b>: it can only see the files you pick for it and the files studio
+itself creates in your Drive (a folder called "studio"). It can't see anything else in your Drive.</li>
+<li>Your footage is uploaded straight from your device into your Drive. When you start a render, the studio computer
+downloads only the clips you chose, uses them for that render, and deletes them afterwards.</li>
+<li>Finished videos are saved to the "studio" folder in your Drive. The studio computer keeps a small, lower-quality copy
+of each so you can watch them in the app and share review links; delete a video in studio to remove that copy.</li>
+<li>You can disconnect at any time in studio (Account) or in your Google account's security settings.</li>
+<li>studio's use and transfer of information received from Google APIs adheres to the
+<a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>,
+including the Limited Use requirements. Your Google data is used only to make and deliver your videos. It is never
+sold, never used for advertising, and never used to train AI models.</li>
+</ul>
+
+<h2>Payments</h2>
+<p>Subscriptions are handled by Stripe. studio never sees or stores your card details; it only learns whether your
+subscription is active.</p>
+
+<h2>Video review links</h2>
+<p>If you share a review link, anyone with the link can watch that one video and leave comments with the name they give.</p>
+
+<h2>Where it runs</h2>
+<p>studio runs on a computer operated by {{company}} in the United Kingdom, reached through Cloudflare. Email codes are
+sent through our email provider.</p>
+
+<h2>Your choices</h2>
+<p>You can delete videos, disconnect Google Drive and cancel your subscription from the app. To delete your account and
+everything studio holds about you, email {{contact}}.</p>
+
+<h2>Contact</h2>
+<p>{{company}} · {{contact}}</p>
+</main></body></html>

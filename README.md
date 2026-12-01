@@ -114,6 +114,14 @@ turns it off. Logs are in `~/Library/Logs/studio/serve.log`.
 
 The Mac has to be on, plugged in and open (a MacBook sleeps when its lid is closed unless it's connected to a monitor).
 
+### On your phone
+
+Open your address in Safari (or Chrome) and add it to your Home Screen: Share → **Add to Home Screen**. It opens full
+screen like an app. In **Account**, turn on **Notifications** to hear when a render finishes (on iPhone this only
+works from the Home Screen app). **▶ Watch** plays your videos full screen: swipe up for the next one, and pick,
+share, make final or delete from the side. **Share** sends the video file straight to Instagram, TikTok, WhatsApp
+or Photos.
+
 ### Public sign-up and the paywall
 
 Off until you turn it on. Customers sign up themselves at `https://<your address>/signup`, after a Cloudflare
@@ -141,6 +149,18 @@ shows `canceled`. Then run `./studio billing setup` again with the live key. To 
 Sign-ups, payments, waivers and refused webhooks are written to `.studio/accounts.log` and the dashboard's log.
 Stripe's webhook messages are checked against their signature and timestamp, so nobody can mark themselves as paid.
 Secrets live in `studio.toml` (mode 600, never committed).
+
+### Customers' footage in their own Google Drive
+
+Customers connect their Google Drive and choose clips from it (or upload from their phone straight into it). Your
+Mac downloads the clips only while rendering, sends the finished videos back to a "studio" folder in their Drive,
+keeps just a light 720p copy for the app, and deletes the footage. studio asks Google only for `drive.file`, so it
+can see the files a customer picks and the ones it makes, nothing else, and Google doesn't need to review it.
+
+```bash
+./studio google setup      # walks through Google Cloud: Drive + Picker APIs, consent screen, OAuth client, API key
+./studio google            # status and how many customers are connected
+```
 
 ### Sharing with clients
 

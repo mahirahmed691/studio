@@ -21,6 +21,7 @@ import uuid
 from http import HTTPStatus
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from html import escape as html_escape
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import __version__, auth, billing, config, extras, results, share, signup, storage, trash, workspace
@@ -148,6 +149,8 @@ class Jobs:
         self.lock = threading.Lock()
         self.wake = threading.Event()
         self.proc = None
+        self.on_done = None
+        self.before = None                                    # before(job, log): e.g. fetch footage from Google Drive
         self._lockf = open(os.path.join(self.dir, ".worker.lock"), "w")
         try:                                              # exactly one render worker per install
             import fcntl
@@ -249,6 +252,20 @@ class Jobs:
         j.update(state="running", started=_now())
         self.save(j)
         with open(self.path(jid, "output.log"), "w", encoding="utf-8") as out:
+            if self.before:
+                try:
+                    self.before(j, lambda m: (out.write(m + "\n"), out.flush()))
+                except Exception as e:                        # noqa: BLE001 — the job fails, the queue goes on
+                    out.write(f"✖ {e}\n")
+                    out.flush()
+                    j.update(state="failed", ended=_now(), code=-1, error=str(e)[:300])
+                    self.save(j)
+                    if self.on_done:
+                        try:
+                            self.on_done(j)
+                        except Exception:                     # noqa: BLE001
+                            pass
+                    return
             try:
                 self.proc = subprocess.Popen([sys.executable, "-m", "vstudio", *j["argv"]], cwd=self.root, env=env,
                                              stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
@@ -272,6 +289,11 @@ class Jobs:
             notify(f"studio · {j['brand']}", f"{j['title']} — {j['state']}")
         except Exception:
             pass
+        if self.on_done:
+            try:
+                self.on_done(j)                                 # phone notifications
+            except Exception:                                    # noqa: BLE001 — never take the queue down
+                pass
 
     def tail(self, jid, n=60):
         p = self.path(jid, "output.log")
@@ -316,12 +338,75 @@ class Studio:
         self.root = root
         self.inbox = os.path.abspath(os.path.expanduser(inbox or "~/Movies/studio-inbox"))
         self.jobs = Jobs(root)
+        self.jobs.on_done = self._job_done
+        self.jobs.before = self._job_before
         self.uploads = os.path.join(root, ".studio", "uploads")         # default; see storage.uploads_dir()
         self.libraries = library_roots(root, libraries)
         try:
             trash.purge(root, trash.KEEP_DAYS)                 # the trash empties itself after a month
         except OSError:
             pass
+
+    def _job_before(self, j, say):
+        d = (j.get("meta") or {}).get("drive")
+        if d:                                                 # a customer's footage: from their Drive, just for this render
+            from . import gdrive
+            gdrive.fetch(self.root, d["user"], d["files"], d["clips"], say)
+
+    def _job_after_drive(self, j):
+        """A customer's render finished: finished videos to their Drive (not drafts: those are light already), keep
+        light previews here, delete the footage. Runs on its own thread so uploads don't hold up the queue."""
+        from . import gdrive
+        d = (j.get("meta") or {}).get("drive")
+        out = (j.get("result") or {}).get("out_dir")
+        try:
+            if j.get("state") == "done" and out and os.path.isdir(out):
+                _write_json(os.path.join(out, ".drive-src.json"), {"user": d["user"], "files": d["files"], "clips": d["clips"]})
+                if not (out.endswith("-draft") or (_read_json(os.path.join(out, "manifest.json"), {}) or {}).get("draft")):
+                    run = os.path.basename(out)
+                    gdrive.deliver(self.root, d["user"], out, j.get("brand", ""), run)
+        except Exception as e:                                # noqa: BLE001 — kept here; they can retry from the run page
+            from .signup import log
+            log(self.root, f"{d['user']}: couldn't deliver to Drive ({e}) — kept on this Mac until it can")
+        finally:
+            if not any(x.get("state") in ("queued", "running", "preparing") and (x.get("meta") or {}).get("drive", {}).get("clips") == d["clips"]
+                       for x in self.jobs.all() if x.get("id") != j.get("id")):
+                shutil.rmtree(d["clips"], ignore_errors=True)  # the footage never stays on this Mac
+
+    def _job_done(self, j):
+        if (j.get("meta") or {}).get("drive"):
+            threading.Thread(target=self._job_after_drive, args=(j,), daemon=True).start()
+        from . import push
+        from .tunnel import configured
+        A = auth.Auth(self.root)
+        admins = [n for n, u in A.users().items() if u.get("admin")]
+        host = configured(self.root)["hostname"]
+        out = (j.get("result") or {}).get("out_dir")
+        if j.get("state") == "done" and out and os.path.isdir(out) and not (j.get("meta") or {}).get("drive"):   # light copies for Watch
+            from . import preview
+            m, _ = self._manifest(out)
+            preview.queue_run(out, [v.get("file") for v in (m or {}).get("variations", [])])
+        push.job_done(self.root, j, admins, f"https://{host}" if host else "mailto:studio@localhost")
+
+    def feed(self, pairs):
+        out = []
+        for brand, run in pairs:
+            try:
+                d, _ = self.locate(brand, run)
+            except KeyError:
+                continue
+            m, _ = self._manifest(d)
+            if not m:
+                continue
+            picked = self.picks().get(f"{brand}/{run}", [])
+            for v in m.get("variations", []):
+                if not v.get("file") or not os.path.isfile(os.path.join(d, v["file"])):
+                    continue
+                out.append({"brand": brand, "run": run, "v": v.get("variation"), "file": v["file"],
+                            "cover": v.get("cover") if v.get("cover") and os.path.isfile(os.path.join(d, v["cover"])) else None,
+                            "hook": v.get("hook_score"), "line": (v.get("script") or "").strip().split("\n")[0],
+                            "picked": v.get("variation") in picked, "draft": bool(m.get("draft")) or run.endswith("-draft")})
+        return out
 
     def locate(self, brand, run):
         """(run dir, library root) for brand/run — first library that has it. Names can't climb out."""
@@ -563,6 +648,12 @@ class Studio:
         m["results"] = [e for e in results.load(self.root, brand) if e.get("run") == run]
         m["picked"] = self.picks().get(f"{brand}/{run}", [])
         m["open_comments"] = share.open_counts(self.root, brand, run)
+        dr = _read_json(os.path.join(d, ".drive.json"))
+        if dr:
+            m["drive"] = {"folder": dr.get("folder_url", ""), "delivered": dr.get("delivered"),
+                          "files": {n: x.get("url", "") for n, x in (dr.get("files") or {}).items()}}
+        elif os.path.isfile(os.path.join(d, ".drive-src.json")) and not m.get("draft"):
+            m["drive"] = {"pending": True}
         return m
 
     # delete = move to trash (undo-able)
@@ -612,6 +703,11 @@ class Studio:
             raise KeyError("plan")
         clips_dir = plan.get("clips_dir") or ""
         clips = []
+        src = _read_json(os.path.join(d, ".drive-src.json"))
+        if src:                                               # in their Drive: the names they'll have once fetched
+            from . import gdrive
+            return {"plan": plan, "clips": sorted(gdrive.local_names(src["files"])), "clips_dir": src["clips"],
+                    "clips_ok": True, "drive": True}
         if os.path.isdir(clips_dir):
             clips = sorted(f for f in os.listdir(clips_dir) if os.path.splitext(f)[1].lower() in MEDIA
                            and not f.startswith(".") and _usable(os.path.join(clips_dir, f)))
@@ -636,8 +732,11 @@ class Studio:
         out = os.path.join(d, f"plan-v{int(v)}-edit-{stamp}.json")
         _write_json(out, plan)
         argv = ["render", brand, info["clips_dir"], "--use-plan", out, "--no-open"] + (["--draft"] if draft else [])
-        return self.jobs.submit("re-render", brand, argv, f"{brand} · re-cut v{v} of {run}",
-                                {"from": f"{brand}/{run}", "variation": f"v{v}"})
+        meta = {"from": f"{brand}/{run}", "variation": f"v{v}"}
+        if info.get("drive"):
+            os.makedirs(info["clips_dir"], exist_ok=True)
+            meta["drive"] = _read_json(os.path.join(d, ".drive-src.json"))
+        return self.jobs.submit("re-render", brand, argv, f"{brand} · re-cut v{v} of {run}", meta)
 
     def make_final(self, brand, run, variations=None):
         """Re-render a draft at full quality from its saved plans: same scripts, voice, shots and settings."""
@@ -653,7 +752,11 @@ class Studio:
         if not plans:
             raise ValueError("no saved plans for those videos — re-render them with ./studio render")
         clips_dir = (_read_json(plans[0][1]) or {}).get("clips_dir") or ""
-        if not os.path.isdir(clips_dir):
+        src = _read_json(os.path.join(d, ".drive-src.json"))
+        if src:                                               # footage lives in their Drive: fetched again for this render
+            clips_dir = src["clips"]
+            os.makedirs(clips_dir, exist_ok=True)
+        elif not os.path.isdir(clips_dir):
             raise ValueError(f"the clips folder is gone: {clips_dir}")
         st = m.get("settings") or {}
         argv = ["render", brand, clips_dir, "--use-plan", "", "--no-open", "--no-direct"]   # the approved cut, as is
@@ -669,14 +772,16 @@ class Studio:
         if st.get("OUTRO") == "off":
             argv.append("--no-outro")
         names = ", ".join(n for n, _ in plans)
+        meta = {"from": f"{brand}/{run}", "variations": [n for n, _ in plans]}
+        if src:
+            meta["drive"] = src
         def prepare(jd, job):
             pd = os.path.join(jd, "plans")
             os.makedirs(pd, exist_ok=True)
             for i, (_, p) in enumerate(plans, 1):                 # renumbered: the render reads plan-v1…vN
                 shutil.copy(p, os.path.join(pd, f"plan-v{i}.json"))
             job["argv"][4] = pd
-        return self.jobs.submit("final", brand, argv, f"{brand} · final of {names} ({run})",
-                                {"from": f"{brand}/{run}", "variations": [n for n, _ in plans]}, prepare)
+        return self.jobs.submit("final", brand, argv, f"{brand} · final of {names} ({run})", meta, prepare)
 
     # renders
     def start_render(self, req):
@@ -686,9 +791,16 @@ class Studio:
         clips = req.get("clips") or ""
         u = getattr(_who, "user", None)
         cust = workspace.is_customer(u)
-        if cust and not req.get("upload"):
-            raise ValueError("upload your footage first")
-        if req.get("upload"):
+        drive = None
+        if cust:
+            from . import gdrive
+            sess = workspace.drive_session(self.root, u["name"], req.get("drive") or "")
+            if not sess or not sess.get("files"):
+                raise ValueError("choose your footage from Google Drive first")
+            clips = os.path.join(workspace.home(self.root, u["name"]), "work", req["drive"])
+            os.makedirs(clips, exist_ok=True)
+            drive = {"user": u["name"], "files": sess["files"], "clips": clips}
+        elif req.get("upload"):
             if not re.fullmatch(r"[a-f0-9]{12}", req["upload"]):
                 raise ValueError("bad upload id")
             clips = (workspace.session_dir(self.root, u["name"], req["upload"], create=False) if cust
@@ -715,6 +827,8 @@ class Studio:
                 argv.append("--" + k.replace("_", "-"))
         script = (req.get("script") or "").strip()
         meta = {"clips": clips, "count": n}
+        if drive:
+            meta["drive"] = drive
         def prepare(jd, job):
             if not script:
                 return
@@ -927,7 +1041,7 @@ class Handler(BaseHTTPRequestHandler):
             if self._auth_route(method, parts):
                 return
             if self.user is None:                               # signed out: pages go to the login, the rest is refused
-                if method == "GET" and (not parts or parts[0] not in ("api", "files", "thumb", "clip", "assets")):
+                if method == "GET" and (not parts or parts[0] not in ("api", "files", "thumb", "clip", "assets", "preview", "drivefile")):
                     return self._send(303, b"", "text/plain", {"Location": "/login?next=" + quote(self.path, safe="")})
                 return self._err(401, "sign in first")
             if parts[:2] in (["api", "update"], ["api", "users"], ["api", "invites"]) and not self.user.get("admin"):
@@ -957,7 +1071,7 @@ class Handler(BaseHTTPRequestHandler):
         """Brand-level access for every account, and the short list of things a customer can reach at all."""
         u, root = self.user, self.studio.root
         p0, a = (parts[0] if parts else ""), parts[1:]
-        if p0 in ("files", "thumb", "compare", "clip") and a:
+        if p0 in ("files", "thumb", "compare", "clip", "preview", "drivefile") and a:
             self._see(a[0])
         if p0 == "api" and len(a) >= 2 and a[0] in ("brands", "runs", "plan", "compare") and a[1] != "new":
             self._see(a[1])
@@ -973,19 +1087,27 @@ class Handler(BaseHTTPRequestHandler):
             if not workspace.asset_ok(root, u, a):
                 raise KeyError("/".join(a))
             return
-        if p0 in ("files", "thumb", "compare", "clip", "jobframe"):
+        if p0 in ("files", "thumb", "compare", "clip", "jobframe", "preview", "drivefile"):
             return
         allowed = {
-            "GET": [["state"], ["brands", "*"], ["runs", "*", "*"], ["plan", "*", "*", "*"], ["jobs", "*"], ["extras"],
+            "GET": [["state"], ["feed"], ["brands", "*"], ["runs", "*", "*"], ["plan", "*", "*", "*"], ["jobs", "*"], ["extras"],
                     ["uploads"], ["trash"], ["results"], ["compare", "*", "*", "*"]],
             "POST": [["render"], ["jobs", "*", "cancel"], ["jobs", "*", "retry"], ["brands", "new"], ["brands", "*"],
-                     ["plan", "*", "*", "*"], ["final"], ["pick"], ["delete"], ["trash", "*", "restore"], ["upload", "new"],
-                     ["results"]],
-            "PUT": [["upload", "*", "*"]]}
+                     ["plan", "*", "*", "*"], ["final"], ["pick"], ["delete"], ["trash", "*", "restore"], ["results"]],
+            "PUT": []}
         ok = p0 == "api" and any(len(pat) == len(a) and all(x == "*" or x == y for x, y in zip(pat, a))
                                  for pat in allowed.get(method, []))
         if not ok:
             raise PermissionError("that isn't available on your account")
+
+    def _job_out(self, j):
+        """A job as a customer may see it: no paths on this Mac, no Drive ids."""
+        if not workspace.is_customer(self.user) or not isinstance(j, dict):
+            return j
+        j = dict(j)
+        j.pop("argv", None)
+        j["meta"] = {k: v for k, v in (j.get("meta") or {}).items() if k not in ("clips", "drive")}
+        return j
 
     def _pay(self):
         """Raise Paywall unless this account may start another render; returns a function to count it once started."""
@@ -1008,6 +1130,56 @@ class Handler(BaseHTTPRequestHandler):
             return f"https://{h}"
         proto = "https" if (self.headers.get("X-Forwarded-Proto") == "https") else "http"
         return f"{proto}://{self.headers.get('Host', '127.0.0.1')}"
+
+    def _google(self, method, a, me, S):
+        from . import gdrive
+        q = {k: v[-1] for k, v in parse_qs(urlparse(self.path).query).items()}
+        if not workspace.is_customer(me):
+            if a == ["google"] and method == "GET":
+                self._send(200, {"ready": gdrive.ready(gdrive.settings(S.root)), "connected": False, "team": True})
+                return True
+            self._err(400, "Google Drive is for customer accounts: your own footage stays on this Mac")
+            return True
+        name, cfg = me["name"], gdrive.settings(S.root)
+        if a == ["google"] and method == "GET":
+            self._send(200, gdrive.connected(S.root, name) | {"ready": gdrive.ready(cfg),
+                       "picker": {"key": cfg["api_key"], "app": cfg["app_id"], "client": cfg["client_id"]}})
+        elif a == ["google", "connect"] and method == "GET":
+            self._send(302, b"", "text/plain", {"Location": gdrive.auth_url(S.root, name, self._base())})
+        elif a == ["google", "callback"] and method == "GET":
+            if q.get("error"):
+                self._send(302, b"", "text/plain", {"Location": "/#/new?drive=cancelled"})
+                return True
+            try:
+                gdrive.finish(S.root, name, q.get("code", ""), q.get("state", ""), self._base())
+                where = "/#/new?drive=ok"
+            except gdrive.DriveError as e:
+                where = "/#/new?drive=" + quote(str(e)[:160])
+            self._send(302, b"", "text/plain", {"Location": where})
+        elif a == ["google", "disconnect"] and method == "POST":
+            gdrive.disconnect(S.root, name)
+            signup.log(S.root, f"{name}: disconnected Google Drive")
+            self._send(200, {"ok": True})
+        elif a == ["google", "token"] and method == "GET":     # for the Picker and uploads straight into their Drive
+            _, up = gdrive.ensure_folders(S.root, name)
+            self._send(200, {"token": gdrive.token(S.root, name), "uploads": up}, headers={"Cache-Control": "no-store"})
+        elif a == ["google", "footage"] and method == "POST":  # the clips they chose (ids: the files stay in Drive)
+            b = self._body()
+            sid = b.get("session") or uuid.uuid4().hex[:12]
+            files = gdrive.describe(S.root, name, [str(x) for x in (b.get("ids") or [])])
+            sess = workspace.save_drive_session(S.root, name, sid, files)
+            if sum(f["size"] for f in sess["files"]) > gdrive.MAX_JOB_BYTES:
+                raise ValueError("that's too much footage for one video: start a new selection with fewer clips")
+            self._send(200, {"session": sid, "files": [{"name": f["name"], "size": f["size"]} for f in sess["files"]]})
+        elif a == ["google", "deliver"] and method == "POST":  # try again after a failed delivery
+            b = self._body()
+            self._see(b.get("brand", ""))
+            d, _ = S.locate(b.get("brand", ""), b.get("run", ""))
+            rec = gdrive.deliver(S.root, name, d, b["brand"], b["run"])
+            self._send(200, {"folder": rec.get("folder_url", "")})
+        else:
+            raise KeyError("/".join(a))
+        return True
 
     def _stripe_webhook(self):
         n = int(self.headers.get("Content-Length") or 0)
@@ -1033,6 +1205,33 @@ class Handler(BaseHTTPRequestHandler):
         if method == "GET" and (parts in (["login"], ["signup"], ["reset"]) or (len(parts) == 2 and parts[0] == "join")):
             with open(os.path.join(os.path.dirname(__file__), "web", "login.html"), "rb") as f:
                 self._send(200, f.read(), "text/html")
+            return True
+        web = os.path.join(os.path.dirname(__file__), "web")
+        if method in ("GET", "HEAD") and (parts in (["manifest.webmanifest"], ["sw.js"], ["apple-touch-icon.png"],
+                                                    ["apple-touch-icon-precomposed.png"])
+                                          or (len(parts) == 2 and parts[0] == "icons")):   # public: the app shell
+            name = {"apple-touch-icon.png": "icons/apple-touch-icon.png",
+                    "apple-touch-icon-precomposed.png": "icons/apple-touch-icon.png"}.get(parts[0], "/".join(parts))
+            path = os.path.realpath(os.path.join(web, name))
+            if not path.startswith(os.path.realpath(web) + os.sep) or not os.path.isfile(path):
+                self._err(404, "not found")
+                return True
+            ctype = {".webmanifest": "application/manifest+json", ".js": "text/javascript", ".png": "image/png"}[os.path.splitext(path)[1]]
+            extra = {"Cache-Control": "no-cache"} if parts[0] in ("sw.js", "manifest.webmanifest") else {"Cache-Control": "public, max-age=86400"}
+            if parts == ["sw.js"]:
+                extra["Service-Worker-Allowed"] = "/"
+            with open(path, "rb") as f:
+                self._send(200, f.read(), ctype, extra)
+            return True
+        if method == "GET" and parts == ["privacy"]:            # public: needed for Google sign-in
+            from .llm import section
+            site, sg = section(self.studio.root, "site"), signup.settings(self.studio.root)
+            page = open(os.path.join(web, "privacy.html"), encoding="utf-8").read()
+            fill = {"company": str(site.get("company") or "studio"), "contact": str(site.get("contact") or sg["smtp_from"] or "the studio's owner"),
+                    "updated": str(site.get("privacy_updated") or time.strftime("%d %B %Y", time.localtime(os.path.getmtime(os.path.join(web, "privacy.html")))))}
+            for k, v in fill.items():
+                page = page.replace("{{" + k + "}}", html_escape(v))
+            self._send(200, page, "text/html")
             return True
         if parts[:1] == ["s"] and len(parts) >= 2:              # public: one shared video and its comments, nothing else
             return self._share_route(method, parts)
@@ -1136,6 +1335,29 @@ class Handler(BaseHTTPRequestHandler):
             return False                                        # everything below needs a signed-in user
         me = self.user
         S = self.studio
+        if a[:1] == ["google"]:                                 # a customer's own Google Drive
+            return self._google(method, a, me, S)
+        if a[:1] == ["push"]:                                   # phone notifications for this account
+            from . import push
+            name = me["name"]
+            if a == ["push", "key"] and method == "GET":
+                self._send(200, {"key": push.public_key(S.root), "devices": push.devices(S.root, name)})
+            elif a == ["push", "subscribe"] and method == "POST":
+                n = push.subscribe(S.root, name, self._body().get("subscription") or {}, self.headers.get("User-Agent", ""))
+                self._send(200, {"devices": n})
+            elif a == ["push", "unsubscribe"] and method == "POST":
+                push.unsubscribe(S.root, name, self._body().get("endpoint"))
+                self._send(200, {"ok": True})
+            elif a == ["push", "inbox"] and method == "GET":
+                self._send(200, push.latest(S.root, name) or {"title": "studio", "body": "Open studio to see what's new",
+                                                                "url": "/#/activity"})
+            elif a == ["push", "test"] and method == "POST":
+                n = push.notify(S.root, [name], "studio: notifications are on", "You'll hear here when a render finishes",
+                                "/#/activity", f"{self._base()}" if self._base().startswith("https") else "mailto:studio@localhost")
+                self._send(200, {"devices": n})
+            else:
+                raise KeyError("/".join(parts))
+            return True
         if a == ["billing"] and method == "GET":
             self._send(200, billing.access(S.root, me, A.get(me["name"]) or {}))
             return True
@@ -1285,6 +1507,30 @@ class Handler(BaseHTTPRequestHandler):
                 raise KeyError("/".join(parts))
             d, _ = S.locate(parts[1], parts[2])
             return self._file(os.path.join(d, *parts[3:]), d)
+        if parts[0] == "drivefile" and method == "GET" and len(parts) == 4:   # full quality, streamed from their Drive
+            from . import gdrive
+            d, _ = S.locate(parts[1], parts[2])
+            rec = gdrive.record(d) or {}
+            f = (rec.get("files") or {}).get(parts[3])
+            src = _read_json(os.path.join(d, ".drive-src.json")) or {}
+            if not f or not src.get("user"):
+                return self._file(os.path.join(d, parts[3]), d)          # not delivered: it's still here in full
+            with gdrive.stream(S.root, src["user"], f["id"]) as r:
+                self.send_response(200)
+                self.send_header("Content-Type", r.headers.get("Content-Type", "video/mp4"))
+                if r.headers.get("Content-Length"):
+                    self.send_header("Content-Length", r.headers["Content-Length"])
+                self.send_header("Cache-Control", "private, no-store")
+                self.end_headers()
+                shutil.copyfileobj(r, self.wfile, 1 << 18)
+            return
+        if parts[0] == "preview" and method in ("GET", "HEAD") and len(parts) == 4:   # light copy for the Watch feed
+            from . import preview
+            d, _ = S.locate(parts[1], parts[2])
+            src = os.path.join(d, parts[3])
+            if os.path.dirname(os.path.realpath(src)) != os.path.realpath(d) or not os.path.isfile(src):
+                raise KeyError(parts[3])
+            return self._file(preview.best(d, parts[3]), d)
         if parts[0] == "jobframe" and method == "GET" and len(parts) == 3:     # a shot frame from a running render
             if not re.fullmatch(r"[\w-]{4,40}", parts[1]) or not re.fullmatch(r"v\d+-\d{2}\.jpg", parts[2]):
                 raise KeyError(parts[2])
@@ -1321,7 +1567,7 @@ class Handler(BaseHTTPRequestHandler):
                         j["progress"] = S.jobs.progress(j)
                     if cust:                                          # no paths from this Mac
                         j.pop("argv", None)
-                        j["meta"] = {k: v for k, v in (j.get("meta") or {}).items() if k not in ("clips",)}
+                        j["meta"] = {k: v for k, v in (j.get("meta") or {}).items() if k not in ("clips", "drive")}
                 if cust:
                     ahead = [j for j in S.jobs.all() if j["state"] in ("queued", "running")]
                     for j in jobs:
@@ -1332,6 +1578,14 @@ class Handler(BaseHTTPRequestHandler):
                                         "libraries": [] if cust else S.libraries, "build": BUILD, "customer": cust})
             if a == ["system"]:
                 return self._send(200, S.system(deep=q.get("deep") == "1"))
+            if a == ["feed"]:                                 # everything the Watch feed needs, in one go
+                if q.get("brand"):
+                    self._see(q["brand"])
+                    pairs = [(q["brand"], q.get("run", ""))]
+                else:
+                    o = workspace.owners(S.root)
+                    pairs = [(r["brand"], r["run"]) for r in S.runs() if workspace.can_see(S.root, self.user, r["brand"], o)][:12]
+                return self._send(200, {"items": S.feed(pairs)})
             if a[:1] == ["brands"] and len(a) == 2:
                 return self._send(200, S.brand(a[1]))
             if a[:1] == ["runs"] and len(a) == 3:
@@ -1346,7 +1600,7 @@ class Handler(BaseHTTPRequestHandler):
                 j["log"] = S.jobs.tail(a[1], int(q.get("n", 80)))
                 if workspace.is_customer(self.user):                # no paths from this Mac
                     j.pop("argv", None)
-                    j["meta"] = {k: v for k, v in (j.get("meta") or {}).items() if k != "clips"}
+                    j["meta"] = {k: v for k, v in (j.get("meta") or {}).items() if k not in ("clips", "drive")}
                     for p_ in sorted({S.root, os.path.expanduser("~")}, key=len, reverse=True):
                         j["log"] = j["log"].replace(p_, "…")
                 return self._send(200, j)
@@ -1376,9 +1630,9 @@ class Handler(BaseHTTPRequestHandler):
                 counted = self._pay()
                 j = S.start_render(b)
                 counted()
-                return self._send(200, j)
+                return self._send(200, self._job_out(j))
             if a[:1] == ["jobs"] and len(a) == 3 and a[2] == "cancel":
-                return self._send(200, S.jobs.cancel(a[1]) or {})
+                return self._send(200, self._job_out(S.jobs.cancel(a[1]) or {}))
             if a[:1] == ["jobs"] and len(a) == 3 and a[2] == "retry":
                 j = S.jobs.get(a[1])
                 if not j:
@@ -1387,7 +1641,7 @@ class Handler(BaseHTTPRequestHandler):
                 meta = {k: v for k, v in (j.get("meta") or {}).items() if k not in ("by", "customer")}
                 j = S.jobs.submit(j["kind"], j["brand"], j["argv"], j["title"], meta)
                 counted()
-                return self._send(200, j)
+                return self._send(200, self._job_out(j))
             if a == ["brands", "new"]:                       # first-run guide: a brand from a website (or the example)
                 b = self._body()
                 name = (b.get("name") or "").strip().lower()
@@ -1434,14 +1688,14 @@ class Handler(BaseHTTPRequestHandler):
                 counted = self._pay()
                 j = S.rerender_plan(a[1], a[2], a[3], b.get("shots") or [], bool(b.get("draft", True)))
                 counted()
-                return self._send(200, j)
+                return self._send(200, self._job_out(j))
             if a == ["final"]:
                 b = self._body()
                 self._see(b.get("brand", ""))
                 counted = self._pay()
                 j = S.make_final(b.get("brand", ""), b.get("run", ""), b.get("variations"))
                 counted()
-                return self._send(200, j)
+                return self._send(200, self._job_out(j))
             if a == ["pick"]:
                 b = self._body()
                 self._see(b.get("brand", ""))
