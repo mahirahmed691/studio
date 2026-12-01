@@ -959,10 +959,19 @@ def cmd_scene(args):
     photo = os.path.abspath(os.path.expanduser(args.photo))
     if not os.path.isfile(photo):
         die(f"no such photo: {args.photo}")
+    if photo.lower().endswith((".heic", ".heif")):          # iPhone photos: OpenCV can't read HEIC
+        conv = os.path.join(ROOT, ".cache", "heic", os.path.splitext(os.path.basename(photo))[0] + ".jpg")
+        os.makedirs(os.path.dirname(conv), exist_ok=True)
+        if shutil.which("sips"):
+            run(["sips", "-s", "format", "jpeg", photo, "--out", conv], Log(conv + ".log"), "sips")
+        else:
+            ffmpeg(["-y", "-i", photo, conv], Log(conv + ".log"))
+        photo = conv
     if not subject.ready(ROOT) and not photo.lower().endswith(".png"):
         die("scenes need the subject model: ./install.sh --vfx (or use a PNG with a transparent background)")
     brand = _brand(args.brand) if args.brand else None
-    out = os.path.abspath(os.path.expanduser(args.out)) if args.out else os.path.splitext(photo)[0] + "-scene.mp4"
+    src = os.path.abspath(os.path.expanduser(args.photo))
+    out = os.path.abspath(os.path.expanduser(args.out)) if args.out else os.path.splitext(src)[0] + "-scene.mp4"
     tmp = os.path.join(ROOT, ".cache", "logs"); os.makedirs(tmp, exist_ok=True)
     log = Log(os.path.join(tmp, "scene.log"))
     gen = "backdrop" if args.backdrop else ""
