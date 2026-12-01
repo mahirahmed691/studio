@@ -1,5 +1,6 @@
 """Edit engine: render each planned shot (frame-accurate, cached) and butt-splice them with hard cuts."""
 import os
+import subprocess
 
 from . import ramp as R
 from . import vfx
@@ -145,9 +146,29 @@ def render_shots(shots, brand, ctx, advance=None, gfx=None):
         except Exception as e:                       # noqa: BLE001 — a VFX failure never costs the shot
             ctx.log.write(f"vfx skipped on {s.clip.name}: {e}")
         files.append(p)
+        _progress_frame(p, i, len(shots), ctx)
         if advance:
             advance(f"shot {i + 1}/{len(shots)} · {s.clip.name}" + (" (slow-mo)" if s.ramp or s.slow > 1.01 else ""))
     return files
+
+
+def _progress_frame(shot_file, i, n, ctx):
+    """When the dashboard is watching (STUDIO_PROGRESS_FILE), drop a small frame of each finished shot next to it,
+    so Activity shows the video taking shape instead of only a percentage. Never slows or breaks a render."""
+    log = getattr(ctx, "log", None)
+    prog = getattr(log, "progress", None)
+    if not prog:
+        return
+    try:
+        d = os.path.join(os.path.dirname(prog), "frames")
+        os.makedirs(d, exist_ok=True)
+        name = f"v{getattr(log, 'v', 0) or 0}-{i:02d}.jpg"
+        subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-ss", "0.4", "-i", shot_file, "-frames:v", "1",
+                        "-vf", "scale=180:-2", "-q:v", "5", os.path.join(d, name)], capture_output=True, timeout=20)
+        if os.path.exists(os.path.join(d, name)):
+            log.event(stage="shot", state="frame", frame=name, i=i, n=n)
+    except Exception:                                    # noqa: BLE001 — pictures are a nicety
+        pass
 
 
 def assemble(shot_files, voice_wav, total, brand, ctx, dst):

@@ -1,5 +1,54 @@
 # Changelog
 
+## 1.13.3
+
+- `./studio billing setup` warns when it ran with a live key, and its next steps match the mode. Re-running setup removes the previous webhook even when switching between test and live.
+
+## 1.13.2
+
+- `./studio billing setup` says what was wrong with a pasted key (nothing pasted, the publishable key, or something else) and ignores stray spaces and quotes.
+
+## 1.13.1
+
+- `./studio signup test` says which step failed (connecting, encryption, signing in, sending) and what to try, and refuses early when no email password is saved.
+
+## 1.13.0
+
+- **Public sign-up** (off by default): `/signup` with a Cloudflare Turnstile bot check and a 6-digit emailed code (15 min, 5 tries, rate-limited per address and email). Passwords are hashed before a sign-up is even pending. "Forgot password" works the same way. Neither tells anyone whether an email has an account. Customers can sign in with their email. `./studio signup setup | test | on | off`.
+- **Customer workspaces:** customers see only their own brands, renders, uploads, jobs, shares and trash; everything else is a 404. They can't give a folder path, point brand settings at files outside their own assets (fonts: system fonts only), change models or the post folder, reach System, storage, updates or Finder, or use the site scanner on anything but the public internet (every redirect is checked too). Their uploads live in `.studio/customers/<name>/` with a 5 GB cap (`[signup] upload_gb`). Renders are capped at 3 videos, one job at a time, and queue behind yours. Customers' brands are hidden from non-admin team accounts.
+- **Paywall:** a free trial (2 renders, `--trial`), then a monthly Stripe subscription through Checkout; **Manage billing** opens Stripe's customer portal. `./studio billing setup --price 9.99` checks the key, makes the price and the webhook. Webhooks are verified by signature and timestamp and de-duplicated. Admins can make any customer free (Accounts switch, or `./studio users free <name>`).
+- **Phone layout:** a proper bottom tab bar (Library, Activity, a raised **New** button, Brands, More), a slim top bar with a live "rendering" pill and your account, and a **More** sheet (Results, Account & plan, System, theme, sign out) you can drag down to close. Bigger tap targets, 16 px inputs (no iOS zoom), two-column option grids, a sticky Render button, and the bar steps aside while you type.
+- **Account page** for everyone (plan, password, sign out). Customers see their plan on New video and get a paywall sheet instead of an error.
+- Fix: elements with `hidden` that CSS was still showing (an empty chip next to Render, an empty "reuse an earlier upload").
+
+## 1.12.2
+
+- The always-on log now records the tunnel's health: `tunnel connected via Cloudflare lhr13` for each connection, and cloudflared errors (the same error at most once a minute).
+- `./studio tunnel` shows a **last seen** line with the newest of those, so you can tell at a glance if the tunnel is up.
+
+## 1.12.1
+
+- Fix: `./studio tunnel setup` crashed on a Cloudflare account with no tunnels yet (cloudflared prints `null`, not `[]`).
+
+## 1.12.0
+
+- **Your own address:** `./studio tunnel setup studio.yourdomain.co.uk` signs in to Cloudflare, creates (or reuses) a tunnel, points the hostname at it and saves it. After that, `./studio serve --tunnel` uses it automatically (the named tunnel is pointed straight at the dashboard, so there's no config.yml), and invite links default to it.
+- **Always on:** `./studio serve --tunnel --install` runs the dashboard as a launchd login item. It starts at login, is kept alive (restarted whenever it stops), runs under `caffeinate -is` so a plugged-in Mac doesn't sleep, and runs at normal priority so renders aren't throttled. `--uninstall` removes it.
+- **The tunnel heals itself:** if cloudflared exits (network change, sleep, Cloudflare hiccup), the dashboard restarts it after 5 s, backing off to 60 s while it keeps failing.
+- `./studio update` restarts the always-on dashboard on the new version, unless a render is running (then it says how to restart it afterwards).
+
+## 1.11.0
+
+- **Client share links with comments:** **share with client** on any video copies a link the client can open with no account. It shows only that video, and they leave comments pinned to the moment they paused ("0:07: swap this shot"). The video's **Comments** tab shows them with the unresolved count: tap a time to jump there, reply (the client sees replies), mark them **done ✓**, or turn a link off. Links last 30 days, only their hash is stored, and they stop working when turned off, when they expire, or when the video is deleted. Client comments are capped per day.
+- **Before / after:** a slider on every video, with your original clip on the left and the same moment of the finished video on the right (grade, effects, captions), cropped the same. It opens on the hero shot and has a chip per shot.
+- **Live progress with pictures:** each shot appears in a filmstrip in Activity as it finishes, and the library's live strip shows the latest frame. The progress percentage ignores these, so it stays accurate.
+
+## 1.10.0
+
+- **Brand from your website:** paste a website and studio sets the brand up. It reads the home and about pages, Shopify's and WooCommerce's public product lists, JSON-LD and the site's CSS, then fills in the logo (downloaded as a PNG), brand colour (caption highlight and accent), fonts (used when installed on the Mac), products and prices, voice, audience, tagline, call to action, video angles, hashtags and a niche-matched look (a pack look when one is installed). The local model writes from the site's text only, and **every claim is checked against the site and dropped if it isn't there**, so scripts can't promise awards or origins the brand never stated. Without Ollama, the logo, colours and fonts still come through. `./studio init my-cafe --from-site https://…`, or in the dashboard.
+- **First-run guide:** a new dashboard opens at "Set up your brand" (step 1: paste your website; see the logo, colours, voice and the claims scripts may use) and hands over to New video (step 2: add clips) with the new brand, one video and draft already chosen. Brands → **+ new brand** opens it any time.
+- Fixes: a `studio.toml` with only `[storage]` or `[render]` no longer hides `config.toml`'s Ollama settings. Turning cloud storage off leaves no empty section behind. Brand-file comments keep a space after long values. `/api/brands/new` is no longer caught by the brand-save route.
+
 ## 1.9.0
 
 - **Accounts, and the dashboard on your phone:** `./studio serve --lan` opens the dashboard to your home Wi-Fi or Tailscale, and every page, video and API call then needs a sign-in. `./studio users add|list|passwd|remove|admin` manages accounts. Admins can also add people, reset passwords and remove accounts in System → Accounts, and anyone can change their own password or sign out everywhere. The first account can be created on the sign-in page, but only from the studio Mac itself and only while no account exists. Members can't manage accounts or update studio.

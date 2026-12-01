@@ -11,6 +11,7 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import shutil
 import sys
 import time
@@ -554,6 +555,33 @@ def cmd_scripts(args):
 
 def cmd_serve(args):
     from . import server
+    if args.uninstall or args.install:
+        from . import service
+        if args.uninstall:
+            p = service.uninstall()
+            info("always-on dashboard removed" if p else "it wasn't installed")
+            return 0
+        if not (args.tunnel or args.lan):
+            die("--install is for a dashboard other devices use: add --tunnel <name> (or --lan)")
+        from .tunnel import configured
+        if args.tunnel is True and not configured(ROOT)["name"]:
+            ui.warn("a quick tunnel gets a NEW address every time it restarts: for one that never changes, run "
+                    "./studio tunnel setup studio.yourdomain.co.uk first")
+        from . import auth
+        if not auth.Auth(ROOT).has_users():
+            die("add an account first (the dashboard will be reachable from other devices): ./studio users add <name> --admin")
+        fwd = ["--port", str(args.port)] + (["--lan"] if args.lan else []) + (["--login"] if args.login else [])
+        fwd += (["--tunnel"] if args.tunnel is True else ["--tunnel", args.tunnel] if args.tunnel else [])
+        for lib in args.library:
+            fwd += ["--library", lib]
+        p = service.install(ROOT, fwd)
+        ui.banner("dashboard", "always on")
+        ui.step("login item", p)
+        ui.step("runs", "now, at every login, and again after any crash · the tunnel reconnects by itself")
+        ui.step("awake", "the Mac won't sleep while it's plugged in (the screen still can)")
+        ui.step("log", service.log_path())
+        ui.info("stop it with: ./studio serve --uninstall")
+        return 0
     return server.serve(ROOT, port=args.port, inbox=args.inbox, open_browser=not args.no_open, libraries=args.library,
                         lan=args.lan, login=args.login, tunnel=args.tunnel)
 
@@ -605,6 +633,146 @@ def cmd_storage(args):
         die(str(e))
 
 
+def cmd_tunnel(args):
+    """Your own address for the dashboard: ./studio tunnel setup studio.yourdomain.co.uk · ./studio tunnel status."""
+    from . import service, tunnel
+    if args.action == "setup":
+        if not args.hostname:
+            die("usage: ./studio tunnel setup studio.yourdomain.co.uk")
+        ui.banner("tunnel", f"setting up {args.hostname}")
+        try:
+            r = tunnel.setup(ROOT, args.hostname, args.name, say=lambda m: ui.step("·", m))
+        except (RuntimeError, subprocess.SubprocessError) as e:
+            die(str(e))
+        ui.step("address", r["url"])
+        ui.note("next", ["./studio users add <name> --admin      (if you haven't made an account yet)",
+                         "./studio serve --tunnel --install      always on at " + r["url"],
+                         "open " + r["url"] + " on your phone and sign in"])
+        return 0
+    tc = tunnel.configured(ROOT)
+    ui.banner("tunnel", f"https://{tc['hostname']}" if tc["hostname"] else "not set up")
+    ui.step("tunnel", tc["name"] or "—   (./studio tunnel setup studio.yourdomain.co.uk)")
+    ui.step("always on", "yes" if service.running() else "no   (./studio serve --tunnel --install)")
+    last = tunnel.last_status(service.log_path())
+    if last:
+        ui.step("last seen", last)
+    return 0
+
+
+def _base_url():
+    from .tunnel import configured
+    h = configured(ROOT)["hostname"]
+    return f"https://{h}" if h else ""
+
+
+def cmd_signup(args):
+    """Public sign-up: ./studio signup [status|setup|on|off|test <email>]."""
+    import getpass
+    from . import signup
+    from .storage import _write_setting
+    cfg = signup.settings(ROOT)
+    if args.action == "setup":
+        ui.banner("signup", "bot check + email codes")
+        ui.say("1) Turnstile (free bot check): dash.cloudflare.com → Turnstile → Add widget → hostname "
+               + (_base_url().removeprefix("https://") or "your studio address") + " → Managed. Copy both keys.")
+        site = input(f"  site key [{cfg['turnstile_site'] or 'none'}]: ").strip() or cfg["turnstile_site"]
+        sec = getpass.getpass("  secret key (hidden, Enter keeps the current one): ").strip() or cfg["turnstile_secret"]
+        ui.say("2) The email account codes come from. Gmail: turn on 2-step verification, then make an app password "
+               "at myaccount.google.com/apppasswords (host smtp.gmail.com, port 587).")
+        host = input(f"  SMTP host [{cfg['smtp_host'] or 'smtp.gmail.com'}]: ").strip() or cfg["smtp_host"] or "smtp.gmail.com"
+        port = input(f"  port [{cfg['smtp_port']}]: ").strip() or str(cfg["smtp_port"])
+        user = input(f"  login (email) [{cfg['smtp_user'] or ''}]: ").strip() or cfg["smtp_user"]
+        pw = getpass.getpass("  password / app password (hidden, Enter keeps the current one): ").strip() or cfg["smtp_password"]
+        frm = input(f"  send as [{cfg['smtp_from'] or user}]: ").strip() or cfg["smtp_from"] or user
+        for k, v in (("turnstile_site", site), ("turnstile_secret", sec), ("smtp_host", host), ("smtp_port", int(port)),
+                     ("smtp_user", user), ("smtp_password", pw), ("smtp_from", frm)):
+            _write_setting(ROOT, "signup", k, v)
+        os.chmod(os.path.join(ROOT, "studio.toml"), 0o600)
+        info("saved in studio.toml (never committed). Next: ./studio signup test you@example.com, then ./studio signup on")
+        return 0
+    if args.action == "test":
+        if not args.email:
+            die("usage: ./studio signup test you@example.com")
+        try:
+            signup.send_mail(cfg, args.email, "studio: test email", "If you can read this, sign-up codes will arrive.\n")
+        except Exception as e:                                   # noqa: BLE001
+            die(f"couldn't send: {e}" if isinstance(e, signup.MailError) else f"couldn't send: {type(e).__name__}: {e}")
+        info(f"sent to {args.email}: check the inbox (and spam)")
+        return 0
+    if args.action in ("on", "off"):
+        if args.action == "on":
+            miss = signup.ready(cfg)
+            if miss:
+                die("set up " + " and ".join(miss) + " first: ./studio signup setup")
+            if not _base_url():
+                die("sign-up needs your own address: ./studio tunnel setup studio.yourdomain.co.uk")
+        _write_setting(ROOT, "signup", "open", args.action == "on")
+        from . import signup as sg
+        sg.log(ROOT, f"sign-up turned {args.action} (from this Mac)")
+        info(f"sign-up is {'open at ' + _base_url() + '/signup' if args.action == 'on' else 'closed (existing accounts still work)'}"
+             " · the dashboard picks this up straight away")
+        return 0
+    from . import auth, billing
+    miss = signup.ready(cfg)
+    ui.banner("signup", ("open" if cfg["open"] and not miss else "closed"))
+    ui.step("link", (_base_url() + "/signup") if _base_url() else "—   (./studio tunnel setup first)")
+    ui.step("bot check", "Turnstile ✓" if cfg["turnstile_site"] and cfg["turnstile_secret"] else "—   (./studio signup setup)")
+    ui.step("email", f"{cfg['smtp_user']} via {cfg['smtp_host']}" if "an email account to send codes from" not in miss
+            else "—   (./studio signup setup)")
+    cs = [u for u in auth.Auth(ROOT).public() if u["role"] == "customer"]
+    ui.step("customers", f"{len(cs)} · {sum(1 for u in cs if u['plan'] in billing.OK_STATES)} subscribed · "
+                         f"{sum(1 for u in cs if u['free'])} free")
+    ui.step("log", ".studio/accounts.log")
+    return 0
+
+
+def cmd_billing(args):
+    """The paywall: ./studio billing [status|setup|off]."""
+    import getpass
+    from . import auth, billing
+    from .storage import _write_setting
+    if args.action == "setup":
+        base = _base_url()
+        if not base:
+            die("Stripe needs your own address to send payments to: ./studio tunnel setup studio.yourdomain.co.uk")
+        ui.banner("billing", "Stripe")
+        ui.say("Your secret key: dashboard.stripe.com → Developers → API keys. Start with the TEST key (sk_test_…).")
+        key = getpass.getpass("  secret key (hidden): ").strip()
+        try:
+            cfg = billing.setup(ROOT, key, base, args.price, args.price_id, args.currency, say=lambda m: ui.step("·", m))
+        except billing.BillingError as e:
+            die(str(e))
+        if args.trial is not None:
+            _write_setting(ROOT, "billing", "trial_renders", str(max(0, args.trial)) if args.trial else "0")
+        ui.step("price", cfg["label"])
+        if billing.mode(cfg) == "live":
+            ui.warn("LIVE mode: payments are real. To test first: ./studio billing off, then setup again with sk_test_…")
+            ui.note("next", ["restart the dashboard: ./studio serve --tunnel --install",
+                             "test with a real card, refund yourself in Stripe → Payments"])
+        else:
+            ui.note("next", ["restart the dashboard: ./studio serve --tunnel --install",
+                             "sign up as a test customer, use card 4242 4242 4242 4242, then ./studio users",
+                             "all good? ./studio billing off, then setup again with your live key (sk_live_…)"])
+        return 0
+    if args.action == "off":
+        billing.off(ROOT)
+        info("billing off: customers keep their free renders, nobody can subscribe until you set it up again")
+        return 0
+    if args.trial is not None:
+        _write_setting(ROOT, "billing", "trial_renders", str(max(0, args.trial)) if args.trial else "0")
+    cfg = billing.settings(ROOT)
+    ui.banner("billing", (billing.mode(cfg) + " mode") if billing.enabled(cfg) else "not set up")
+    ui.step("price", cfg["label"] or "—   (./studio billing setup --price 9.99)")
+    ui.step("free trial", f"{cfg['trial']} render(s)")
+    ui.step("webhook", f"{_base_url()}/api/stripe/webhook" if cfg["webhook_secret"] else "—")
+    cs = [u for u in auth.Auth(ROOT).public() if u["role"] == "customer"]
+    for u in cs:
+        ui.step(u["name"], "free" if u["free"] else (u["plan"] or f"trial ({u['renders']} used)"))
+    if not cs:
+        ui.info("no customers yet")
+    return 0
+
+
 def cmd_users(args):
     """Dashboard accounts: ./studio users [list|add|remove|passwd|admin] <name>."""
     import getpass
@@ -622,13 +790,17 @@ def cmd_users(args):
             ui.banner("users", f"{len(us)} account(s) · .studio/users.json")
             for u in us:
                 last = time.strftime("%d %b %H:%M", time.localtime(u["last_login"])) if u["last_login"] else "never"
-                ui.step(u["name"], ("admin" if u["admin"] else "member") + f" · last sign-in {last}")
+                kind = "admin" if u["admin"] else "member" if u["role"] != "customer" else (
+                    "customer · " + ("free (no paywall)" if u["free"] else u["plan"] or f"trial · {u['renders']} render(s) used"))
+                ui.step(u["name"], kind + (f" · {u['email']}" if u["email"] else "") + f" · last sign-in {last}")
             if not us:
                 ui.say("No accounts yet. ./studio users add <name> --admin, then ./studio serve --lan")
             return 0
         if args.action == "invite":
             tok = A.invite("this mac", args.admin, args.hours, args.name or "")
-            base = (args.url or "").rstrip("/")
+            from .tunnel import configured
+            host = configured(ROOT)["hostname"]
+            base = (args.url or (f"https://{host}" if host else "")).rstrip("/")
             ui.banner("users", "invite link · works once · expires in %d h" % args.hours)
             ui.step("link", f"{base}/join/{tok}" if base else f"<your live link>/join/{tok}")
             if not base:
@@ -648,6 +820,16 @@ def cmd_users(args):
         elif args.action == "admin":
             A.set_admin(args.name, not args.revoke)
             info(f"{args.name} is {'no longer ' if args.revoke else ''}an admin")
+        elif args.action in ("free", "paywall"):
+            if (A.get(args.name) or {}).get("role") != "customer":
+                if not A.get(args.name):
+                    raise KeyError(args.name)
+                info(f"{args.name} is a team account: they never see the paywall")
+                return 0
+            A.set_free(args.name, args.action == "free")
+            from .signup import log
+            log(ROOT, f"{args.name}: {'made free' if args.action == 'free' else 'paywall back on'} (from this Mac)")
+            info(f"{args.name}: " + ("free, no paywall" if args.action == "free" else "paywall back on"))
     except KeyError:
         die(f"no account called {args.name!r}")
     except auth.AuthError as e:
@@ -828,6 +1010,26 @@ def cmd_init(args):
     dst = os.path.join(ROOT, "brands", f"{name}.env")
     if os.path.exists(dst):
         die(f"brands/{name}.env already exists — edit it, or pick another name")
+    if args.from_site:
+        from . import brandscan
+        ui.banner(f"init · {name}", f"from {args.from_site}")
+        try:
+            r = brandscan.make_brand(ROOT, name, args.from_site, args.kit, args.subject, log=lambda m: ui.step("scan", m))
+        except brandscan.ScanError as e:
+            die(str(e))
+        ui.step("brand", f"{r['name']} · {r['subject']}")
+        ui.step("voice", r["tone"])
+        if r["tagline"]:
+            ui.step("tagline", r["tagline"])
+        ui.step("look", f"{r['grade']} ({r['niche']})" + (f" · accent {r['colours'][0]}" if r["colours"] else ""))
+        ui.step("logo", r["logo"] or "none found: add one to brands/assets/ and set LOGO=")
+        if r["fonts"]:
+            ui.step("fonts", ", ".join(r["fonts"]) + ("" if r["font_used"] else "  (not installed on this Mac: captions use the default)"))
+        for f in r["facts"]:
+            ui.step("fact", f)
+        ui.note("next", [f"check brands/{name}.env (or ./studio serve → Brands): FACTS are what scripts may claim",
+                         f"./studio looks {name} <clips>", f"./studio render {name} <clips> -n 1 --draft"])
+        return 0
     if args.kit:
         kits = extras.kits(ROOT)
         if args.kit not in kits:
@@ -1086,11 +1288,24 @@ def main(argv=None):
     s.add_argument("brand"); s.add_argument("-n", "--count", type=int, default=3); s.add_argument("-s", "--subject")
     s.add_argument("--clips", help="footage folder: write scripts around what you actually filmed")
     s.add_argument("--candidates", type=int, metavar="N", help="hook tournament: write N, keep the best -n (0 = off)")
+    tn = sub.add_parser("tunnel", help="your own address for the dashboard (Cloudflare): setup <hostname> | status")
+    tn.add_argument("action", nargs="?", choices=["status", "setup"], default="status")
+    tn.add_argument("hostname", nargs="?", help="e.g. studio.prolificdigitaltech.co.uk")
+    tn.add_argument("--name", default="studio", help="the Cloudflare tunnel's name (default: studio)")
     so = sub.add_parser("storage", help="where uploaded footage goes: Google Drive, iCloud, Dropbox, OneDrive, Box or this Mac")
     so.add_argument("action", nargs="?", choices=["status", "setup", "set", "off"], default="status")
     so.add_argument("path", nargs="?")
-    us = sub.add_parser("users", help="dashboard accounts (for serve --lan/--tunnel): list | add | invite | remove | passwd | admin")
-    us.add_argument("action", nargs="?", choices=["list", "add", "invite", "remove", "passwd", "admin"], default="list")
+    us = sub.add_parser("users", help="dashboard accounts: list | add | invite | remove | passwd | admin | free | paywall")
+    sg = sub.add_parser("signup", help="public sign-up (customers): status | setup | on | off | test <email>")
+    sg.add_argument("action", nargs="?", choices=["status", "setup", "on", "off", "test"], default="status")
+    sg.add_argument("email", nargs="?")
+    bl = sub.add_parser("billing", help="the paywall (Stripe): status | setup | off")
+    bl.add_argument("action", nargs="?", choices=["status", "setup", "off"], default="status")
+    bl.add_argument("--price", help="with setup: monthly price to create, e.g. 9.99")
+    bl.add_argument("--price-id", help="with setup: use an existing monthly Stripe price instead")
+    bl.add_argument("--currency", default="gbp")
+    bl.add_argument("--trial", type=int, help="free renders before the paywall (default 2)")
+    us.add_argument("action", nargs="?", choices=["list", "add", "invite", "remove", "passwd", "admin", "free", "paywall"], default="list")
     us.add_argument("name", nargs="?")
     us.add_argument("--admin", action="store_true", help="with add: can manage accounts and update studio")
     us.add_argument("--revoke", action="store_true", help="with admin: take admin away")
@@ -1102,6 +1317,8 @@ def main(argv=None):
     sv.add_argument("--no-open", action="store_true", help="don't open the browser")
     sv.add_argument("--lan", action="store_true", help="open it to other devices (home Wi-Fi, Tailscale): sign-in required")
     sv.add_argument("--login", action="store_true", help="require sign-in even on this Mac")
+    sv.add_argument("--install", action="store_true", help="always on: start at login, restart after crashes, keep the Mac awake")
+    sv.add_argument("--uninstall", action="store_true", help="remove the always-on dashboard")
     sv.add_argument("--tunnel", nargs="?", const=True, metavar="NAME",
                     help="a live https link that works anywhere (Cloudflare; sign-in required). "
                          "No NAME: a free random trycloudflare.com link. NAME: your own named tunnel on your domain")
@@ -1139,6 +1356,7 @@ def main(argv=None):
     it = sub.add_parser("init", help="make a new brand (from the example, or an extras kit)")
     it.add_argument("name"); it.add_argument("--kit", help="start from a kit in an installed extras pack")
     it.add_argument("-s", "--subject", help="what you sell, e.g. \"handmade soy candles\"")
+    it.add_argument("--from-site", metavar="URL", help="set the brand up from your website: logo, colours, fonts, products, voice, facts")
     ex = sub.add_parser("extras", help="add-on packs: looks, brand kits, sound, music")
     ex.add_argument("action", nargs="?", choices=["list", "install", "remove"], default="list")
     ex.add_argument("target", nargs="?", help="pack.zip to install, or pack name to remove")
@@ -1151,6 +1369,6 @@ def main(argv=None):
         return {"render": cmd_render, "scripts": cmd_scripts, "watch": cmd_watch, "update": cmd_update, "serve": cmd_serve, "analyze": cmd_analyze, "review": cmd_review,
                 "brands": cmd_brands, "doctor": cmd_doctor, "fonts": cmd_fonts, "looks": cmd_looks,
                 "init": cmd_init, "extras": cmd_extras, "users": cmd_users,
-                "storage": cmd_storage}[args.cmd](args)
+                "storage": cmd_storage, "tunnel": cmd_tunnel, "signup": cmd_signup, "billing": cmd_billing}[args.cmd](args)
     except KeyboardInterrupt:
         ui.error("stopped"); return 130

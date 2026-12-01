@@ -49,6 +49,20 @@ class Setup(unittest.TestCase):
         self.assertIn("# mine", text)
         storage.set_uploads(root, "")                                             # back to this Mac
         self.assertEqual(storage.configured(root), "")
+        self.assertNotIn("[storage]", open(os.path.join(root, "studio.toml")).read())   # no empty heading left behind
+        self.assertIn("[render]", open(os.path.join(root, "studio.toml")).read())
+
+    def test_storage_never_hides_old_ollama_settings(self):
+        from vstudio.llm import settings
+        root = tempfile.mkdtemp()
+        open(os.path.join(root, "config.toml"), "w").write('[app]\nollama_base_url = "http://127.0.0.1:11998/v1"\nollama_model_name = "qwen2.5:7b"\n')
+        before = settings(root)
+        self.assertTrue(before)
+        with mock.patch("os.path.expanduser", side_effect=lambda p: p.replace("~", root, 1)):
+            storage.set_uploads(root, os.path.join(root, "up"))
+        self.assertEqual(settings(root), before)                                   # studio.toml has only [storage]
+        storage.set_uploads(root, "")
+        self.assertFalse(os.path.exists(os.path.join(root, "studio.toml")))        # emptied → removed
         self.assertEqual(storage.uploads_dir(root), os.path.join(root, ".studio", "uploads"))
 
     def test_sessions_and_an_unavailable_cloud(self):

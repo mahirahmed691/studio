@@ -253,18 +253,69 @@ pre.log{border-left:2px solid #ffd60a}
 .toast{display:flex;align-items:center}
 .linkbtn{background:none;border:0;padding:0;color:var(--gold);font:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
 #who{margin-bottom:8px;color:var(--mute)}
-/* phones: a bottom tab bar instead of the sidebar, full-width pages, nothing runs off the edge */
-@media(max-width:600px){
+/* phones: an app bar on top, a tab bar at the bottom (with a raised New button), a "more" sheet; full-width pages */
+[hidden]{display:none!important}
+.appbar,.tabbar,.sheet,.scrim{display:none}
+body.customer .team-only,body.customer .nav a[data-r=system]{display:none!important}
+body:not(.customer) .cust-only{display:none!important}
+.plan{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border:1px solid var(--line2);border-left:3px solid #ffd60a;background:var(--panel);padding:10px 14px;margin-bottom:18px;font-size:12.5px}
+.plan b{color:var(--ink)}.plan .btn{margin-left:auto}.plan.out{border-left-color:var(--bad)}
+.paywall{position:fixed;inset:0;z-index:80;display:grid;place-items:center;background:#000b;padding:20px}
+.paywall>div{max-width:400px;width:100%;background:var(--panel);border:1px solid var(--line2);border-top:2px solid #ffd60a;padding:26px}
+.paywall h2{margin:0 0 6px}.paywall p{color:var(--mute);margin:0 0 18px}.paywall .row{gap:10px}
+@media(max-width:680px){
   body,body.collapsed{--side:0px}
-  .side{inset:auto 0 0 0;width:100%;height:calc(62px + env(safe-area-inset-bottom));flex-direction:row;align-items:stretch;padding:0 4px env(safe-area-inset-bottom);
-    border-right:0;border-top:1px solid var(--line);background:color-mix(in srgb,var(--side-bg) 94%,transparent);backdrop-filter:blur(10px)}
-  .side .brandmark,.side .foot,.collapse-btn{display:none!important}
-  .nav{display:flex;flex-direction:row;flex:1;justify-content:space-around;gap:0;margin:0}.nav a{min-width:0}
-  .nav a,body .nav a{flex:1;flex-direction:column;justify-content:center;align-items:center;gap:2px;padding:6px 0;border-left:0;border-top:2px solid transparent;border-radius:0}
-  .nav a.on{border-top-color:#ffd60a;background:none}.nav a.on .lbl:before{content:none}
-  body .side .lbl{display:block!important;font-size:9.5px;letter-spacing:.2px}
-  .nav a svg{width:20px;height:20px}.nav .sep,.nav a .count{display:none}
-  main{margin-left:0;padding:18px 14px calc(90px + env(safe-area-inset-bottom))}
+  .side{display:none!important}
+  .appbar{display:flex;position:sticky;top:0;z-index:40;align-items:center;gap:10px;height:calc(52px + env(safe-area-inset-top));
+    padding:env(safe-area-inset-top) 14px 0;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(12px);
+    -webkit-backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+  .appbar .mk{display:flex;align-items:center;gap:8px;font-weight:700;color:var(--ink);text-decoration:none}
+  .appbar .mk i{width:24px;height:24px;background:#ffd60a;border-radius:3px;display:grid;place-items:center;color:#000;font:700 11px var(--mono);font-style:normal}
+  .appbar .mk i:before{content:">_"}.appbar .mk b:after{content:"~";color:#ffd60a}
+  .appbar .live-pill{margin-left:auto;display:none;align-items:center;gap:6px;font-size:11px;border:1px solid #ffd60a;color:var(--ink);padding:3px 9px;border-radius:20px;text-decoration:none}
+  .appbar .live-pill.on{display:flex}.appbar .live-pill i{width:7px;height:7px;border-radius:50%;background:#ffd60a;animation:blink 1.2s infinite}
+  @keyframes blink{50%{opacity:.25}}
+  .appbar .me{width:34px;height:34px;border-radius:50%;border:1px solid var(--line2);background:var(--panel);color:var(--ink);font:700 13px var(--mono);text-transform:uppercase;flex:none}
+  .appbar .live-pill:not(.on)+.me{margin-left:auto}
+  .tabbar{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;left:0;right:0;bottom:0;z-index:50;
+    height:calc(64px + env(safe-area-inset-bottom));padding:0 6px env(safe-area-inset-bottom);
+    background:color-mix(in srgb,var(--panel) 92%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid var(--line)}
+  .tabbar a,.tabbar button{all:unset;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+    color:var(--mute);font:500 10.5px var(--mono);letter-spacing:.2px;-webkit-tap-highlight-color:transparent;cursor:pointer;min-height:44px}
+  .tabbar svg{width:22px;height:22px;transition:transform .15s}
+  .tabbar .on{color:var(--ink)}.tabbar .on svg{color:#ffd60a;transform:translateY(-1px)}
+  .tabbar .on:after{content:"";position:absolute;top:0;width:26px;height:2px;background:#ffd60a;border-radius:0 0 2px 2px}
+  .tabbar a:active svg,.tabbar button:active svg{transform:scale(.88)}
+  .tabbar .fab{align-self:start;margin-top:-18px}
+  .tabbar .fab span{width:56px;height:56px;border-radius:16px;background:#ffd60a;color:#000;display:grid;place-items:center;
+    box-shadow:0 6px 18px #ffd60a40,0 0 0 4px var(--bg)}
+  .tabbar .fab svg{width:26px;height:26px;color:#000!important;transform:none!important}
+  .tabbar .fab.on:after{content:none}.tabbar .fab em{font-style:normal;margin-top:2px}
+  .tabbar .badge{position:absolute;top:7px;left:calc(50% + 6px);min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:#ffd60a;color:#000;font:700 10px/16px var(--mono);text-align:center}
+  .scrim{display:block;position:fixed;inset:0;z-index:60;background:#0008;opacity:0;pointer-events:none;transition:opacity .2s}
+  .sheet{display:block;position:fixed;left:0;right:0;bottom:0;z-index:70;background:var(--panel);border-top:2px solid #ffd60a;border-radius:14px 14px 0 0;
+    padding:10px 16px calc(18px + env(safe-area-inset-bottom));transform:translateY(105%);transition:transform .25s cubic-bezier(.2,.8,.2,1);max-height:85vh;overflow:auto}
+  body.sheet-open .scrim{opacity:1;pointer-events:auto}body.sheet-open .sheet{transform:none}
+  .sheet .grab{width:38px;height:4px;border-radius:2px;background:var(--line3);margin:0 auto 14px}
+  .sheet .acct{display:flex;align-items:center;gap:12px;padding:4px 2px 14px;border-bottom:1px solid var(--line)}
+  .sheet .acct .me{width:40px;height:40px;border-radius:50%;background:#ffd60a;color:#000;display:grid;place-items:center;font:700 15px var(--mono);text-transform:uppercase}
+  .sheet a.item,.sheet button.item{all:unset;display:flex;align-items:center;gap:14px;width:100%;box-sizing:border-box;padding:14px 4px;border-bottom:1px solid var(--line);color:var(--ink);font-size:14px;cursor:pointer}
+  .sheet .item svg{width:20px;height:20px;color:var(--mute)}.sheet .item small{margin-left:auto;color:var(--faint);font-size:11px}
+  .sheet .themes{display:flex;gap:8px;padding:14px 0 4px}.sheet .themes button{flex:1;min-height:40px}
+  body.typing .tabbar{display:none}
+  main{margin-left:0;padding:16px 14px calc(96px + env(safe-area-inset-bottom))}
+  .top h1,h1{font-size:21px}
+  input.in,select.in,textarea.in,.in{font-size:16px}
+  .btn{min-height:40px}.btn.sm{min-height:34px}
+  .opts{display:grid;grid-template-columns:1fr 1fr;gap:8px}.opt{min-width:0}
+  .form>.row:last-child{position:sticky;bottom:calc(72px + env(safe-area-inset-bottom));z-index:5;background:var(--bg);padding:10px 0;margin:0;border-top:1px solid var(--line)}
+  .form>.row:last-child .btn.gold{flex:1;min-height:48px;font-size:15px}
+  .form>.row:last-child #cmd{display:none}
+  .gallery{grid-template-columns:1fr 1fr;gap:10px}
+  .toast{left:12px;right:12px;bottom:calc(80px + env(safe-area-inset-bottom))}
+  .paywall{place-items:end center;padding:0}.paywall>div{border-radius:14px 14px 0 0;padding:24px 20px calc(24px + env(safe-area-inset-bottom))}
+}
+@media(max-width:600px){
   h1{font-size:21px}.top{flex-wrap:wrap;gap:12px}.top h1:after{width:.45em}
   .seg{max-width:100%;overflow-x:auto;scrollbar-width:none}.seg::-webkit-scrollbar{display:none}
   .stats{grid-template-columns:1fr 1fr;gap:10px}.stat b{font-size:22px}
@@ -278,6 +329,23 @@ pre.log{border-left:2px solid #ffd60a}
   .card h2,.job b,.live b{overflow-wrap:anywhere}
   .job,.live,.check,.head{flex-wrap:wrap}
 }
+.ba{position:relative;max-width:360px;border-radius:12px;overflow:hidden;background:#000;user-select:none;touch-action:pan-y}
+.ba img{display:block;width:100%;height:auto}
+.ba-before{position:absolute;inset:0;clip-path:inset(0 50% 0 0)}
+.ba-before img{width:100%;height:100%;object-fit:cover}
+.ba-line{position:absolute;top:0;bottom:0;left:50%;width:2px;background:#ffd60a;transform:translateX(-1px);pointer-events:none}
+.ba-line span{position:absolute;top:50%;left:50%;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;background:#ffd60a;box-shadow:0 2px 10px #0008}
+.ba-line span:before{content:"‹ ›";position:absolute;inset:0;display:grid;place-items:center;color:#000;font:700 13px var(--mono)}
+.ba-tag{position:absolute;top:10px;font:700 11px var(--mono);text-transform:uppercase;letter-spacing:1px;background:#000a;color:#fff;padding:3px 7px;border-radius:3px;pointer-events:none}
+.ba-tag.l{left:10px}.ba-tag.r{right:10px}
+.ba input[type=range]{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize;margin:0}
+.ba-miss{position:absolute;inset:0;display:grid;place-items:center;background:#111;color:#888;font-size:12px;padding:20px;text-align:center}
+.filmstrip{display:flex;gap:6px;margin-top:12px;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin}
+.filmstrip img{height:96px;aspect-ratio:9/16;object-fit:cover;border-radius:4px;border:1px solid var(--line2);flex:none;background:#000}
+.filmstrip img.new{border-color:#ffd60a;animation:pop .35s ease}
+@keyframes pop{from{transform:scale(.85);opacity:0}to{transform:none;opacity:1}}
+.livefr{width:34px;height:60px;object-fit:cover;border-radius:3px;border:1px solid #ffd60a;flex:none}
+@media(prefers-reduced-motion:reduce){.filmstrip img.new{animation:none}}
 </style>
 </head>
 <body>
@@ -291,6 +359,7 @@ pre.log{border-left:2px solid #ffd60a}
     <a href="#/insights" data-r="insights" title="Results (R)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span class="lbl">Results</span></a>
     <div class="sep"></div>
     <a href="#/brands" data-r="brands" title="Brands (B)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg><span class="lbl">Brands</span></a>
+    <a href="#/account" data-r="account" class="cust-only" title="Account"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg><span class="lbl">Account</span></a>
     <a href="#/system" data-r="system" title="System (S)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="lbl">System</span></a>
   </nav>
   <div class="foot"><div id="who" class="small" hidden></div><div id="foot"><span class="dot" style="background:var(--faint)"></span><span class="txt">connecting…</span></div>
@@ -299,7 +368,28 @@ pre.log{border-left:2px solid #ffd60a}
       <button data-t="dark" title="Dark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
       <button data-t="system" title="Match my Mac"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></button></div></div></div>
 </aside>
+<header class="appbar"><a class="mk" href="#/"><i></i><b>studio</b></a>
+  <a class="live-pill" id="mlive" href="#/activity"><i></i><span>rendering</span></a>
+  <button class="me" id="mme" aria-label="Account and more">·</button></header>
 <main id="main"></main>
+<nav class="tabbar" id="tabbar" aria-label="Main">
+  <a href="#/" data-r="library"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg>Library</a>
+  <a href="#/activity" data-r="activity"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Activity<b class="badge" id="mbadge" hidden></b></a>
+  <a href="#/new" data-r="new" class="fab" aria-label="New video"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg></span><em>New</em></a>
+  <a href="#/brands" data-r="brands"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg>Brands</a>
+  <button id="mmore" data-r="more"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>More</button>
+</nav>
+<div class="scrim" id="scrim"></div>
+<div class="sheet" id="sheet" role="dialog" aria-label="More">
+  <div class="grab"></div>
+  <div class="acct"><div class="me" id="sme">·</div><div style="flex:1;min-width:0"><b id="sname">studio</b><div class="small muted" id="splan"></div></div></div>
+  <a class="item" href="#/insights"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Results</a>
+  <a class="item" href="#/account"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Account &amp; plan</a>
+  <a class="item team-only" href="#/system"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>System<small>accounts · storage · updates</small></a>
+  <div class="themes" id="mthemes"><button class="btn sm" data-t="light">light</button><button class="btn sm" data-t="dark">dark</button><button class="btn sm" data-t="system">auto</button></div>
+  <button class="item" id="msignout" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>Sign out</button>
+  <div class="small faint" style="margin-top:12px" id="sver"></div>
+</div>
 <script>
 "use strict";
 const $ = (s, el = document) => el.querySelector(s), $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -318,12 +408,52 @@ async function api(path, opts = {}) {
   const r = await fetch(path, o);
   if (r.status === 401) { location.href = "/login?next=" + encodeURIComponent(location.pathname + location.hash); throw new Error("signed out"); }
   const j = await r.json().catch(() => ({}));
+  if (r.status === 402 && j.paywall) { paywall(j.billing || {}, j.error); const e = new Error(j.error); e.quiet = true; throw e; }
   if (!r.ok) throw new Error(j.error || r.statusText);
   return j;
 }
 let ME = {user: null};
+// ───────────────────────────────────── plan + paywall (customers)
+function planText(b) {
+  if (!b || !b.paywall) return "";
+  if (b.why === "subscribed") return `Subscribed${b.label ? " · " + b.label : ""}`;
+  if (b.why === "trial") return `Free trial · ${b.trial_left} of ${b.trial} render${b.trial === 1 ? "" : "s"} left`;
+  return b.why === "closed" ? "Free renders used up" : "Free renders used up · subscribe to keep going";
+}
+function planBanner() {
+  const b = ME.billing;
+  if (!b || !b.paywall) return "";
+  const out = !b.ok, sub = b.why === "subscribed";
+  return `<div class="plan ${out ? "out" : ""}"><span><b>${esc(planText(b))}</b>${!sub && b.label && b.can_subscribe ? ` <span class="muted">· then ${esc(b.label)}, cancel any time</span>` : ""}</span>
+    ${sub || b.manage ? `<button class="btn sm" onclick="manageBilling()">Manage billing</button>` : b.can_subscribe ? `<button class="btn sm gold" onclick="subscribe()">Subscribe${b.label ? " · " + esc(b.label) : ""}</button>` : ""}</div>`;
+}
+async function subscribe() {
+  try { const r = await api("/api/billing/checkout", {method: "POST"}); location.href = r.url; } catch (e) { if (!e.quiet) toast(e.message, true); }
+}
+async function manageBilling() {
+  try { const r = await api("/api/billing/portal", {method: "POST"}); location.href = r.url; } catch (e) { toast(e.message, true); }
+}
+function paywall(b, msg) {
+  document.querySelector(".paywall")?.remove();
+  const d = document.createElement("div"); d.className = "paywall";
+  d.innerHTML = `<div role="dialog" aria-modal="true"><h2>Keep making videos</h2><p>${esc(msg || "Your free renders are used up.")}</p>
+    ${b.can_subscribe ? `<div class="small muted" style="margin:-8px 0 18px">${esc(b.label || "Monthly")} · cancel any time from Manage billing · your videos stay yours either way</div>` : ""}
+    <div class="row">${b.can_subscribe ? `<button class="btn gold" id="pwgo" style="flex:1">Subscribe${b.label ? " · " + esc(b.label) : ""}</button>` : ""}
+    <button class="btn ghost" id="pwno">${b.can_subscribe ? "Not now" : "OK"}</button></div></div>`;
+  document.body.appendChild(d);
+  d.onclick = e => { if (e.target === d) d.remove(); };
+  $("#pwno", d).onclick = () => d.remove();
+  if ($("#pwgo", d)) $("#pwgo", d).onclick = subscribe;
+}
+
 async function whoami() {
   try { ME = await api("/api/me"); } catch (e) { return; }
+  document.body.classList.toggle("customer", ME.role === "customer");
+  const initial = (ME.user || "s")[0];
+  $("#mme").textContent = initial; $("#sme").textContent = initial;
+  $("#sname").textContent = ME.local ? "this Mac" : (ME.user || "studio");
+  $("#splan").textContent = ME.role === "customer" ? planText(ME.billing) : (ME.admin ? "admin" : ME.local ? "owner" : "team");
+  $("#msignout").hidden = !(ME.user && !ME.local);
   const el = $("#who");
   if (!el) return;
   if (ME.user && !ME.local) {
@@ -364,18 +494,28 @@ async function refresh() {
     $("#ver").textContent = "v" + STATE.version;
     const active = STATE.jobs.filter(j => j.state === "running" || j.state === "queued").length;
     const c = $("#jobcount"); c.hidden = !active; c.textContent = active;
-    $("#foot").innerHTML = `<span class="dot" style="background:var(--ok)" title="dashboard running"></span><span class="txt">local · ${STATE.runs.length} runs</span>`;
+    const mb = $("#mbadge"); mb.hidden = !active; mb.textContent = active;
+    const running = STATE.jobs.some(j => j.state === "running");
+    $("#mlive").classList.toggle("on", !!active); $("#mlive span").textContent = running ? "rendering" : `${active} queued`;
+    $("#sver").textContent = "studio v" + STATE.version;
+    $("#foot").innerHTML = `<span class="dot" style="background:var(--ok)" title="dashboard running"></span><span class="txt">${STATE.customer ? "" : "local · "}${STATE.runs.length} runs</span>`;
   } catch (e) { $("#foot").innerHTML = `<span class="dot" style="background:var(--bad)" title="dashboard stopped"></span><span class="txt">dashboard stopped</span>`; }
 }
 function poll(fn, ms = 2000) { clearInterval(timer); timer = setInterval(fn, ms); }
 
 // ───────────────────────────────────── router
-const routes = {library, new: newVideo, activity, run: runPage, insights, brands, system};
+const routes = {library, new: newVideo, activity, run: runPage, insights, brands, system, welcome, account};
+function sheet(open) { document.body.classList.toggle("sheet-open", open); }
 async function route() {
-  clearInterval(timer);
+  clearInterval(timer); sheet(false); document.querySelector(".paywall")?.remove();
   const [r, ...rest] = (location.hash.replace(/^#\/?/, "") || "library").split("/").map(decodeURIComponent);
-  $$("#nav a").forEach(a => a.classList.toggle("on", a.dataset.r === (r === "run" ? "library" : r)));
+  const here = r === "run" ? "library" : r;
+  $$("#nav a").forEach(a => a.classList.toggle("on", a.dataset.r === here));
+  $$("#tabbar [data-r]").forEach(a => a.classList.toggle("on", a.dataset.r === here || (a.dataset.r === "more" && ["insights", "system", "account"].includes(here))));
   await refresh();
+  const onlyExample = STATE.brands.filter(b => b !== "example").length === 0;
+  let seen = false; try { seen = sessionStorage.getItem("studio.welcomed") || localStorage.getItem("studio.welcome.done"); } catch (e) {}
+  if (onlyExample && !seen && r === "library" && !location.hash.includes("library")) { location.hash = "#/welcome"; return; }
   (routes[r] || library)(...rest);
   window.scrollTo(0, 0);
 }
@@ -387,7 +527,8 @@ function liveStrip() {
   const q = STATE.jobs.filter(x => x.state === "queued").length;
   if (!j) return q ? `<div class="live" onclick="location.hash='#/activity'"><div class="pulse"></div><b>${q} queued</b><span class="muted">starting soon</span></div>` : "";
   const p = j.progress || {pct: 0, stage: "starting"};
-  return `<div class="live" onclick="location.hash='#/activity'"><div class="pulse"></div>
+  const fr = (p.frames || []).slice(-1)[0];
+  return `<div class="live" onclick="location.hash='#/activity'">${fr ? `<img class="livefr" src="/jobframe/${esc(j.id)}/${esc(fr)}" alt="">` : `<div class="pulse"></div>`}
     <div style="min-width:240px"><b>${esc(j.title)}</b><div class="small muted">${esc(p.stage)}${p.v ? ` · video ${p.v} of ${p.count}` : ""}${q ? ` · ${q} queued` : ""}</div></div>
     <div class="bar"><i style="width:${p.pct}%"></i></div><b style="width:46px;text-align:right">${Math.round(p.pct)}%</b></div>`;
 }
@@ -439,7 +580,7 @@ function library() {
           <div class="first">${esc(r.first)}</div></div>
         <div class="meta"><b>${esc(r.brand)}</b><span>${r.ok}/${r.variations} · ${esc(ago(r.time))}</span></div></div>`).join("")}</div>`
       : `<div class="empty"><b>${runs.length ? "Nothing matches" : "No videos found"}</b>${runs.length ? "Try another brand or search, or switch Drafts on."
-          : `Looking in:<br>${(STATE.libraries || []).map(l => `<span class="kbd">${esc(l)}</span>`).join("<br>")}<br><br>
+          : STATE.customer ? `Your videos will show up here. <a href="#/new">Make your first one ▸</a>` : `Looking in:<br>${(STATE.libraries || []).map(l => `<span class="kbd">${esc(l)}</span>`).join("<br>")}<br><br>
              Videos made before the move live in your old folder — show them with<br><span class="kbd">./studio serve --library ~/MoneyPrinterTurbo/output</span>
              <br>or add it for good in <span class="kbd">studio.toml</span>: <span class="kbd">[library] extra = ["~/MoneyPrinterTurbo/output"]</span>
              <br><br>Or make a new one — <a href="#/new">New video</a>.`}</div>`;
@@ -480,15 +621,19 @@ function library() {
 
 // ───────────────────────────────────── new video
 function newVideo() {
-  const F = {brand: STATE.brands.includes("honey") ? "honey" : STATE.brands[0], count: 3, draft: read("studio.draft", "1") === "1", formats: [], lang: "", sfx: "", captions: "",
+  let fromGuide = null; try { fromGuide = sessionStorage.getItem("studio.guide.brand"); } catch (e) {}
+  const F = {brand: fromGuide && STATE.brands.includes(fromGuide) ? fromGuide : STATE.brands.includes("honey") ? "honey" : STATE.brands[0], count: 3, draft: read("studio.draft", "1") === "1", formats: [], lang: "", sfx: "", captions: "",
              candidates: 8, look: "", vfx: "", clips: localStorage.getItem("studio.clips") || "", upload: null, script: "", no_intro: false, no_outro: false, no_direct: false, no_vision: false};
   const opt = (k, v, title, sub) => `<div class="opt ${F[k] === v ? "on" : ""}" data-k="${k}" data-v="${esc(v)}"><b>${title}</b>${sub ? `<span>${sub}</span>` : ""}</div>`;
   main.innerHTML = `
-    <div class="top"><div><h1><span class="serif">New video</span></h1><div class="sub">Pick a brand, point at your clips, choose the outputs.</div></div></div>
+    <div class="top"><div><h1><span class="serif">New video</span></h1><div class="sub">Pick a brand, ${ME.role === "customer" ? "upload your clips" : "point at your clips"}, choose the outputs.</div></div></div>
+    ${planBanner()}
+    ${ME.role === "customer" && !STATE.brands.length ? `<div class="empty"><b>Make your brand first</b>It takes a minute: paste your website and studio picks up your logo, colours and voice. <a href="#/welcome">Start ▸</a></div>` : ""}
+    ${fromGuide ? `<div class="live" style="cursor:default;margin-bottom:18px"><b>step 2 of 2</b><span class="muted">Add a few clips of your product (10–30 seconds each is plenty), then press Render. Your first draft takes a few minutes.</span></div>` : ""}
     <div class="form">
       <div class="sect"><h3>1 · Brand</h3><div class="opts" id="brands">${STATE.brands.map(b => opt("brand", b, cap(b), "")).join("")}</div></div>
       <div class="sect"><h3>2 · Footage</h3>
-        <div class="field"><label>Clips folder on the studio Mac</label><input class="in" id="clips" placeholder="~/Desktop/clips" value="${esc(F.clips)}"><div class="hint" id="uphint">Or upload them below.</div></div>
+        <div class="field team-only"><label>Clips folder on the studio Mac</label><input class="in" id="clips" placeholder="~/Desktop/clips" value="${esc(F.clips)}"><div class="hint" id="uphint">Or upload them below.</div></div>
         <div class="drop" id="drop" role="button" tabindex="0">Tap to choose videos or photos, or drop them here<div class="files" id="files"></div></div>
         <input type="file" id="picker" multiple accept="video/*,image/*" hidden>
         <div class="field" id="earlier" hidden><label>Or reuse an earlier upload</label><select class="in" id="prev"></select></div>
@@ -499,7 +644,7 @@ function newVideo() {
         <div id="tourn" class="row"><label class="small muted" style="width:170px">Scripts to write and judge</label><input type="range" min="0" max="16" value="8" id="cand" style="width:220px"><b id="candv">8</b><span class="small faint">0 = no tournament</span></div>
       </div>
       <div class="sect"><h3>4 · Output</h3>
-        <div class="row"><label class="small muted" style="width:170px">Variations</label><div class="seg" id="cnt">${[1, 2, 3, 4, 5].map(n => `<button data-n="${n}" class="${n === F.count ? "on" : ""}">${n}</button>`).join("")}</div>
+        <div class="row"><label class="small muted" style="width:170px">Variations</label><div class="seg" id="cnt">${(ME.role === "customer" ? [1, 2, 3] : [1, 2, 3, 4, 5]).map(n => `<button data-n="${n}" class="${n === F.count ? "on" : ""}">${n}</button>`).join("")}</div>
           <label class="switch" style="margin-left:20px"><input type="checkbox" id="draft" ${F.draft ? "checked" : ""}><i></i>Draft (fast 540p preview — make it final later in one click)</label></div>
         <div class="field"><label>Formats <span class="faint small">· 9:16 is always made</span></label><div class="opts" id="fmts">
           ${[["4:5", "Instagram feed"], ["1:1", "square · ads"], ["16:9", "YouTube · web"]].map(([f, s]) => `<div class="opt" data-f="${f}"><b>${f}</b><span>${s}</span></div>`).join("")}</div></div>
@@ -559,7 +704,8 @@ function newVideo() {
   drop.onclick = () => $("#picker").click();
   drop.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("#picker").click(); } };
   $("#picker").onchange = e => { send([...e.target.files]); e.target.value = ""; };
-  api("/api/storage").then(st => {
+  if (ME.role === "customer") { $("#uphint").textContent = ""; api("/api/uploads").then(r => { if (r.cap_gb) $("#drop").title = `${r.used_gb} of ${r.cap_gb} GB used`; }).catch(() => {}); }
+  else api("/api/storage").then(st => {
     $("#uphint").textContent = st.configured
       ? (st.reachable ? `Or upload below: uploads go to ${st.provider} (studio-uploads) and sync from there.`
                       : `⚠ Uploads are set to ${st.provider}, but it isn't available on the studio Mac right now.`)
@@ -575,9 +721,11 @@ function newVideo() {
     const body = {...F, script: F.mode === "own" ? $("#script").value : "", candidates: F.mode === "ai" ? F.candidates : 0};
     if (F.mode === "own" && !body.script.trim()) return toast("Write a script, or let the AI write it", true);
     try { $("#go").disabled = true; if (F.clips) localStorage.setItem("studio.clips", F.clips);
-      await api("/api/render", {method: "POST", body}); toast("Queued — watch it in Activity"); location.hash = "#/activity"; }
-    catch (err) { toast(err.message, true); $("#go").disabled = false; }
+      await api("/api/render", {method: "POST", body}); whoami(); toast("Queued — watch it in Activity"); location.hash = "#/activity"; }
+    catch (err) { if (!err.quiet) toast(err.message, true); $("#go").disabled = false; }
   };
+  if (fromGuide) { F.count = 1; F.draft = true; $$("#cnt button").forEach(b => b.classList.toggle("on", +b.dataset.n === 1));
+    if ($("#draft")) $("#draft").checked = true; try { sessionStorage.removeItem("studio.guide.brand"); } catch (e) {} }
   sync();
 }
 
@@ -597,7 +745,7 @@ async function activity() {
     const past = STATE.jobs.filter(j => !["running", "queued"].includes(j.state)).slice(0, 15);
     let log = "";
     if (running[0]) { try { log = (await api(`/api/jobs/${running[0].id}?n=40`)).log; } catch (e) {} }
-    let sys = null; try { sys = await api("/api/system"); } catch (e) {}
+    let sys = null; if (ME.role !== "customer") { try { sys = await api("/api/system"); } catch (e) {} }
     const w = sys && sys.watch, ws = w && w.status;
     main.innerHTML = `
       <div class="top"><div><h1><span class="serif">Activity</span></h1><div class="sub">Renders run one at a time; each has its own log.</div></div><a class="btn" href="#/new">＋ New video</a></div>
@@ -609,6 +757,8 @@ async function activity() {
             <span style="margin-left:auto"><button class="btn sm bad" onclick="cancelJob('${j.id}')">Stop</button></span></div>
             <div class="bar" style="margin-top:12px"><i style="width:${p.pct || 0}%"></i></div>
             <div class="small muted" style="margin-top:8px">${p.v ? `Video ${p.v} of ${p.count} · ` : ""}${esc(p.stage || "starting")}</div>
+            ${(p.frames || []).length ? `<div class="filmstrip">${p.frames.map((f, k) => `<img src="/jobframe/${esc(j.id)}/${esc(f)}" alt="" loading="lazy"
+              class="${k === p.frames.length - 1 ? "new" : ""}">`).join("")}</div>` : ""}
             ${stageChips(p)}<pre class="log" id="log">${esc(log)}</pre></div>`; }).join("")}
         ${queued.length ? `<h2 style="margin-top:8px">Up next</h2>${queued.map(j => `<div class="job"><div class="head"><span class="chip">queued</span><b>${esc(j.title)}</b>
             <span class="faint small">${ago(j.created)}</span><span style="margin-left:auto"><button class="btn sm ghost" onclick="cancelJob('${j.id}')">Remove</button></span></div></div>`).join("")}` : ""}
@@ -624,7 +774,7 @@ async function activity() {
           : `<div class="faint small">No renders from the dashboard yet.</div>`}
       </div>
       <div class="grid">
-        <div class="card"><h2>Drop-folder inbox</h2>
+        <div class="card team-only"><h2>Drop-folder inbox</h2>
           ${w ? `<div class="small muted" style="word-break:break-all">${esc(w.inbox)}</div>
           <div class="row" style="margin:10px 0">${ws ? `<span class="chip ${ws.state === "rendering" ? "gold" : ws.state === "stopped" ? "" : "ok"}">${esc(ws.state)}</span>
             <span class="small muted">${ws.done || 0} done · updated ${esc((ws.updated || "").replace("T", " "))}</span>` : `<span class="chip">not running</span>`}
@@ -674,11 +824,12 @@ async function runPage(brand, run, vsel) {
             return `<span class="fmt ${i === 0 ? "on" : ""}" data-src="${base + esc(f.file)}" data-fmt="${esc(f.fmt)}"><i style="width:${(13 * w / h).toFixed(1)}px"></i>${esc(f.fmt)}<a href="${base + esc(f.file)}" download onclick="event.stopPropagation()">⤓</a></span>`; }).join("")}</div>
           <div class="row" style="margin-top:12px"><button class="btn ${picked ? "gold" : ""}" id="pick">${picked ? "★ Picked to post" : "☆ Pick to post"}</button>
             <a class="btn" href="${base + esc(cur.file)}" download>⤓ Download</a>
+            <button class="btn" id="sharev" title="A link a client can watch and comment on, no account needed">share with client</button>
             <button class="btn bad" id="delv" title="Delete this video (Delete key) — undo-able">${TRASH_SVG} delete ${esc(cur.variation)}</button></div></div>
         <div>
           <div class="row">${cur.title ? `<span class="chip">title: ${esc(cur.title)}</span>` : ""}${(cur.labels || []).map(l => `<span class="chip">${esc(l)}</span>`).join("")}
             ${cur.duration ? `<span class="chip">${cur.duration.toFixed(1)}s</span>` : ""}${cur.arabic ? `<span class="chip">عربي</span>` : ""}</div>
-          <div class="tabs">${[["script", "Script"], ["post", "Post"], ["shots", "Shots"], ["results", "Results"], ["tournament", "Hook tournament"]].filter(([k]) => (k !== "tournament" || m.tournament) && (k !== "post" || cur.pack))
+          <div class="tabs">${[["script", "Script"], ["compare", "Before / after"], ["comments", `Comments${(m.open_comments || {})[cur.variation] ? ` · ${m.open_comments[cur.variation]}` : ""}`], ["post", "Post"], ["shots", "Shots"], ["results", "Results"], ["tournament", "Hook tournament"]].filter(([k]) => (k !== "tournament" || m.tournament) && (k !== "post" || cur.pack))
             .map(([k, t]) => `<button data-t="${k}" class="${tab === k ? "on" : ""}">${t}</button>`).join("")}</div>
           <div id="pane"></div></div></div>`;
     $$(".vtab").forEach(t => t.onclick = () => { cur = vs.find(v => v.variation === t.dataset.v); draw(); });
@@ -700,6 +851,17 @@ async function runPage(brand, run, vsel) {
       } catch (e) { toast(e.message, true); }
     };
     $("#delv").onclick = delVideo;
+    $("#sharev").onclick = async () => {
+      try {
+        const r = await api("/api/share", {method: "POST", body: {brand, run, variation: cur.variation}});
+        const link = location.origin + r.path;
+        const local = ["127.0.0.1", "localhost"].includes(location.hostname);
+        try { await navigator.clipboard.writeText(link); } catch (e) {}
+        toast(local ? "Link copied, but it's a this-Mac address: open the dashboard through your live link to share one clients can reach"
+                    : "Client link copied: they can watch and comment, no account needed");
+        if (tab === "comments") pane();
+      } catch (e) { toast(e.message, true); }
+    };
     $("#delrun").onclick = async () => {
       if (!confirm(`Move this whole run (${vs.length} video${vs.length > 1 ? "s" : ""}) to the trash? Restore it from System → Trash for 30 days.`)) return;
       try { await del(brand, run); location.hash = "#/"; } catch (e) { toast(e.message, true); }
@@ -709,6 +871,69 @@ async function runPage(brand, run, vsel) {
   };
   const pane = async () => {
     const P = $("#pane");
+    if (tab === "compare") {
+      const enc = encodeURIComponent, cbase = `/compare/${enc(brand)}/${enc(run)}/${enc(cur.variation)}/`;
+      let shots = [];
+      try { shots = (await api(`/api/compare/${enc(brand)}/${enc(run)}/${enc(cur.variation)}`)).shots; } catch (e) { P.innerHTML = esc(e.message); return; }
+      if (!shots.length) { P.innerHTML = `<div class="empty"><b>Nothing to compare</b>This video has no edit plan (made before studio kept them).</div>`; return; }
+      let sel = (shots.find(x => x.hero) || shots[0]).i;
+      const show = () => {
+        const sh = shots.find(x => x.i === sel);
+        P.innerHTML = `
+          <div class="ba" id="ba"><img id="ba-after" alt="after" src="${cbase}${sel}-after.jpg">
+            <div class="ba-before" id="ba-before"><img alt="before" src="${cbase}${sel}-before.jpg"></div>
+            <div class="ba-line" id="ba-line"><span></span></div><b class="ba-tag l">before</b><b class="ba-tag r">after</b>
+            <input type="range" min="0" max="100" value="50" id="ba-r" aria-label="Before and after"></div>
+          <div class="small muted" style="margin:10px 0 6px">${esc(sh.line || "")}</div>
+          <div class="seg" style="flex-wrap:wrap;gap:4px">${shots.map(x => `<button data-shot="${x.i}" class="${x.i === sel ? "on" : ""}" title="${esc(x.clip)}">${x.hero ? "★ " : ""}${x.start.toFixed(1)}s</button>`).join("")}</div>
+          <div class="small faint" style="margin-top:8px">Left: your original clip. Right: the same moment in the finished video (grade, effects, captions).</div>`;
+        const set = v => { $("#ba-before").style.clipPath = `inset(0 ${100 - v}% 0 0)`; $("#ba-line").style.left = v + "%"; };
+        set(50);
+        $("#ba-r").oninput = e => set(+e.target.value);
+        $("#ba-before img").onerror = () => { $("#ba-before").innerHTML = `<div class="ba-miss">original clip not on this Mac any more</div>`; };
+        $$("[data-shot]", P).forEach(b => b.onclick = () => { sel = +b.dataset.shot; show(); });
+      };
+      show();
+      return;
+    }
+    if (tab === "comments") {
+      const key = `/api/comments/${encodeURIComponent(brand)}/${encodeURIComponent(run)}/${encodeURIComponent(cur.variation)}`;
+      let cs = [], shares = [];
+      try { cs = (await api(key)).comments; shares = (await api(`/api/shares/${encodeURIComponent(brand)}/${encodeURIComponent(run)}/list`)).shares
+        .filter(x => x.variation === cur.variation); } catch (e) { P.innerHTML = esc(e.message); return; }
+      const fmtT = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+      const open = cs.filter(c => !c.resolved).length;                   // keep the tab's count live
+      m.open_comments = {...(m.open_comments || {}), [cur.variation]: open};
+      const tb = $('.tabs button[data-t="comments"]'); if (tb) tb.textContent = `Comments${open ? ` · ${open}` : ""}`;
+      P.innerHTML = `
+        <div class="card"><div class="row" style="gap:8px"><span class="small muted">Comment at</span><span class="chip gold" id="cat">0:00</span></div>
+          <textarea class="in" id="ctext" rows="2" placeholder="Note for this moment (pause the video where it applies)" style="margin-top:8px"></textarea>
+          <div class="row" style="margin-top:8px"><button class="btn sm gold" id="cadd">add comment</button>
+            <span class="small faint">${shares.length ? `${shares.length} client link${shares.length > 1 ? "s" : ""} active` : "no client links yet: use “share with client”"}</span></div></div>
+        ${cs.length ? cs.slice().sort((a, b) => a.t - b.t).map(c => `<div class="check" style="margin-top:8px;${c.resolved ? "opacity:.5" : ""}">
+            <button class="btn sm" data-seek="${c.t}" title="Jump to this moment">${fmtT(c.t)}</button>
+            <div style="flex:1;min-width:0"><b>${esc(c.name)}</b> <span class="small faint">${c.via === "client" ? "client" : "team"} · ${esc(ago(c.at))}</span>
+              <div style="overflow-wrap:anywhere">${esc(c.text)}</div></div>
+            <button class="btn sm ${c.resolved ? "" : "ghost"}" data-done="${esc(c.id)}" data-state="${c.resolved ? 1 : 0}">${c.resolved ? "reopen" : "done ✓"}</button></div>`).join("")
+          : `<div class="empty" style="margin-top:10px"><b>No comments yet</b>Share this video with a client and their notes land here, pinned to the moment.</div>`}
+        ${shares.length ? `<div class="small muted" style="margin-top:16px">Client links for ${esc(cur.variation.toUpperCase())}</div>` + shares.map(x => `<div class="row small" style="margin-top:6px;gap:8px">
+            <span style="flex:1">made by ${esc(x.by)} · ${esc(ago(x.created))} · expires ${esc(new Date(x.expires * 1000).toLocaleDateString())}</span>
+            <button class="btn sm ghost bad" data-unshare="${esc(x.id)}">turn off</button></div>`).join("") : ""}`;
+      const vid = $("#vid");
+      const tick = () => { const c = $("#cat"); if (c && document.activeElement !== $("#ctext")) c.textContent = fmtT(vid.currentTime || 0); };
+      vid.ontimeupdate = tick; tick();
+      $("#ctext").onfocus = () => vid.pause();
+      $("#cadd").onclick = async () => { const text = $("#ctext").value.trim(); if (!text) return;
+        try { await api(key, {method: "POST", body: {t: vid.currentTime || 0, text}}); pane(); } catch (e) { toast(e.message, true); } };
+      $$("[data-seek]", P).forEach(b => b.onclick = () => { vid.currentTime = +b.dataset.seek; vid.play().catch(() => {}); });
+      $$("[data-done]", P).forEach(b => b.onclick = async () => {
+        await api(`${key}/${b.dataset.done}/resolve`, {method: "POST", body: {done: b.dataset.state !== "1"}});
+        const r = await api(`/api/runs/${encodeURIComponent(brand)}/${encodeURIComponent(run)}`); m.open_comments = r.open_comments; draw(); });
+      $$("[data-unshare]", P).forEach(b => b.onclick = async () => {
+        if (!confirm("Turn this link off? Anyone who has it won't be able to open it.")) return;
+        await api(`/api/shares/${b.dataset.unshare}/revoke`, {method: "POST"}); toast("Link turned off"); pane(); });
+      return;
+    }
     if (tab === "script") {
       const lines = (cur.script || "").split("\n").filter(l => l.trim()), ar = cur.arabic || [];
       P.innerHTML = `<ol class="script">${lines.map((l, i) => `<li>${esc(l)}${ar[i] ? `<span class="ar" dir="rtl" lang="ar">${esc(ar[i])}</span>` : ""}</li>`).join("")}</ol>
@@ -808,6 +1033,55 @@ async function insights(brand) {
 }
 
 // ───────────────────────────────────── brands
+// ───────────────────────────────────── first-run guide: a brand from your website, then a first draft
+function welcome() {
+  const slug = s => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
+  main.innerHTML = `
+    <div class="top"><div><h1><span class="serif">Set up your brand</span></h1>
+      <div class="sub">Paste your website and studio reads it: logo, colours, fonts, products, how you talk. About a minute.</div></div></div>
+    <div class="form" style="max-width:720px">
+      <div class="sect"><h3>step 1 of 2 · your brand</h3>
+        <div class="field"><label>Your website</label><input class="in" id="w-site" placeholder="yourshop.co.uk" inputmode="url" autocapitalize="none" spellcheck="false">
+          <div class="hint">Shopify, WooCommerce, Squarespace, Wix, any site. No website? Leave it blank.</div></div>
+        <div class="field"><label>Brand name</label><input class="in" id="w-name" placeholder="e.g. Hive &amp; Crumb"></div>
+        <div class="field"><label>What do you sell? <span class="faint">(optional with a website)</span></label><input class="in" id="w-subject" placeholder="e.g. raw wildflower honey"></div>
+        <div class="row"><button class="btn gold" id="w-go">set up my brand</button><button class="btn ghost" id="w-skip">skip for now</button></div>
+        <div id="w-out"></div></div>
+    </div>`;
+  $("#w-site").oninput = e => { if (!$("#w-name").dataset.touched) { const h = e.target.value.replace(/^https?:\/\//, "").replace(/^www\./, "").split(/[./]/)[0]; $("#w-name").value = h; } };
+  $("#w-name").oninput = e => e.target.dataset.touched = "1";
+  $("#w-skip").onclick = () => { try { localStorage.setItem("studio.welcome.done", "1"); } catch (e) {} location.hash = "#/library"; };
+  $("#w-go").onclick = async () => {
+    const site = $("#w-site").value.trim(), name = slug($("#w-name").value || "");
+    if (!name) return toast("Give your brand a name", true);
+    const out = $("#w-out"), go = $("#w-go");
+    go.disabled = true;
+    const steps = site ? ["reading your website", "finding your logo and colours", "reading your products", "learning how you talk", "checking every claim against your site"] : ["creating your brand"];
+    let k = 0; out.innerHTML = `<div class="live" style="cursor:default;margin-top:16px"><div class="pulse"></div><b id="w-step">${steps[0]}…</b></div>`;
+    const tick = setInterval(() => { k = Math.min(k + 1, steps.length - 1); const el = $("#w-step"); if (el) el.textContent = steps[k] + "…"; }, 4500);
+    try {
+      const r = await api("/api/brands/new", {method: "POST", body: {name, site, subject: $("#w-subject").value.trim()}});
+      clearInterval(tick);
+      try { sessionStorage.setItem("studio.welcomed", "1"); localStorage.setItem("studio.welcome.done", "1"); } catch (e) {}
+      out.innerHTML = `<div class="card" style="margin-top:18px">
+          <div class="row" style="gap:16px;align-items:center">
+            ${r.logo ? `<img src="/assets/${esc(r.logo)}" alt="" style="width:72px;height:72px;object-fit:contain;background:#fff;border-radius:4px;padding:6px">` : ""}
+            <div style="flex:1;min-width:0"><h2 style="margin:0">${esc(r.name || name)}</h2><div class="muted">${esc(r.subject || "")}</div>
+              ${r.tagline ? `<div class="small" style="margin-top:4px;letter-spacing:2px">${esc(r.tagline)}</div>` : ""}</div>
+            <div class="row" style="gap:6px">${(r.colours || []).slice(0, 4).map(c => `<span title="${esc(c)}" style="width:26px;height:26px;border-radius:3px;background:${esc(c)};border:1px solid var(--line2)"></span>`).join("")}</div></div>
+          ${r.tone ? `<div class="small" style="margin-top:14px"><span class="faint">voice</span> ${esc(r.tone)}</div>` : ""}
+          ${r.grade ? `<div class="small"><span class="faint">look</span> ${esc(r.grade)}${r.font_used ? ` · <span class="faint">font</span> ${esc(r.font_used)}` : (r.fonts || []).length ? ` · <span class="faint">your font ${esc(r.fonts[0])} isn't on this Mac, so captions use the default</span>` : ""}</div>` : ""}
+          ${(r.facts || []).length ? `<div class="small faint" style="margin-top:12px">what scripts may say (taken from your site):</div>
+            ${r.facts.map(f => `<div class="small">✓ ${esc(f)}</div>`).join("")}` : site ? `<div class="small faint" style="margin-top:12px">No claims set yet: add true facts in Brands → Story so scripts can mention them.</div>` : ""}
+          ${(r.notes || []).filter(n => /dropped|isn't running|couldn't/.test(n)).map(n => `<div class="small faint" style="margin-top:6px">· ${esc(n)}</div>`).join("")}
+          <div class="row" style="margin-top:16px;gap:8px;flex-wrap:wrap"><button class="btn gold" id="w-next">looks right · add footage →</button>
+            <a class="btn" href="#/brands/${encodeURIComponent(r.brand)}">fine-tune it</a></div></div>`;
+      $("#w-next").onclick = () => { try { sessionStorage.setItem("studio.guide.brand", r.brand); } catch (e) {} location.hash = "#/new"; };
+    } catch (e) { clearInterval(tick); out.innerHTML = ""; toast(e.message, true); }
+    finally { go.disabled = false; }
+  };
+}
+
 async function brands(name) {
   name = name || STATE.brands[0];
   let B; try { B = await api("/api/brands/" + encodeURIComponent(name)); } catch (e) { main.innerHTML = esc(e.message); return; }
@@ -824,12 +1098,13 @@ async function brands(name) {
   };
   main.innerHTML = `
     <div class="top"><div><h1><span class="serif">Brands</span></h1><div class="sub">Settings are saved to <span class="kbd">brands/${esc(name)}.env</span> — still hand-editable, and versioned in git.</div></div>
-      <div class="seg" id="bs">${STATE.brands.map(b => `<button data-b="${esc(b)}" class="${b === name ? "on" : ""}">${esc(cap(b))}</button>`).join("")}</div></div>
+      <div class="seg" id="bs">${STATE.brands.map(b => `<button data-b="${esc(b)}" class="${b === name ? "on" : ""}">${esc(cap(b))}</button>`).join("")}</div>
+      <a class="btn sm" href="#/welcome" title="Set up a new brand from its website">+ new brand</a></div>
     ${B.error ? `<div class="card" style="border-color:var(--bad-line);color:var(--bad);margin-bottom:14px">${esc(B.error)}</div>` : ""}
     ${B.warnings.length ? `<div class="card" style="margin-bottom:14px">${B.warnings.map(w => `<div class="small" style="color:var(--warn)">⚠ ${esc(w)}</div>`).join("")}</div>` : ""}
     <div class="row" style="margin-bottom:16px;position:sticky;top:0;z-index:5;background:var(--bg);padding:10px 0">
       <button class="btn gold" id="save" disabled>Save</button><span class="small muted" id="dirty">No changes</span>
-      <span style="margin-left:auto" class="small muted">${B.git.tracked ? (B.git.dirty ? `<span class="chip gold">uncommitted changes</span> <button class="btn sm" id="commit">Commit to git</button>` : `<span class="chip ok">committed</span> ${esc(B.git.last || "")}`) : ""}</span></div>
+      <span style="margin-left:auto" class="small muted team-only">${B.git.tracked ? (B.git.dirty ? `<span class="chip gold">uncommitted changes</span> <button class="btn sm" id="commit">Commit to git</button>` : `<span class="chip ok">committed</span> ${esc(B.git.last || "")}`) : ""}</span></div>
     <div class="form" style="max-width:none">${B.groups.map((g, gi) => `<div class="sect"><h3>${esc(g.title)}</h3><div class="kv">
       ${g.fields.map(f => `<div class="f" data-f="${f.key}"><label>${esc(cap(f.key.toLowerCase().replace(/_/g, " ")))}<code>${f.key}</code>${f.set ? "" : `<span class="faint small">· default</span>`}</label>${input(f)}
         ${f.hint ? `<div class="hint">${esc(f.hint)}</div>` : ""}</div>`).join("")}</div></div>`).join("")}</div>`;
@@ -909,6 +1184,33 @@ async function storageCard() {
   $$("[data-use]", el).forEach(b => b.onclick = () => set(b.dataset.use));
   if ($("#localup")) $("#localup").onclick = () => set("");
 }
+async function account() {
+  await whoami();
+  const b = ME.billing || {};
+  main.innerHTML = `<div class="top"><div><h1><span class="serif">Account</span></h1><div class="sub">${esc(ME.local ? "this Mac" : ME.user || "")}${ME.email ? " · " + esc(ME.email) : ""}</div></div></div>
+    ${planBanner()}
+    <div class="grid">
+      ${b.paywall ? `<div class="card"><h2>Plan</h2><div class="small muted">${esc(planText(b))}</div>
+        <div class="small faint" style="margin-top:8px">${b.why === "subscribed" ? "Change card, see invoices or cancel from Manage billing. If you cancel, you keep access to the end of the month you paid for."
+          : `Your first ${b.trial} renders are free${b.label ? `, then it's ${esc(b.label)}` : ""}. Your videos stay in your library either way.`}</div></div>` : ""}
+      <div class="card"><h2>Sign-in</h2>
+        ${ME.local ? `<div class="small muted">This is the studio Mac itself, so no sign-in is needed here.</div>` : `<div class="row" style="gap:8px;flex-wrap:wrap">
+          <button class="btn sm" id="chpw">change my password</button><button class="btn sm" id="outall">sign out everywhere</button>
+          <button class="btn sm" id="out1">sign out</button></div>`}</div>
+      <div class="card"><h2>Theme</h2><div class="row" style="gap:8px">${["light", "dark", "system"].map(t => `<button class="btn sm" data-t="${t}">${t === "system" ? "auto" : t}</button>`).join("")}</div></div>
+    </div>`;
+  $$("[data-t]", main).forEach(x => x.onclick = () => applyTheme(x.dataset.t));
+  if ($("#out1")) $("#out1").onclick = async () => { await api("/api/logout", {method: "POST"}); location.href = "/login"; };
+  if ($("#chpw")) $("#chpw").onclick = async () => {
+    const old = prompt("Current password"); if (!old) return;
+    const nw = prompt("New password (10+ characters)"); if (!nw) return;
+    if (nw !== prompt("New password again")) return toast("The passwords don't match", true);
+    try { await api("/api/me/password", {method: "POST", body: {old, new: nw}}); toast("Password changed · other devices signed out"); }
+    catch (e) { toast(e.message, true); } };
+  if ($("#outall")) $("#outall").onclick = async () => {
+    if (!confirm("Sign out on every device, including this one?")) return;
+    await api("/api/logout-all", {method: "POST"}); location.href = "/login"; };
+}
 async function accountsCard() {
   const el = $("#accountscard"); if (!el) return;
   await whoami();
@@ -918,8 +1220,10 @@ async function accountsCard() {
   let users = [], invites = [];
   if (ME.admin) { try { users = (await api("/api/users")).users; invites = (await api("/api/invites")).invites; } catch (e) {} }
   el.innerHTML = `<h2>Accounts</h2>${intro}
-    ${ME.admin ? users.map(u => `<div class="check" style="margin-top:8px"><div style="flex:1"><b>${esc(u.name)}</b> <span class="chip ${u.admin ? "gold" : ""}">${u.admin ? "admin" : "member"}</span>
-        <div class="small faint">last sign-in ${u.last_login ? esc(ago(u.last_login)) : "never"}</div></div>
+    ${ME.admin ? users.map(u => `<div class="check" style="margin-top:8px;flex-wrap:wrap"><div style="flex:1;min-width:160px"><b>${esc(u.name)}</b> <span class="chip ${u.admin ? "gold" : ""}">${u.admin ? "admin" : u.role === "customer" ? "customer" : "member"}</span>
+        ${u.role === "customer" ? `<span class="chip ${u.free || ["active", "trialing"].includes(u.plan) ? "ok" : ""}">${u.free ? "free" : esc(u.plan || "trial")}</span>` : ""}
+        <div class="small faint">${u.email ? esc(u.email) + " · " : ""}${u.role === "customer" ? `${u.renders} render${u.renders === 1 ? "" : "s"} · ` : ""}last sign-in ${u.last_login ? esc(ago(u.last_login)) : "never"}</div></div>
+        ${u.role === "customer" ? `<label class="switch small muted" title="No paywall for this customer"><input type="checkbox" data-free="${esc(u.name)}" ${u.free ? "checked" : ""}><i></i>free</label>` : ""}
         <button class="btn sm" data-reset="${esc(u.name)}">new password</button>
         ${u.name !== ME.user ? `<button class="btn sm ghost bad" data-del="${esc(u.name)}" title="Remove account">✕</button>` : ""}</div>`).join("") : ""}
     ${ME.admin ? `<div class="check" style="margin-top:14px;display:block"><b>invite someone</b>
@@ -951,6 +1255,10 @@ async function accountsCard() {
       $("#cpinv").onclick = () => { $("#invlink").select(); navigator.clipboard?.writeText(link).then(() => toast("Invite link copied"), () => document.execCommand("copy")); };
       $("#invlink").select();
     } catch (e) { toast(e.message, true); } };
+  $$("[data-free]", el).forEach(b => b.onchange = async () => {
+    try { await api(`/api/users/${encodeURIComponent(b.dataset.free)}/free`, {method: "POST", body: {free: b.checked}});
+      toast(b.checked ? `${b.dataset.free}: free, no paywall` : `${b.dataset.free}: paywall back on`); accountsCard(); }
+    catch (e) { toast(e.message, true); b.checked = !b.checked; } });
   $$("[data-revoke]", el).forEach(b => b.onclick = async () => {
     try { await api(`/api/invites/${b.dataset.revoke}/revoke`, {method: "POST"}); toast("Invite revoked"); accountsCard(); } catch (e) { toast(e.message, true); } });
   if ($("#adduser")) $("#adduser").onclick = async () => {
@@ -1026,7 +1334,30 @@ addEventListener("keydown", e => { if (e.target.matches("input,textarea,select")
   if (runKeys && location.hash.startsWith("#/run/")) runKeys(e);
   if (e.key === "[") return setCollapsed(!document.body.classList.contains("collapsed"));
   const k = {n: "#/new", l: "#/", a: "#/activity", r: "#/insights", b: "#/brands", s: "#/system"}[e.key]; if (k && !e.metaKey && !e.ctrlKey) location.hash = k; });
-route(); whoami();
+$("#mmore").onclick = () => sheet(!document.body.classList.contains("sheet-open"));
+$("#mme").onclick = () => sheet(true);
+$("#scrim").onclick = () => sheet(false);
+$$("#sheet a.item").forEach(a => a.addEventListener("click", () => sheet(false)));
+$$("#mthemes button").forEach(b => b.onclick = () => applyTheme(b.dataset.t));
+$("#msignout").onclick = async () => { await api("/api/logout", {method: "POST"}); location.href = "/login"; };
+let sy0 = null;                                            // drag the sheet down to close it
+$("#sheet").addEventListener("touchstart", e => { sy0 = $("#sheet").scrollTop ? null : e.touches[0].clientY; }, {passive: true});
+$("#sheet").addEventListener("touchend", e => { if (sy0 !== null && e.changedTouches[0].clientY - sy0 > 60) sheet(false); sy0 = null; });
+addEventListener("keydown", e => { if (e.key === "Escape") { sheet(false); document.querySelector(".paywall")?.remove(); } });
+// the on-screen keyboard and a fixed tab bar don't mix: hide the bar while typing
+addEventListener("focusin", e => { if (e.target.matches("input:not([type=checkbox]):not([type=range]),textarea,select")) document.body.classList.add("typing"); });
+addEventListener("focusout", () => document.body.classList.remove("typing"));
+(() => {                                                   // back from Stripe Checkout
+  const q = new URLSearchParams(location.search);
+  if (!q.has("paid")) return;
+  history.replaceState(null, "", location.pathname + location.hash);
+  if (q.get("paid") === "1") { toast("Payment received: unlocking your account…");
+    let n = 0; const t = setInterval(async () => { await whoami(); if (ME.billing?.why === "subscribed" || ++n > 10) { clearInterval(t);
+      if (ME.billing?.why === "subscribed") toast("You're subscribed. Thank you!"); } }, 2000); }
+  else toast("No payment was taken");
+})();
+if (new URLSearchParams(location.search).get("welcome")) { history.replaceState(null, "", location.pathname + location.hash); }
+whoami().then(route);
 </script>
 </body>
 </html>

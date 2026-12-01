@@ -81,4 +81,29 @@ def run(root, check=False, rollback=False):
     with open(_state(root), "w") as f:                    # only a good update moves the rollback point
         f.write(head + "\n")
     ui.step("updated", _git(root, "log", "-1", "--format=%h %s") + "  ·  undo: ./studio update --rollback")
+    restart_services()
     return 0
+
+
+def restart_services():
+    """An always-on dashboard keeps serving the old code until it restarts. Restart it now, unless a render is
+    running (that would cut it off): then say how to restart it once the render is done."""
+    import glob
+    import json
+    import subprocess
+    from . import service
+    if not service.running():
+        return
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    busy = False
+    for jp in glob.glob(os.path.join(root, ".studio", "jobs", "*", "job.json")):
+        try:
+            busy = busy or json.load(open(jp)).get("state") == "running"
+        except (OSError, ValueError):
+            pass
+    cmd = f"launchctl kickstart -k gui/{os.getuid()}/{service.LABEL}"
+    if busy:
+        ui.warn(f"a render is running, so the always-on dashboard keeps the old version for now: when it's done, run {cmd}")
+        return
+    subprocess.run(cmd.split(), capture_output=True)
+    ui.step("dashboard", "restarted on the new version (always-on)")

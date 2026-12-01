@@ -28,66 +28,169 @@ button{margin-top:22px;width:100%;background:var(--y);border:0;border-radius:3px
 button:before{content:"$ ";opacity:.55}button:hover{background:#ffe14d}button:disabled{opacity:.5;cursor:wait}
 .err{display:none;margin-top:16px;border-left:3px solid var(--bad);background:#1f0b0a;padding:9px 12px;color:#ffb4ae;font-size:12px}
 .hint{margin-top:18px;color:#5a5a55;font-size:11px}
+.links{margin-top:18px;display:flex;justify-content:space-between;gap:12px;font-size:12px}
+.links a{color:var(--y);text-decoration:none}.links a:hover{text-decoration:underline}
+.ok{margin-top:16px;border-left:3px solid var(--y);background:#1a1702;padding:9px 12px;color:#f3e6a1;font-size:12px}
+#code{letter-spacing:8px;font-size:22px;text-align:center}
+.cf-turnstile{margin-top:18px;min-height:65px}
+.price{margin:-8px 0 18px;color:var(--ink);font-size:12px}.price b{color:var(--y)}
+@media(max-width:420px){body{place-items:start center;padding:16px 12px}.box{padding:22px 18px}input{font-size:16px}}
 </style>
 </head>
 <body>
-<form class="box" id="f" autocomplete="on">
+<form class="box" id="f" autocomplete="on" novalidate>
   <div class="mark"><i>&gt;_</i><b>studio</b></div>
   <h1 id="title">sign in</h1>
   <p id="sub">your brand video studio</p>
-  <label for="u">username</label>
-  <input id="u" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
-  <label for="pw">password</label>
-  <input id="pw" name="password" type="password" autocomplete="current-password" required>
+  <div class="price" id="price" hidden></div>
+  <div id="f-name"><label for="u" id="u-label">username or email</label>
+    <input id="u" name="username" autocomplete="username" autocapitalize="none" spellcheck="false"></div>
+  <div id="f-email" hidden><label for="em">email</label>
+    <input id="em" type="email" name="email" autocomplete="email" autocapitalize="none" spellcheck="false"></div>
+  <div id="f-code" hidden><label for="code">6-digit code from your email</label>
+    <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]*"></div>
+  <div id="f-pw"><label for="pw" id="pw-label">password</label>
+    <input id="pw" name="password" type="password" autocomplete="current-password"></div>
   <div id="confirm" hidden><label for="pw2">password again</label>
     <input id="pw2" type="password" autocomplete="new-password"></div>
+  <div id="ts" hidden></div>
   <button id="go">sign in</button>
   <div class="err" id="err"></div>
+  <div class="ok" id="ok" hidden></div>
+  <div class="links" id="links" hidden><a id="l1" href="/signup">create an account</a><a id="l2" href="/reset">forgot password?</a></div>
   <div class="hint" id="hint">forgot it? on the studio Mac: ./studio users passwd &lt;name&gt;</div>
 </form>
 <script>
 const $ = s => document.querySelector(s);
+const show = (id, on) => { $(id).hidden = !on; };
 const next = (() => { const n = new URLSearchParams(location.search).get("next") || "/";
   const safe = n.startsWith("/") && !n.startsWith("//") && !n.startsWith("/\\") ? n : "/";   // same-site paths only
   return safe.includes("#") ? safe : safe + location.hash; })();          // a redirect keeps #/page on this URL
-let setup = false;
 const invite = (location.pathname.match(/^\/join\/([\w-]{10,100})$/) || [])[1];
-const joinMode = () => {
-  $("#confirm").hidden = false; $("#pw").autocomplete = "new-password"; $("#u").autocomplete = "off";
-  $("#go").textContent = "create account";
-  $("#hint").textContent = "username: lowercase letters, numbers, . _ - · password: 10+ characters";
-};
+let mode = invite ? "join" : location.pathname === "/signup" ? "signup" : location.pathname === "/reset" ? "reset" : "login";
+let step = 1, cfg = {}, tsToken = "", tsWidget = null;
+
+function fail(m) { const e = $("#err"); e.textContent = m; e.style.display = "block"; }
+function note(m) { const o = $("#ok"); o.textContent = m; o.hidden = !m; }
+function newPw() { $("#confirm").hidden = false; $("#pw").autocomplete = "new-password"; }
+
+function loadTurnstile() {                              // Cloudflare's bot check, only on sign-up / reset
+  if (!cfg.turnstile) return;
+  show("#ts", true);
+  window.onTs = () => { tsWidget = turnstile_render(); };
+  const s = document.createElement("script");
+  s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?onload=onTs&render=explicit"; s.async = true;
+  document.head.appendChild(s);
+}
+function turnstile_render() {
+  return window.turnstile.render("#ts", {sitekey: cfg.turnstile, theme: "dark", callback: t => { tsToken = t; },
+    "expired-callback": () => { tsToken = ""; }});
+}
+function resetTs() { tsToken = ""; if (window.turnstile && tsWidget !== null) window.turnstile.reset(tsWidget); }
+
+function layout() {
+  const t = (title, sub, go, hint) => { $("#title").textContent = title; $("#sub").textContent = sub;
+    $("#go").textContent = go; $("#hint").textContent = hint; };
+  show("#f-name", true); show("#f-email", false); show("#f-code", false); show("#f-pw", true); show("#confirm", false);
+  show("#links", false); show("#price", false);
+  $("#u-label").textContent = "username"; $("#pw-label").textContent = "password";
+  if (mode === "login") {
+    $("#u-label").textContent = cfg.open ? "username or email" : "username";
+    t("sign in", "your brand video studio", "sign in", cfg.open ? "" : "forgot it? on the studio Mac: ./studio users passwd <name>");
+    show("#links", !!cfg.open);
+  } else if (mode === "signup" && step === 1) {
+    t("create account", "turn your own footage into brand videos", "send my code",
+      "username: lowercase letters, numbers, . _ - · password: 10+ characters");
+    show("#f-email", true); newPw();
+    if (cfg.trial || cfg.price) { show("#price", true);
+      $("#price").innerHTML = `<b>${cfg.trial} free render${cfg.trial === 1 ? "" : "s"}</b>` +
+        (cfg.price ? `, then <b>${cfg.price}</b> · cancel any time` : ""); }
+    $("#l1").textContent = "have an account? sign in"; $("#l1").href = "/login"; $("#l2").hidden = true; show("#links", true);
+  } else if (mode === "reset" && step === 1) {
+    t("reset password", "we'll email you a code", "send my code", "");
+    show("#f-name", false); show("#f-email", true); show("#f-pw", false);
+    $("#l1").textContent = "back to sign in"; $("#l1").href = "/login"; $("#l2").hidden = true; show("#links", true);
+  } else if (step === 2) {
+    t("check your email", `we sent a code to ${$("#em").value.trim()}`, mode === "signup" ? "create account" : "set password",
+      "no email? check spam, or wait a minute and start again");
+    show("#f-name", false); show("#f-email", false); show("#f-code", true); show("#ts", false);
+    if (mode === "reset") { newPw(); $("#pw-label").textContent = "new password"; } else show("#f-pw", false);
+    $("#code").focus();
+  }
+}
+
+async function call(url, body) {
+  const r = await fetch(url, {method: "POST", headers: {"Content-Type": "application/json", "X-Studio": "1"}, body: JSON.stringify(body)});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `error ${r.status}`);
+  return j;
+}
+
 if (invite) {
   $("#title").textContent = "join studio"; $("#sub").textContent = "checking your invite…"; $("#go").disabled = true;
   fetch(`/api/invite/${invite}`).then(r => r.json()).then(i => {
     if (!i.valid) { $("#sub").textContent = "this invite link has expired or was already used"; $("#f").querySelectorAll("input").forEach(x => x.disabled = true);
       $("#hint").textContent = "ask whoever sent it for a new link"; return; }
     $("#sub").textContent = `${i.by} invited you${i.admin ? " as an admin" : ""} · choose your username and password`;
-    joinMode(); $("#go").disabled = false; $("#u").focus();
+    newPw(); $("#u-label").textContent = "username"; $("#u").autocomplete = "off"; $("#go").textContent = "create account";
+    $("#hint").textContent = "username: lowercase letters, numbers, . _ - · password: 10+ characters";
+    $("#go").disabled = false; $("#u").focus();
   }).catch(() => { $("#sub").textContent = "couldn't check the invite: try again"; });
-} else fetch("/api/me").then(r => r.json()).then(me => {
+} else Promise.all([fetch("/api/me").then(r => r.json()), fetch("/api/signup").then(r => r.json()).catch(() => ({}))]).then(([me, sg]) => {
   if (me.user) return location.replace(next);
+  cfg = sg || {};
   if (me.setup) {                                   // no accounts yet, and this is the studio Mac itself
-    setup = true;
+    mode = "setup";
     $("#title").textContent = "create your account"; $("#sub").textContent = "the first account is the admin";
-    $("#confirm").hidden = false; $("#pw").autocomplete = "new-password"; $("#go").textContent = "create account";
+    $("#u-label").textContent = "username"; newPw(); $("#go").textContent = "create account";
     $("#hint").textContent = "at least 10 characters · you can add more people later in System → Accounts";
+    return;
   }
+  if ((mode === "signup" || mode === "reset") && !cfg.open) {
+    $("#title").textContent = mode === "signup" ? "sign-up is closed" : "reset password";
+    $("#sub").textContent = mode === "signup" ? "ask the studio's owner for an invite" : "ask the studio's owner to reset it for you";
+    ["#f-name", "#f-email", "#f-pw", "#confirm", "#go"].forEach(id => show(id, false));
+    $("#hint").textContent = ""; $("#l1").textContent = "back to sign in"; $("#l1").href = "/login"; $("#l2").hidden = true;
+    show("#links", true); return;
+  }
+  layout();
+  if (mode === "signup" || mode === "reset") loadTurnstile();
 }).catch(() => {});
+
 $("#f").onsubmit = async e => {
   e.preventDefault();
-  const err = $("#err"); err.style.display = "none";
-  if ((setup || invite) && $("#pw").value !== $("#pw2").value) { err.textContent = "the passwords don't match"; err.style.display = "block"; return; }
+  $("#err").style.display = "none"; note("");
+  const pw = $("#pw").value, email = $("#em").value.trim();
+  const needsConfirm = mode === "setup" || mode === "join" || (mode === "signup" && step === 1) || (mode === "reset" && step === 2);
+  if (needsConfirm && pw !== $("#pw2").value) return fail("the passwords don't match");
+  if ((mode === "signup" || mode === "reset") && step === 1) {
+    if (!email) return fail("enter your email");
+    if (cfg.turnstile && !tsToken) return fail("tick the box to show you're not a bot");
+  }
   $("#go").disabled = true;
   try {
-    const r = await fetch(invite ? "/api/join" : setup ? "/api/setup" : "/api/login", {method: "POST",
-      headers: {"Content-Type": "application/json", "X-Studio": "1"},
-      body: JSON.stringify({name: $("#u").value, password: $("#pw").value, token: invite})});
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(j.error || `error ${r.status}`);
-    location.replace(invite ? "/" : next);
-  } catch (x) { err.textContent = x.message; err.style.display = "block"; $("#pw").select(); }
-  finally { $("#go").disabled = false; }
+    if (mode === "signup" && step === 1) {
+      await call("/api/signup/start", {name: $("#u").value, email, password: pw, turnstile: tsToken});
+      step = 2; layout(); note("code sent · it works for 15 minutes");
+    } else if (mode === "reset" && step === 1) {
+      await call("/api/reset/start", {email, turnstile: tsToken});
+      step = 2; layout(); note("if that email has an account, a code is on its way");
+    } else if (mode === "signup") {
+      await call("/api/signup/verify", {email, code: $("#code").value.trim()});
+      location.replace("/?welcome=1#/");
+    } else if (mode === "reset") {
+      await call("/api/reset/finish", {email, code: $("#code").value.trim(), password: pw});
+      location.replace("/");
+    } else {
+      await call(mode === "join" ? "/api/join" : mode === "setup" ? "/api/setup" : "/api/login",
+                 {name: $("#u").value, password: pw, token: invite});
+      location.replace(mode === "join" ? "/" : next);
+    }
+  } catch (x) {
+    fail(x.message);
+    if (step === 1) resetTs();
+    if (mode === "login") $("#pw").select();
+  } finally { $("#go").disabled = false; }
 };
 </script>
 </body>

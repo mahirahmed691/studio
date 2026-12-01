@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Video for review</title>
+<style>
+:root{--bg:#0b0b0b;--panel:#141414;--line:#262626;--ink:#f2f2ee;--mute:#9a9a94;--faint:#62625d;--y:#ffd60a;
+  --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Inter,system-ui,sans-serif;--mono:"SF Mono",ui-monospace,Menlo,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
+.wrap{max-width:1040px;margin:0 auto;padding:24px 18px calc(40px + env(safe-area-inset-bottom));display:grid;grid-template-columns:minmax(280px,400px) 1fr;gap:28px;align-items:start}
+h1{font-size:20px;margin:0 0 4px;letter-spacing:-.3px}.sub{color:var(--mute);font-size:13px;margin-bottom:18px}
+.player{position:sticky;top:18px}
+video{width:100%;aspect-ratio:9/16;background:#000;border-radius:14px;display:block;object-fit:contain}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+.at{font:600 12px var(--mono);color:#000;background:var(--y);border-radius:5px;padding:2px 7px;cursor:pointer;border:0}
+textarea,input{width:100%;background:#0b0b0b;border:1px solid var(--line);border-radius:8px;color:var(--ink);font:15px var(--sans);padding:10px 12px;outline:none}
+textarea:focus,input:focus{border-color:var(--y)}
+textarea{min-height:76px;resize:vertical;margin:10px 0}
+.row{display:flex;gap:10px;align-items:center}
+button.send{background:var(--y);color:#000;border:0;border-radius:8px;font:600 14px var(--sans);padding:10px 16px;cursor:pointer;white-space:nowrap}
+button.send:disabled{opacity:.5}
+.list{margin-top:18px;display:flex;flex-direction:column;gap:10px}
+.c{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;cursor:pointer}
+.c:hover{border-color:#3a3a3a}.c.done{opacity:.55}
+.c .meta{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--mute);margin-bottom:4px}
+.c .who{color:var(--ink);font-weight:600}.c .team{color:var(--y)}
+.empty{color:var(--faint);font-size:14px;padding:12px 2px}
+.err{color:#ff8a80;font-size:13px;margin-top:8px}
+.gone{max-width:460px;margin:18vh auto;text-align:center;color:var(--mute);padding:20px}
+.gone b{display:block;color:var(--ink);font-size:18px;margin-bottom:6px}
+@media(max-width:760px){.wrap{grid-template-columns:1fr;gap:18px;padding-top:14px}.player{position:static}video{max-height:70vh}}
+</style>
+</head>
+<body>
+<div class="wrap" id="app" hidden>
+  <div class="player"><video id="v" controls playsinline preload="metadata"></video></div>
+  <div>
+    <h1 id="title">Video</h1>
+    <div class="sub">Pause where something should change and leave a comment: it's pinned to that moment.</div>
+    <div class="box">
+      <div class="row"><span class="small" style="color:var(--mute);font-size:13px">Comment at</span><button class="at" id="at" title="Jump to this moment">0:00</button></div>
+      <textarea id="text" placeholder="e.g. swap this shot for the close-up of the jar" maxlength="1000"></textarea>
+      <div class="row"><input id="name" placeholder="Your name" maxlength="40" autocomplete="name"><button class="send" id="send">Add comment</button></div>
+      <div class="err" id="err"></div>
+    </div>
+    <div class="list" id="list"></div>
+  </div>
+</div>
+<div class="gone" id="gone" hidden><b>This link isn't available</b><span id="why">It may have expired or been turned off. Ask for a new one.</span></div>
+<script>
+const $ = s => document.querySelector(s);
+const tok = (location.pathname.match(/^\/s\/([\w-]+)/) || [])[1];
+const base = `/s/${tok}`;
+const fmt = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const v = $("#v");
+try { $("#name").value = localStorage.getItem("share.name") || ""; } catch (e) {}
+function draw(cs) {
+  const list = $("#list");
+  if (!cs.length) { list.innerHTML = `<div class="empty">No comments yet.</div>`; return; }
+  list.innerHTML = cs.slice().sort((a, b) => a.t - b.t).map(c => `<div class="c ${c.resolved ? "done" : ""}" data-t="${c.t}">
+    <div class="meta"><span class="at">${fmt(c.t)}</span><span class="who ${c.via === "team" ? "team" : ""}">${esc(c.name)}</span>
+      ${c.resolved ? "<span>· done ✓</span>" : ""}</div><div>${esc(c.text)}</div></div>`).join("");
+  list.querySelectorAll(".c").forEach(el => el.onclick = () => { v.currentTime = +el.dataset.t; v.play().catch(() => {}); });
+}
+async function load() {
+  const r = await fetch(`${base}/info`);
+  if (!r.ok) { const j = await r.json().catch(() => ({})); $("#why").textContent = j.error || $("#why").textContent; $("#gone").hidden = false; return; }
+  const info = await r.json();
+  document.title = info.title; $("#title").textContent = info.title;
+  if (!v.src) { v.src = `${base}/video`; if (info.poster) v.poster = `${base}/poster`; }
+  $("#app").hidden = false;
+  draw(info.comments);
+}
+v.addEventListener("timeupdate", () => { if (document.activeElement !== $("#text")) $("#at").textContent = fmt(v.currentTime); });
+$("#text").addEventListener("focus", () => { v.pause(); $("#at").textContent = fmt(v.currentTime); });
+$("#at").onclick = () => { v.currentTime = v.currentTime; v.play().catch(() => {}); };
+$("#send").onclick = async () => {
+  const text = $("#text").value.trim(), name = $("#name").value.trim();
+  $("#err").textContent = "";
+  if (!text) return $("#text").focus();
+  $("#send").disabled = true;
+  try {
+    const r = await fetch(`${base}/comments`, {method: "POST", headers: {"Content-Type": "application/json", "X-Studio": "1"},
+      body: JSON.stringify({t: v.currentTime, text, name})});
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || "couldn't send it: try again");
+    try { localStorage.setItem("share.name", name); } catch (e) {}
+    $("#text").value = ""; await load();
+  } catch (e) { $("#err").textContent = e.message; }
+  finally { $("#send").disabled = false; }
+};
+load();
+setInterval(() => { if (!document.hidden && document.activeElement !== $("#text")) load(); }, 20000);   // see replies from the team
+</script>
+</body>
+</html>

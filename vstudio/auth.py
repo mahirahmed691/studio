@@ -6,10 +6,13 @@
 Passwords are stored as scrypt hashes, never as text. A session token lives only in the browser's
 HttpOnly cookie, and only its SHA-256 is stored here, so a copy of this folder can't be used to log in.
 Five wrong passwords in 15 minutes lock that address out for 15 minutes (by address, not by account, so
-nobody can lock you out of your own account from another device). There's no public
-sign-up: accounts are made with `./studio users add`, by an admin in the dashboard, with a one-time invite
-link (the person picks their own username and password; 48 h by default), or once, from this Mac, when no
-account exists yet.
+nobody can lock you out of your own account from another device).
+
+Two kinds of account:
+  team      made with `./studio users add`, by an admin, with a one-time invite link, or once from this Mac when
+            no account exists yet. They work on your brands and never see a paywall.
+  customer  made through public sign-up (off unless you turn it on: ./studio signup on, see signup.py). They get
+            their own walled-off workspace (workspace.py) and the paywall (billing.py) unless you make them free.
 """
 import hashlib
 import hmac
@@ -21,6 +24,7 @@ import threading
 import time
 
 NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{1,31}$")
+EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]+\.[a-z]{2,}$")
 MIN_PASSWORD = 10
 SESSION_DAYS = 30
 MAX_FAILS, WINDOW, LOCKOUT = 5, 15 * 60, 15 * 60
@@ -83,23 +87,86 @@ class Auth:
         return bool(self.users())
 
     def public(self):
-        return [{"name": n, "admin": bool(u.get("admin")), "created": u.get("created"), "last_login": u.get("last_login")}
+        return [{"name": n, "admin": bool(u.get("admin")), "role": u.get("role", "team"), "email": u.get("email", ""),
+                 "free": bool(u.get("free")), "plan": (u.get("billing") or {}).get("status", ""),
+                 "renders": int(u.get("renders", 0)), "created": u.get("created"), "last_login": u.get("last_login")}
                 for n, u in sorted(self.users().items())]
 
-    def add(self, name, password, admin=False):
+    def get(self, name):
+        return self.users().get(name)
+
+    def by_email(self, email):
+        email = (email or "").strip().lower()
+        return next((n for n, u in self.users().items() if email and u.get("email") == email), None)
+
+    @staticmethod
+    def password_fields(password):
+        """The stored form of a password (so a pending sign-up never keeps the password itself)."""
+        salt = secrets.token_bytes(16)
+        return {"hash": _hash(password, salt, **SCRYPT).hex(), "salt": salt.hex(), **SCRYPT}
+
+    def check_new(self, name, email=None):
+        """Raises AuthError if this username (or email) can't be used for a new account."""
         name = (name or "").strip().lower()
         if not NAME.match(name):
             raise AuthError("usernames are 2-32 characters: lowercase letters, numbers, . _ -")
-        check_password(password, name)
+        if name in self.users():
+            raise AuthError(f"the username {name} is taken")
+        if email is not None and not EMAIL.match(email or ""):
+            raise AuthError("that email address doesn't look right")
+        return name
+
+    def add(self, name, password, admin=False, role="team", email=None, fields=None):
+        """A new account. `fields` (from password_fields) instead of a password: for a verified sign-up."""
+        name = (name or "").strip().lower()
+        if not NAME.match(name):
+            raise AuthError("usernames are 2-32 characters: lowercase letters, numbers, . _ -")
+        if fields is None:
+            check_password(password, name)
+        email = (email or "").strip().lower() or None
         with self.lock:
             us = self.users()
             if name in us:
                 raise AuthError(f"{name} already exists")
-            salt = secrets.token_bytes(16)
-            us[name] = {"hash": _hash(password, salt, **SCRYPT).hex(), "salt": salt.hex(), **SCRYPT,
-                        "admin": bool(admin) or not us, "created": time.time(), "last_login": None}   # first account is admin
+            if email and any(u.get("email") == email for u in us.values()):
+                raise AuthError("there's already an account with that email")
+            rec = dict(fields) if fields else self.password_fields(password)
+            first = not us
+            rec.update(admin=(bool(admin) and role == "team") or first, created=time.time(), last_login=None,   # first account is admin
+                       role="team" if first else role)
+            if email:
+                rec["email"] = email
+            us[name] = rec
             self._save(self.users_path, us)
         return us[name]["admin"]
+
+    def update(self, name, **fields):
+        """Change stored fields of one account (role, free, billing, email…). Returns the record."""
+        with self.lock:
+            us = self.users()
+            if name not in us:
+                raise KeyError(name)
+            for k, v in fields.items():
+                if v is None:
+                    us[name].pop(k, None)
+                else:
+                    us[name][k] = v
+            self._save(self.users_path, us)
+            return us[name]
+
+    def set_free(self, name, free):
+        """Free = no paywall for this customer (you waived it)."""
+        return self.update(name, free=True if free else None)
+
+    def count_render(self, name):
+        """One more render used (for the free trial). Returns the new count."""
+        with self.lock:
+            us = self.users()
+            if name not in us:
+                raise KeyError(name)
+            us[name]["renders"] = int(us[name].get("renders", 0)) + 1
+            self._save(self.users_path, us)
+            return us[name]["renders"]
 
     def remove(self, name):
         with self.lock:
@@ -128,6 +195,8 @@ class Auth:
             us = self.users()
             if name not in us:
                 raise KeyError(name)
+            if admin and us[name].get("role") == "customer":
+                raise AuthError("customers can't be admins: they'd see every brand (remove and invite them instead)")
             if not admin and us[name].get("admin") and sum(1 for u in us.values() if u.get("admin")) == 1:
                 raise AuthError("that's the only admin")
             us[name]["admin"] = bool(admin)
@@ -224,6 +293,8 @@ class Auth:
     # sessions
     def login(self, name, password, ip="", agent=""):
         name = (name or "").strip().lower()
+        if "@" in name:                                         # customers can sign in with their email
+            name = self.by_email(name) or name
         keys = (f"user:{name}@{ip}", f"ip:{ip}")              # by address, so a stranger can't lock you out of your own account
         with self.lock:
             self._check_lock(*keys)
@@ -231,11 +302,16 @@ class Auth:
             with self.lock:
                 self._fail(*keys)
             raise AuthError("wrong username or password")
-        token = secrets.token_urlsafe(32)
-        now = time.time()
         with self.lock:
             for k in keys:
                 self.fails.pop(k, None)
+        return self.session_for(name, ip, agent)
+
+    def session_for(self, name, ip="", agent=""):
+        """A new session for an account whose identity was already checked (password, or an emailed code)."""
+        token = secrets.token_urlsafe(32)
+        now = time.time()
+        with self.lock:
             ss = {h: s for h, s in self._load(self.sessions_path).items() if s.get("expires", 0) > now}
             ss[hashlib.sha256(token.encode()).hexdigest()] = {"user": name, "created": now, "expires": now + SESSION_DAYS * 86400,
                                                               "ip": ip, "agent": (agent or "")[:120]}
@@ -254,7 +330,10 @@ class Auth:
         if not s or s.get("expires", 0) < time.time():
             return None
         u = self.users().get(s["user"])
-        return {"name": s["user"], "admin": bool(u.get("admin"))} if u else None
+        if not u:
+            return None
+        return {"name": s["user"], "admin": bool(u.get("admin")), "role": u.get("role", "team"),
+                "email": u.get("email", ""), "free": bool(u.get("free"))}
 
     def logout(self, token):
         if not token:

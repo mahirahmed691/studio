@@ -110,9 +110,22 @@ def _write_setting(root, sect, key, value):
         done = True
     if not seen and value:
         out += ["", f"[{sect}]", f"{key} = {json.dumps(value)}"]
+    clean = []                                                  # drop a section heading left with nothing under it
+    for i, ln in enumerate(out):
+        if re.match(r"^\s*\[[^\]]+\]\s*$", ln):
+            rest = out[i + 1:]
+            nxt = next((x for x in rest if x.strip() and not x.strip().startswith("#")), "")
+            if not nxt or re.match(r"^\s*\[[^\]]+\]\s*$", nxt):
+                continue
+        clean.append(ln)
+    text = "\n".join(clean).strip("\n")
+    if not text.strip():
+        if os.path.exists(p):
+            os.remove(p)                                        # nothing left: no studio.toml at all
+        return
     tmp = p + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        f.write("\n".join(out).strip("\n") + "\n")
+        f.write(text + "\n")
     os.replace(tmp, p)
 
 
