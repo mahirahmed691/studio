@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.13.1
+
+- `./studio signup test` says which step failed (connecting, encryption, signing in, sending) and what to try, and refuses early when no email password is saved.
+
 ## 1.13.0
 
 - **Public sign-up** (off by default): `/signup` with a Cloudflare Turnstile bot check and a 6-digit emailed code (15 min, 5 tries, rate-limited per address and email). Passwords are hashed before a sign-up is even pending. "Forgot password" works the same way. Neither tells anyone whether an email has an account. Customers can sign in with their email. `./studio signup setup | test | on | off`.

@@ -79,15 +79,31 @@ def send_mail(cfg, to, subject, body):
     m["From"], m["To"], m["Subject"] = cfg["smtp_from"], to, subject
     m.set_content(body)
     ctx = ssl.create_default_context()
-    if cfg["smtp_port"] == 465:
-        with smtplib.SMTP_SSL(cfg["smtp_host"], 465, context=ctx, timeout=20) as s:
+    host, port = cfg["smtp_host"], cfg["smtp_port"]
+    step = f"connecting to {host}:{port}"
+    try:
+        s = smtplib.SMTP_SSL(host, port, context=ctx, timeout=20) if port == 465 else smtplib.SMTP(host, port, timeout=20)
+        with s:
+            if port != 465:
+                step = "starting encryption (STARTTLS)"
+                s.starttls(context=ctx)
+            step = f"signing in as {cfg['smtp_user']}"
+            if not cfg["smtp_password"]:
+                raise smtplib.SMTPAuthenticationError(535, b"no password saved")
             s.login(cfg["smtp_user"], cfg["smtp_password"])
+            step = "sending"
             s.send_message(m)
-    else:
-        with smtplib.SMTP(cfg["smtp_host"], cfg["smtp_port"], timeout=20) as s:
-            s.starttls(context=ctx)
-            s.login(cfg["smtp_user"], cfg["smtp_password"])
-            s.send_message(m)
+    except smtplib.SMTPAuthenticationError as e:
+        raise MailError(f"{step}: wrong login ({e.smtp_code}). For Gmail use an app password "
+                        "(myaccount.google.com/apppasswords), not your normal password") from None
+    except (smtplib.SMTPException, OSError) as e:
+        hint = (" Something on this network is blocking it: turn off any VPN / antivirus email scanning, "
+                "or try port 465 (./studio signup setup)." if "connecting" in step or "encryption" in step else "")
+        raise MailError(f"{step}: {type(e).__name__}: {e}.{hint}") from None
+
+
+class MailError(OSError):
+    pass
 
 
 # ── pending codes (.studio/pending.json, mode 600: only hashes)

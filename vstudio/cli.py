@@ -696,7 +696,7 @@ def cmd_signup(args):
         try:
             signup.send_mail(cfg, args.email, "studio: test email", "If you can read this, sign-up codes will arrive.\n")
         except Exception as e:                                   # noqa: BLE001
-            die(f"couldn't send: {type(e).__name__}: {e}")
+            die(f"couldn't send: {e}" if isinstance(e, signup.MailError) else f"couldn't send: {type(e).__name__}: {e}")
         info(f"sent to {args.email}: check the inbox (and spam)")
         return 0
     if args.action in ("on", "off"):
