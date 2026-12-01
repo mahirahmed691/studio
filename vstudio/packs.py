@@ -129,6 +129,8 @@ def build(run_dir, rec, brand, llm, cache_dir, draft=False, log=None):
         entry = {"label": PLATFORMS[p]["label"], "fmt": fmt, "video": os.path.relpath(os.path.join(d, "video.mp4"), run_dir)}
         if p in ("tiktok", "reels", "feed"):
             text = copy["tiktok"] if p == "tiktok" else copy["instagram"]
+            if (rec.get("music") or {}).get("credit"):        # CC BY music: the licence asks for credit
+                text = text.rstrip() + "\n\n" + rec["music"]["credit"]
             _write(os.path.join(d, "caption.txt"), text)
             entry["caption"] = text
         else:

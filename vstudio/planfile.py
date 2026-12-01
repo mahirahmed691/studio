@@ -13,7 +13,15 @@ from .util import StudioError
 VERSION = 1
 
 
-def save(path, v, script, wav, words, lines, total, shots, music, clips_dir, captions=None):
+SCENE_KEYS = ("SCENES", "SCENE_PROMPT", "SCENE_PLATE", "SCENE_SECONDS", "SCENE_PLACE")
+
+
+def scenes_of(brand):
+    """The scene settings a render used, so a re-cut from its plan rebuilds the same (cached) scene clips."""
+    return {k: brand.values[k] for k in SCENE_KEYS} if brand.values.get("SCENES") == "photos" else None
+
+
+def save(path, v, script, wav, words, lines, total, shots, music, clips_dir, captions=None, scenes=None):
     d = {
         "_how_to_edit": __doc__.strip(),
         "version": VERSION, "variation": v, "clips_dir": clips_dir, "music": music,
@@ -21,8 +29,11 @@ def save(path, v, script, wav, words, lines, total, shots, music, clips_dir, cap
         "shots": [{"start": round(s.start, 3), "end": round(s.end, 3), "line": s.line,
                    "line_text": lines[s.line]["text"] if s.line < len(lines) else "",
                    "clip": s.clip.name, "desc": s.clip.description, "src_in": s.src_in,
-                   "slow": s.slow, "ramp": bool(s.ramp), "push": s.push} for s in shots],
+                   "slow": s.slow, "ramp": bool(s.ramp), "push": s.push,
+                   **({"generated": s.clip.generated} if getattr(s.clip, "generated", "") else {})} for s in shots],
     }
+    if scenes:
+        d["scenes"] = scenes                        # photos were turned into scenes with these settings
     if captions:
         d["captions"] = captions                    # look, emphasised word indices, position, size (the caption editor)
     json.dump(d, open(path, "w", encoding="utf-8"), indent=2, ensure_ascii=False)

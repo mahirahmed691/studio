@@ -6,7 +6,6 @@ import os
 import shutil
 import subprocess
 import sys
-import tempfile
 import unittest
 from unittest import mock
 
@@ -14,7 +13,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 
-from vstudio import gdrive, preview, server, workspace   # noqa: E402
+from vstudio import gdrive, server, workspace   # noqa: E402
 import test_customers as tc                               # noqa: E402
 
 CFG = '[google]\nclient_id = "123.apps.googleusercontent.com"\nclient_secret = "s3cret"\napi_key = "AIzaX"\napp_id = "123"\n'

@@ -39,3 +39,7 @@ brands/*.repo-template
 # extras packs are installed per machine (./studio extras install pack.zip)
 extras/*
 !extras/README.md
+
+# local video model for scene backgrounds (./studio generate setup)
+.gen/
+.venv-gen/

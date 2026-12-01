@@ -24,6 +24,7 @@ class Clip:
     description: str = ""
     quality: float = 0.5      # 0..1, relative within this folder
     transfer: str = ""        # colour transfer, e.g. arib-std-b67 = HLG HDR (tone-mapped to SDR when rendered)
+    generated: str = ""       # scenes: what made the background (fastmetal-1.3b, backdrop, your clip); "" = real footage
 
 
 def is_hero(name):

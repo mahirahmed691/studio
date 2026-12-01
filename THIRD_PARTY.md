@@ -15,6 +15,9 @@ allow it. The defaults below do.
 | [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) | voiceover | Apache 2.0 | yes |
 | [faster-whisper](https://github.com/SYSTRAN/faster-whisper) | aligning your own voiceover | MIT | yes |
 | [Depth Anything V2 **Small**](https://huggingface.co/depth-anything/Depth-Anything-V2-Small) | depth for camera moves and focus | Apache 2.0 | yes (the Base and Large models are non-commercial, so studio uses Small) |
+| [ISNet / DIS](https://github.com/xuebinqin/DIS) (`isnet-general-use`, ONNX from [rembg](https://github.com/danielgatis/rembg), MIT) | subject cut-out: words behind the subject, smart crops | Apache 2.0 | yes |
+| [U²-Net portable](https://github.com/xuebinqin/U-2-Net) (`u2netp`, ONNX from rembg) | fast subject cut-out for drafts | Apache 2.0 | yes |
+| [FastMetal-QAD](https://huggingface.co/FastVideo) via [FastVideo](https://github.com/hao-ai-lab/FastVideo) (optional, `./studio generate setup`; not bundled) | scene backgrounds from a prompt | based on Wan 2.1 / 2.2 (Apache 2.0); the FastMetal model cards don't state a licence yet: check before commercial use | see licence note |
 | [RIFE (ncnn-vulkan)](https://github.com/nihui/rife-ncnn-vulkan) | AI slow motion | MIT | yes |
 | [Pillow](https://python-pillow.org), [NumPy](https://numpy.org), OpenCV, ONNX Runtime | images, maths, effects | HPND / BSD / Apache 2.0 / MIT | yes |
 

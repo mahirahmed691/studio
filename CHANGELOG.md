@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.23.0
+
+- **Scenes**: a photo becomes a moving shot. The product or person is cut out and composited into a background scene, in layers: the plate, a slow camera push with depth of field, a contact shadow, the subject colour-matched (keeping its real colours) and pushed in faster than the background for parallax, then light wrap on its edges. The film look, grain, captions, music and sound go over everything as usual.
+- **Backgrounds from a prompt, locally**: FastMetal (FastVideo's Mac builds of Wan) — the 1.3B model for 8 GB Macs, the 5B at 720p for 16 GB+ — in its own environment (`./studio generate setup`, `generate test`, `generate status`). Before generating, studio unloads Ollama and checks free memory; when there isn't enough, or the model fails, it says why and uses a **studio backdrop** in the brand colour instead. Plate prompts are written by the AI to keep the middle of the frame empty for the subject.
+- `./studio scene <photo> -p "…"`, `render --scenes [--scene-prompt …] [--scene-plate clip]`, and a **Scenes** switch on New video (owner only). Plans remember the scene settings, so re-cuts rebuild the same scenes from the cache. Scenes are never set aside as weak footage or flagged as "soft focus" for their deliberately soft background, and are marked `"generated"` in plans.
+- Fixed: `--caption-look behind` was missing from the command line's choices.
+
+## 1.22.0
+
+- **Subject layer**: an open model (ISNet, Apache-2.0; U²-Net portable for drafts) cuts the person or product out of every frame on your Mac, no cloud and no cost. `./install.sh --vfx` downloads it (~185 MB). It runs about 8 times per second of video, interpolates between those runs, never blends across a cut, smooths edge flicker, and is cached per edit, so re-captions and other formats reuse it.
+- **Behind**, a new caption look: huge words tucked behind the subject, magazine-cover style. Where the subject would hide too much of the words, they come in front for that moment (with short flips smoothed out), so they stay readable. Auto picks it for fashion brands once the model is in; Gemini can pick it for any video with one clear subject. Without the model the look isn't offered.
+- **Smart crops**: 4:5 and 1:1 versions follow where the subject sits, unless the brand sets `CROP_FOCUS`.
+- `SUBJECT_LAYER=auto|off`; `./studio doctor` shows the subject models.
+
+## 1.21.0
+
+- **Free music library** (Music → Free library, `MUSIC_SOURCE=library`): real tracks from Openverse (Jamendo, Freesound, Wikimedia Commons), no key needed. Only licences that allow ads without binding your video: CC0, CC BY and public domain (CC BY-SA and non-commercial are left out). Picked for the mood (warm/bright/dark, energetic for hype edits), long enough for the video, downloaded once and cached, then played from its best section and cut on its beats.
+- **Fallback chain for Original score**: Lyria → the free library → studio's music bed, each step saying why it moved on, so a video never ends up without music because of a quota or plan limit.
+- CC BY tracks' credit (title, artist, licence) is added to the TikTok/Instagram captions automatically; the run page shows the track (hover for the credit).
+
 ## 1.20.0
 
 - **Real music** (New video → Music, or `MUSIC_SOURCE` in a brand): **Auto** (as before), **Original score**, **My track** or **None**.

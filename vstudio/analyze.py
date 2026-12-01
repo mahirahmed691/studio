@@ -127,7 +127,8 @@ def rank(clips, drop_weakest=0.15):
     keep = [c for c in ok if c.id not in dupes]
     # drop the weakest share, but never heroes and never below 6 clips
     n_drop = int(len(keep) * drop_weakest)
-    weak = [c for c in sorted(keep, key=lambda c: c.quality) if not c.hero][:n_drop] if len(keep) - n_drop >= 6 else []
+    weak = [c for c in sorted(keep, key=lambda c: c.quality) if not c.hero and not getattr(c, "generated", "")][:n_drop] \
+        if len(keep) - n_drop >= 6 else []                 # scenes were asked for: never set aside as "weak"
     weak_ids = {c.id for c in weak}
     usable = [c for c in keep if c.id not in weak_ids]
     dropped = [c for c in ok if c.id in dupes or c.id in weak_ids]

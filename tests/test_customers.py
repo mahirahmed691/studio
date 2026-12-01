@@ -12,7 +12,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 
-from vstudio import auth, billing, server, signup, workspace   # noqa: E402
+from vstudio import billing, server, signup, workspace   # noqa: E402
 import test_auth as ta                                         # noqa: E402
 
 PW = ta.PW

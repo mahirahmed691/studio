@@ -896,14 +896,14 @@ class Studio:
             if req.get(key) in ok:
                 argv += [flag, req[key]]
         mus = req.get("music") if isinstance(req.get("music"), dict) else {}
-        msrc = mus.get("source") if mus.get("source") in ("auto", "track", "score", "none") else None
+        msrc = mus.get("source") if mus.get("source") in ("auto", "track", "score", "library", "none") else None
         if msrc == "score":
             from . import gemini
             if cust and not gemini.settings(self.root)["customers"]:
                 raise ValueError("original scores aren't available on your account yet: pick your own track or Auto")
             argv += ["--set", "MUSIC_SOURCE=score"]
-        elif msrc == "none":
-            argv += ["--set", "MUSIC_SOURCE=none"]
+        elif msrc in ("none", "library"):
+            argv += ["--set", f"MUSIC_SOURCE={msrc}"]
         elif msrc == "track":
             if cust:
                 sess = workspace.drive_session(self.root, u["name"], req.get("drive") or "") or {}
@@ -930,6 +930,11 @@ class Studio:
         for k in ("no_intro", "no_outro", "no_direct", "no_vision"):
             if req.get(k):
                 argv.append("--" + k.replace("_", "-"))
+        if req.get("scenes") and not cust:                     # the video model runs on this Mac: team only
+            argv.append("--scenes")
+            sp = re.sub(r"\s+", " ", str(req.get("scene_prompt") or "")).strip()[:200]
+            if sp:
+                argv += ["--scene-prompt", sp]
         script = (req.get("script") or "").strip()
         meta = {"clips": clips, "count": n}
         if drive:
@@ -1720,7 +1725,10 @@ class Handler(BaseHTTPRequestHandler):
                 except config.ConfigError:
                     out["style"] = {"color": "#FFFFFF", "highlight": "#F5C542", "look": "auto"}
                 from . import caplooks
-                out["looks"] = {k: {"label": v["label"], "feel": v["feel"], "for": v["for"]} for k, v in caplooks.LOOKS.items()}
+                ok = caplooks.available(S.root)
+                out["looks"] = {k: {"label": v["label"], "feel": v["feel"], "ok": k in ok,
+                                    "for": v["for"] if k in ok else v["for"] + " · needs the subject model: ./install.sh --vfx"}
+                                for k, v in caplooks.LOOKS.items()}
                 return self._send(200, out)
             if a[:1] == ["jobs"] and len(a) == 2:
                 j = S.jobs.get(a[1])

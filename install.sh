@@ -8,6 +8,7 @@
 #      (nothing is deleted there; the voice env is linked, not copied, to save disk)
 #   4. --voice: install the Kokoro voice (.venv-tts) if you don't have one
 #      --vfx: cinematic effects — OpenCV + ONNX Runtime, the Depth Anything V2 Small depth model (~100 MB)
+#             and the ISNet + U²-Net subject models (~185 MB) for words behind the subject
 #             and RIFE for AI slow-mo (~30 MB). All local, all free.
 #   5. ./studio doctor
 set -euo pipefail
@@ -137,6 +138,16 @@ s = ort.InferenceSession(sys.argv[1], providers=["CPUExecutionProvider"])
 y = s.run(None, {s.get_inputs()[0].name: np.zeros((1, 3, 518, 294), np.float32)})[0]
 assert y.size > 0
 PY
+  # subject layer: ISNet (clean edges) + U²-Net portable (fast drafts), both Apache-2.0, as published by rembg (MIT)
+  for SM in isnet-general-use u2netp; do
+    if [[ ! -s "models/$SM.onnx" ]]; then
+      curl -fL --progress-bar -o "models/$SM.onnx.part" "https://github.com/danielgatis/rembg/releases/download/v0.0.0/$SM.onnx" \
+        && mv "models/$SM.onnx.part" "models/$SM.onnx" && ok "subject model $SM (Apache-2.0)" \
+        || { rm -f "models/$SM.onnx.part"; warn "subject model $SM download failed — re-run ./install.sh --vfx"; }
+    else
+      ok "subject model $SM"
+    fi
+  done
   RB="tools/bin/rife-ncnn-vulkan/rife-ncnn-vulkan"
   if [[ "$(uname)" == "Darwin" && ! -x "$RB" ]]; then
     tmpz="$(mktemp -d)"

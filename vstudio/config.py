@@ -35,7 +35,7 @@ DEFAULTS = {
     "CAPTION_MODE": "bold", "CAPTION_FONT": f"{MAC_FONTS}/Arial Bold.ttf", "CAPTION_FONT_HEAVY": f"{MAC_FONTS}/Arial Black.ttf",
     "CAPTION_COLOR": "#FFFFFF", "CAPTION_HIGHLIGHT": "#F5A623", "CAPTION_POSITION": "", "CAPTION_CASE": "",
     "CAPTION_SCALE": 1.0, "CAPTION_STYLE": "", "CAPTION_TRACKING": 0.0, "CAPTION_GRADIENT": "",
-    "CAPTION_LOOK": "auto", "CAPTION_EMPHASIS": 1,
+    "CAPTION_LOOK": "auto", "CAPTION_EMPHASIS": 1, "CAPTION_BEHIND": 0, "SUBJECT_LAYER": "auto",
     "TITLE_FONT": "", "TAGLINE_TRACKING": 0.25,
     "TITLE_MODE": "auto", "HOOK_TITLE": "", "TITLE_SECONDS": 2.0, "LABELS": 1,
     "DIRECTOR": 1, "DIRECTOR_MIN_QUALITY": 3,
@@ -58,6 +58,8 @@ DEFAULTS = {
     "GRADE_STRENGTH": 1.0, "DETAIL": 0.5, "DENOISE": "auto", "BEAT_FX": 0.35, "TITLE_GLINT": 1,
     # publishing: ready-to-post packs
     "PACKS": "final", "POST_DIR": "", "PLATFORMS": "tiktok,reels,shorts", "HASHTAGS": "",
+    # scenes: photos composited into generated backgrounds
+    "SCENES": "off", "SCENE_PROMPT": "", "SCENE_PLATE": "", "SCENE_SECONDS": 5.0, "SCENE_PLACE": "ground",
 }
 
 # keys only the old MoneyPrinterTurbo path used — accepted, ignored
@@ -71,7 +73,7 @@ CHOICES = {
     "DENOISE": {"auto", "on", "off"},
     "VOICE_STYLE": {"natural", "story", "punchy", "edit"},
     "CAPTION_MODE": {"off", "min", "clean", "karaoke", "bold", "max", "reveal", "mpt"},
-    "CAPTION_LOOK": {"auto", "brand", "editorial", "pop", "karaoke", "boxed", "cinematic", "story", "impact"},
+    "CAPTION_LOOK": {"auto", "brand", "editorial", "pop", "karaoke", "boxed", "cinematic", "story", "impact", "behind"},
     "CAPTION_POSITION": {"", "low", "midlow", "mid", "high"},
     "CAPTION_CASE": {"", "upper", "as-is"},
     "INTRO": {"off", "logo", "clip"},
@@ -80,7 +82,7 @@ CHOICES = {
     "CAPTION_STYLE": {"", "outline", "shadow", "glow", "box"},
     "TITLE_MODE": {"auto", "fixed", "off"},
     "MUSIC_MOOD": {"warm", "bright", "dark"},
-    "MUSIC_SOURCE": {"auto", "track", "score", "none"},
+    "MUSIC_SOURCE": {"auto", "track", "score", "library", "none"},
     "MUSIC_START": {"auto", "start"},
     "SFX": {"off", "subtle", "balanced", "full"},
     "CAPTION_LANG": {"en", "en+ar", "ar"},
@@ -89,8 +91,11 @@ CHOICES = {
     "TRANSITIONS": {"auto", "whip", "zoom", "off"},
     "INTERPOLATE": {"auto", "rife", "ffmpeg"},
     "PACKS": {"final", "always", "off"},
+    "SUBJECT_LAYER": {"auto", "off"},
+    "SCENES": {"off", "photos"},
+    "SCENE_PLACE": {"ground", "float"},
 }
-PATH_KEYS = {"LOGO", "LUT", "MUSIC", "SFX_INTRO", "SFX_CTA", "INTRO_CLIP", "OUTRO_CLIP"}
+PATH_KEYS = {"LOGO", "LUT", "MUSIC", "SFX_INTRO", "SFX_CTA", "INTRO_CLIP", "OUTRO_CLIP", "SCENE_PLATE"}
 FONT_KEYS = ("CAPTION_FONT", "CAPTION_FONT_HEAVY", "CTA_FONT", "TITLE_FONT", "ARABIC_FONT")
 
 LINE = re.compile(r'^\s*([A-Z][A-Z0-9_]*)\s*=\s*(.*)$')
