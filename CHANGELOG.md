@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.15.2
+
+- `./studio users add <name> --customer [--email you@x] [--free]` makes a customer account from the Mac, to try the customer experience (Drive, paywall) without opening sign-up.
+
 ## 1.15.1
 
 - Google client IDs pasted with `https://` (or quotes, or a trailing slash) are cleaned up, including ones already saved; the project number keeps only its digits.

@@ -870,6 +870,15 @@ def cmd_users(args):
         if not args.name:
             die(f"usage: ./studio users {args.action} <name>")
         if args.action == "add":
+            if args.customer:                                  # e.g. to try the customer experience yourself
+                if args.admin:
+                    die("customers can't be admins")
+                A.add(args.name, ask(), role="customer", email=args.email or None)
+                info(f"added customer {args.name.lower()}" + (f" <{args.email}>" if args.email else "")
+                     + f" · {('free' if args.free else 'trial')} · sign in at {_base_url() or 'your address'}/login")
+                if args.free:
+                    A.set_free(args.name.lower(), True)
+                return 0
             admin = A.add(args.name, ask(), args.admin)
             info(f"added {args.name.lower()}" + (" (admin)" if admin else ""))
         elif args.action == "passwd":
@@ -1372,6 +1381,9 @@ def main(argv=None):
     us.add_argument("name", nargs="?")
     us.add_argument("--admin", action="store_true", help="with add: can manage accounts and update studio")
     us.add_argument("--revoke", action="store_true", help="with admin: take admin away")
+    us.add_argument("--customer", action="store_true", help="with add: a customer account (own workspace, Drive, paywall)")
+    us.add_argument("--email", help="with add --customer: their email (they can sign in with it)")
+    us.add_argument("--free", action="store_true", help="with add --customer: no paywall")
     us.add_argument("--hours", type=int, default=48, help="with invite: how long the link works (default 48)")
     us.add_argument("--url", help="with invite: your dashboard's address, e.g. https://studio.example.com")
     sv = sub.add_parser("serve", help="open the dashboard in your browser")
