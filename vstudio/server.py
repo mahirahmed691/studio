@@ -2225,12 +2225,17 @@ def start_tunnel(port, name=None, on_url=None, note=None):
     # a named tunnel is pointed straight at the dashboard (no config.yml); its hostname comes from the DNS route
     args = [cf, "tunnel", "--no-autoupdate"] + (["run", "--url", f"http://127.0.0.1:{port}", name] if name
                                                else ["--url", f"http://127.0.0.1:{port}"])
+    if name:                                          # a cloudflared left over from a previous dashboard (killed without
+        _stop_stale_tunnels(port, name)               # its child) keeps routing to a dead port: stop it first
     p = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+    p.tail = []                                       # its last lines, to say why when it exits
     pat = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
 
     def watch():
         told, last = False, {}
         for line in p.stdout:
+            if line.strip():
+                p.tail = (p.tail + [line.strip()])[-12:]
             if note:                                  # so serve.log shows the tunnel's health, not just the link
                 if "Registered tunnel connection" in line:
                     loc = re.search(r"location=(\w+)", line)
@@ -2252,9 +2257,34 @@ def start_tunnel(port, name=None, on_url=None, note=None):
     return p
 
 
+def _stop_stale_tunnels(port, name):
+    """Stop cloudflared processes running this exact tunnel to this port that aren't ours (orphans)."""
+    try:
+        out = subprocess.run(["pgrep", "-f", f"cloudflared tunnel --no-autoupdate run --url http://127.0.0.1:{port} {name}"],
+                             capture_output=True, text=True, timeout=5).stdout.split()
+    except Exception:                                    # noqa: BLE001 — never let the tidy-up stop the tunnel starting
+        return
+    for pid in out:
+        try:
+            if int(pid) != os.getpid():
+                os.kill(int(pid), signal.SIGTERM)
+        except (ValueError, ProcessLookupError, PermissionError):
+            pass
+    if out:
+        time.sleep(1)
+
+
+def _why(tail):
+    """The useful part of cloudflared's last words: its last error, else its last line."""
+    errs = [l for l in tail if " ERR " in l or "error" in l.lower() or "failed" in l.lower()]
+    line = (errs or tail or [""])[-1]
+    line = re.sub(r"^\S+\s+(ERR|INF|WRN)\s+", "", line)
+    return re.sub(r"\s+", " ", line).strip()[:180]
+
+
 class TunnelKeeper:
     """Keeps a Cloudflare tunnel up for as long as the dashboard runs: if cloudflared exits (network change, sleep,
-    a Cloudflare hiccup), it starts again, waiting 5 s, then longer (up to a minute) while it keeps failing."""
+    a Cloudflare hiccup), it starts again, waiting 3 s, then longer (up to 20 s) while it keeps failing, and says why."""
 
     def __init__(self, port, name, on_url, say, note=None):
         self.port, self.name, self.on_url, self.say, self.note = port, name, on_url, say, note
@@ -2265,18 +2295,19 @@ class TunnelKeeper:
         threading.Thread(target=self._watch, daemon=True).start()
 
     def _watch(self):
-        wait = 5
+        wait = 3
         while not self.stopping:
             up_since = time.time()
             self.proc.wait()
             if self.stopping:
                 return
             if time.time() - up_since > 300:
-                wait = 5                                          # it had been fine for a while: retry quickly
+                wait = 3                                          # it had been fine for a while: retry quickly
             self.restarts += 1
-            self.say(f"tunnel dropped (exit {self.proc.returncode}) — reconnecting in {wait}s")
+            why = _why(getattr(self.proc, "tail", []))
+            self.say(f"tunnel dropped (exit {self.proc.returncode}{': ' + why if why else ''}) — reconnecting in {wait}s")
             time.sleep(wait)
-            wait = min(60, wait * 2)
+            wait = min(20, wait * 2)                              # a dead site costs more than a quick retry
             try:
                 self.proc = start_tunnel(self.port, self.name, self.on_url, self.note)
             except RuntimeError as e:
@@ -2374,6 +2405,9 @@ def serve(root, port=7860, inbox=None, open_browser=True, libraries=(), lan=Fals
     if open_browser:
         from .util import open_path
         threading.Timer(0.6, lambda: open_path(url)).start()
+    def _term(*_):                                      # launchd stops us with SIGTERM: stop cloudflared too, or it
+        raise KeyboardInterrupt                           # lingers, routing the address to a dashboard that isn't there
+    signal.signal(signal.SIGTERM, _term)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

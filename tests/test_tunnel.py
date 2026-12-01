@@ -89,3 +89,37 @@ class Setup(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Keeper(unittest.TestCase):
+    def test_why_picks_the_error(self):
+        from vstudio.server import _why
+        tail = ["2026-12-01T15:40:01Z INF Starting tunnel tunnelID=abc",
+                "2026-12-01T15:40:02Z ERR Couldn't resolve SRV record error=\"lookup region1.v2.argotunnel.com: no such host\"",
+                "2026-12-01T15:40:02Z INF Quitting"]
+        self.assertTrue(_why(tail).startswith("Couldn't resolve SRV record"))
+        self.assertEqual(_why([]), "")
+
+    def test_retries_fast_and_says_why(self):
+        from unittest import mock
+        from vstudio import server
+        said, procs = [], []
+
+        class Dead:
+            returncode, tail = 1, ["2026-12-01T15:40:02Z ERR failed to dial edge"]
+            def wait(self): return 1
+            def poll(self): return 1
+
+        def fake_start(*a, **k):
+            procs.append(1)
+            if len(procs) >= 4:
+                keeper.stopping = True
+            return Dead()
+        keeper = server.TunnelKeeper(7860, "studio", None, said.append)
+        keeper.proc = Dead()
+        with mock.patch.object(server, "start_tunnel", side_effect=fake_start), \
+                mock.patch.object(server.time, "sleep") as sl:
+            keeper._watch()
+        waits = [c.args[0] for c in sl.call_args_list]
+        self.assertEqual(waits[:4], [3, 6, 12, 20])               # capped at 20 s, not a minute
+        self.assertIn("failed to dial edge", said[0])
