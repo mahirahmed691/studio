@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.15.1
+
+- Google client IDs pasted with `https://` (or quotes, or a trailing slash) are cleaned up, including ones already saved; the project number keeps only its digits.
+
 ## 1.15.0
 
 - **Customers' own Google Drive:** customers connect their Drive (Google's sign-in, `drive.file` only: studio sees just the files they choose and the ones it makes) and choose footage from it with Google's picker, or upload from their phone straight into "studio/uploads" in their Drive. Footage never goes through, or sits on, this Mac until a render starts.

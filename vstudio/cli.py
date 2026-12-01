@@ -759,13 +759,14 @@ def cmd_google(args):
             "Project number: the dashboard home page (IAM & Admin → Settings)"]
         for st in steps:
             ui.say("  " + st)
-        cid = input(f"  OAuth client ID [{cfg['client_id'][:24] + '…' if cfg['client_id'] else 'none'}]: ").strip() or cfg["client_id"]
+        cid = gdrive._clean_id(input(f"  OAuth client ID [{cfg['client_id'][:24] + '…' if cfg['client_id'] else 'none'}]: ")) or cfg["client_id"]
         sec = getpass.getpass("  OAuth client secret (hidden, Enter keeps the current one): ").strip() or cfg["client_secret"]
         key = input(f"  API key (for the Picker) [{'set' if cfg['api_key'] else 'none'}]: ").strip() or cfg["api_key"]
         app = input(f"  project number [{cfg['app_id'] or 'none'}]: ").strip() or cfg["app_id"]
         if not cid.endswith(".apps.googleusercontent.com"):
             die("that doesn't look like an OAuth client ID (it ends .apps.googleusercontent.com)")
-        for k, v in (("client_id", cid), ("client_secret", sec), ("api_key", key), ("app_id", app)):
+        app = re.sub(r"\D", "", app or "")
+        for k, v in (("client_id", cid), ("client_secret", sec), ("api_key", key.strip()), ("app_id", app)):
             _write_setting(ROOT, "google", k, v)
         os.chmod(os.path.join(ROOT, "studio.toml"), 0o600)
         info("saved in studio.toml. Restart the dashboard (./studio serve --tunnel --install); customers now connect "

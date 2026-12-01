@@ -47,8 +47,15 @@ class DriveError(ValueError):
 def settings(root):
     from .llm import section
     g = section(root, "google")
-    return {"client_id": str(g.get("client_id") or ""), "client_secret": str(g.get("client_secret") or ""),
+    return {"client_id": _clean_id(g.get("client_id")), "client_secret": str(g.get("client_secret") or "").strip(),
             "api_key": str(g.get("api_key") or ""), "app_id": str(g.get("app_id") or "")}
+
+
+def _clean_id(v):
+    """The bare OAuth client ID: Google's console sometimes copies it with https:// or a slash on it."""
+    v = str(v or "").strip().strip("'\"")
+    v = re.sub(r"^https?://", "", v).strip("/")
+    return v
 
 
 def ready(cfg):
