@@ -171,6 +171,37 @@ class Compositor(unittest.TestCase):
 
 
 @NEEDS
+class Realism(unittest.TestCase):
+    def _lit(self, x):
+        yy, xx = np.mgrid[0:480, 0:270].astype(np.float32)
+        v = 60 + 150 * np.exp(-((xx - x) ** 2 + (yy - 150) ** 2) / 8000.0)
+        return np.repeat(v[..., None], 3, axis=2).astype(np.uint8)
+
+    def test_finds_where_the_light_comes_from(self):
+        self.assertLess(scenes.light_of(self._lit(40))[0], -0.4)
+        self.assertGreater(scenes.light_of(self._lit(230))[0], 0.4)
+
+    def test_relight_brightens_the_lit_side(self):
+        rgb = np.full((50, 100, 3), 120, np.uint8)
+        out = scenes.relight(rgb, np.ones((50, 100), np.float32), -0.8, 1.0).astype(int)
+        self.assertGreater(out[25, 5, 0], out[25, 95, 0] + 10)
+
+    def test_cast_shadow_falls_away_from_the_light(self):
+        a = np.zeros((200, 100), np.float32); a[20:200, 20:80] = 1
+        left_lit = scenes.cast_shadow(a, 100, 200, 400, 600, 200, 400, -0.8)
+        ys, xs = np.where(left_lit > 0.02)
+        self.assertGreater(xs.mean(), 200)                    # light from the left → shadow to the right
+        self.assertGreaterEqual(ys.min(), 380)                # on the floor, from the base down (soft edge)
+
+    def test_glossy_floor(self):
+        smooth = np.full((960, 540, 3), 90, np.uint8)
+        busy = (np.random.default_rng(0).integers(0, 255, (960, 540, 1)) * np.ones((1, 1, 3))).astype(np.uint8)
+        busy = cv2.resize(cv2.resize(busy, (54, 96), interpolation=cv2.INTER_NEAREST), (540, 960), interpolation=cv2.INTER_NEAREST)
+        self.assertTrue(scenes.glossy_floor(smooth))
+        self.assertFalse(scenes.glossy_floor(busy))
+
+
+@NEEDS
 class EncoderErrors(unittest.TestCase):
     def test_ffmpegs_own_reason_is_kept(self):
         from vstudio.util import encoder_done, encoder_write, pipe_encoder

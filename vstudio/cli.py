@@ -202,6 +202,14 @@ def cmd_render(args):
             "Free some up (./studio clean --all, or System → Storage) and try again")
     ctx = Ctx(ROOT, out_dir, draft=args.draft, hq=args.hq)
     llm = brain()
+    from . import taste as _taste
+    try:
+        tst = _taste.load(ROOT, brand.name)                 # what this brand's owner keeps: steers the cut and captions
+    except Exception as e:                                   # noqa: BLE001 — taste is a nudge, never a blocker
+        tst = None
+        ctx.log.write(f"taste: skipped ({e})")
+    if tst:
+        ctx.log.write(f"taste: {tst['votes']} vote(s), confidence {tst['confidence']}")
     t0 = time.time()
 
     plan_files = []
@@ -397,10 +405,14 @@ def cmd_render(args):
                             cuts = editor.propose(ROOT, shots, lines, clips, brand, tempo, ctx.log, previous)
                         if cuts:
                             cands = [("studio", shots)] + [(f"gemini {n}", editor.apply_cut(shots, c, clips, brand)) for n, c in cuts]
-                            won, shots, board = editor.choose(cands, ranking)
+                            won, shots, board = editor.choose(cands, ranking, tst)
                             ui.step(f"v{v} cut", f"{won} wins · " + " · ".join(f"{b['cut']} {b['score']:.1f}" for b in board))
                             ctx.log.write("edit tournament: " + json.dumps(board))
                             rec["edit"] = {"chosen": won, "board": board}
+                    if not args.use_plan:                    # a weak first two seconds loses the viewer: try stronger ones
+                        shots, opn = editor.improve_opener(shots, clips, brand, ranking, tst)
+                        if opn:
+                            ui.step(f"v{v} hook", opn); ctx.log.write("hook: " + opn); rec["hook"] = opn
                     previous.append([s.clip.id for s in shots])
                     from . import matchcut
                     if brand.MATCH_CUTS and matchcut.available():
@@ -444,6 +456,9 @@ def cmd_render(args):
                 foot = "; ".join(sorted({s_.clip.description for s_ in shots if s_.clip.description}))[:600]
                 with ui.status(f"v{v} · choosing the captions…"):
                     pick = caplooks.decide(ROOT, brand, [l["text"] for l in lines], wav is not None, foot, choice, ctx.log)
+                learned = _taste.best_look(tst, caplooks.available(ROOT, brand)) if choice == "auto" else ""
+                if learned and learned != pick["look"]:     # you keep this look for this brand: it wins on auto
+                    pick = dict(pick, look=learned, by="your taste", why="the look you keep most for this brand")
                 caplooks.apply(brand, pick["look"])
                 cap_emph = caplooks.emphasis_indices(words, lines, pick["emphasis"]) if brand.CAPTION_EMPHASIS else []
                 cap_rec = {"look": pick["look"], "kind": pick["kind"], "why": pick["why"], "by": pick["by"],
@@ -588,6 +603,15 @@ def cmd_render(args):
             warn(f"v{v} failed: {str(e).splitlines()[0]}  (details: {ctx.log.f.name})")
             ctx.log.write(f"v{v} FAILED: {e}")
             rec["error"] = str(e).splitlines()[0]
+        if rec.get("file") and locals().get("shots"):        # what kind of edit this was, for learning your taste
+            try:
+                from . import editor as _editor
+                rec["taste"] = {"features": _editor.features(shots, locals().get("ranking") or {},
+                                                             (rec.get("edit") or {}).get("chosen", "studio")),
+                                "look": (rec.get("captions") or {}).get("look", ""),
+                                "music": (rec.get("music") or {}).get("source", "")}
+            except Exception:                                 # noqa: BLE001
+                pass
         results.append(rec)
 
     if args.plan:
@@ -1005,6 +1029,26 @@ def cmd_scene(args):
     if r["prompt"]:
         ui.step("prompt", r["prompt"][:140])
     ui.step("scene", f"{os.path.relpath(out)}  ·  background: {r['generator']}  ·  cut: {r.get('cut') or '?'}  ·  {time.time() - t0:.0f}s")
+
+
+def cmd_taste(args):
+    from . import taste
+    names = [args.brand] if args.brand else [os.path.splitext(f)[0] for f in sorted(os.listdir(os.path.join(ROOT, "brands")))
+                                              if f.endswith(".env") and not f.startswith(".")]
+    if args.reset:
+        if not args.brand:
+            die("which brand? ./studio taste <brand> --reset")
+        taste.reset(ROOT, args.brand)
+        ui.step("taste", f"{args.brand}: forgotten")
+        return
+    for b in names:
+        x = taste.explain(ROOT, b)
+        if x.get("note"):
+            ui.step(b, x["note"])
+            continue
+        likes = ", ".join(l["text"] for l in x["likes"]) or "no strong pattern yet"
+        ui.step(b, f"{x['votes']} votes{' · ' + str(x['posted']) + ' with results' if x.get('posted') else ''} · you keep: {likes}"
+                + (f" · captions: {x['look']}" if x.get("look") else ""))
 
 
 def cmd_backup(args):
@@ -1810,6 +1854,9 @@ def main(argv=None):
     sc.add_argument("--product", default=None, help="what to cut out in a busy photo, e.g. 'black cap' (SAM 3)")
     sc.add_argument("--pick", metavar="X,Y", help="where the product is, as fractions of the photo (a tap)")
     sc.add_argument("-o", "--out", help="output .mp4 (default: next to the photo)")
+    ta = sub.add_parser("taste", help="what studio has learned about the edits you keep, per brand")
+    ta.add_argument("brand", nargs="?")
+    ta.add_argument("--reset", action="store_true", help="forget this brand's taste")
     bk = sub.add_parser("backup", help="back up accounts, settings and brands to a folder (remembered; daily from the dashboard)")
     bk.add_argument("folder", nargs="?", default="")
     bk.add_argument("--restore", metavar="ZIP", help="put a backup back")
@@ -1907,6 +1954,6 @@ def main(argv=None):
                 "brands": cmd_brands, "doctor": cmd_doctor, "fonts": cmd_fonts, "looks": cmd_looks,
                 "init": cmd_init, "extras": cmd_extras, "users": cmd_users,
                 "storage": cmd_storage, "tunnel": cmd_tunnel, "signup": cmd_signup, "billing": cmd_billing, "google": cmd_google, "ai": cmd_ai,
-                "scene": cmd_scene, "generate": cmd_generate, "sam": cmd_sam, "clean": cmd_clean, "setup": cmd_setup, "backup": cmd_backup}[args.cmd](args)
+                "scene": cmd_scene, "generate": cmd_generate, "sam": cmd_sam, "clean": cmd_clean, "setup": cmd_setup, "backup": cmd_backup, "taste": cmd_taste}[args.cmd](args)
     except KeyboardInterrupt:
         ui.error("stopped"); return 130

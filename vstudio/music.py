@@ -44,9 +44,11 @@ def duration(path):
 
 
 # ── your own track: its best section
-def best_start(path, seconds, cache_dir):
+def best_start(path, seconds, cache_dir, peak=None):
     """Where in the song the strongest `seconds` start: loudest, busiest stretch, preferring a lift (a drop or a
-    chorus coming in) and starting on a beat. 0 if the song isn't much longer than the video."""
+    chorus coming in) right at the start AND a second lift landing at the video's peak (`peak` seconds in; by
+    default about two thirds through, where scripts and edits build to), starting on a beat. 0 if the song isn't
+    much longer than the video."""
     from .beats import HOP, SR, _onset_envelope, detect
     total = duration(path)
     if total < seconds + 6:
@@ -63,12 +65,20 @@ def best_start(path, seconds, cache_dir):
     cs = np.concatenate([[0.0], np.cumsum(env)])
     best, best_t = -1e9, 0.0
     step = max(1, int(0.5 * fps))
+    pk = int((peak if peak is not None else (0.68 * seconds if seconds >= 8 else 0)) * fps)
+    w2 = max(1, int(2 * fps))
+
+    def mean(a, b):
+        a, b = max(0, a), min(len(env), b)
+        return (cs[b] - cs[a]) / max(1, b - a)
     for i in range(lead, len(env) - k, step):
         inside = (cs[i + k] - cs[i]) / k
         head = (cs[min(len(env), i + int(4 * fps))] - cs[i]) / max(1, int(4 * fps))
         before = (cs[i] - cs[i - lead]) / lead
         lift = max(0.0, head - before)                       # something arrives right where we start
         score = inside + 0.6 * lift - (0.15 * inside if i / fps < 6 else 0.0)   # the intro is rarely the best bit
+        if pk:                                                  # the song lifts where the video peaks
+            score += 0.5 * max(0.0, mean(i + pk, i + pk + w2) - mean(i + pk - w2, i + pk))
         if score > best:
             best, best_t = score, i / fps
     beats = detect(path, os.path.join(cache_dir, "beats")).get("beats") or []

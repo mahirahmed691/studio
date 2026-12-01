@@ -154,6 +154,40 @@ def chunk_words(words, n):
     return chunks
 
 
+MIN_GAP = 0.18          # shorter blank gaps between phrases are bridged: no flicker
+
+
+def read_time(ch):
+    """How long a phrase needs on screen to be read: a base plus time per character."""
+    return 0.32 + 0.045 * sum(len(w["text"]) for w in ch)
+
+
+def paced(chunks, n):
+    """[(chunk, start, end)]: each phrase stays up long enough to read (borrowing the silence after it, never
+    overlapping the next), a phrase spoken too fast to read joins the next one when they still fit on screen
+    together, and tiny gaps between phrases are bridged so the captions don't blink."""
+    out = []
+    i = 0
+    while i < len(chunks):
+        ch = list(chunks[i])
+        while (i + 1 < len(chunks) and ch[-1]["end"] - ch[0]["start"] < read_time(ch) * 0.6
+               and len(ch) + len(chunks[i + 1]) <= n + 1
+               and chunks[i + 1][0]["start"] - ch[-1]["end"] < 0.25
+               and not re.search(r"[.!?]$", ch[-1]["text"])):
+            i += 1
+            ch += chunks[i]
+        out.append([ch, ch[0]["start"], ch[-1]["end"]])
+        i += 1
+    for k, item in enumerate(out):
+        nxt = out[k + 1][1] if k + 1 < len(out) else None
+        want = item[1] + read_time(item[0])
+        if item[2] < want:
+            item[2] = want if nxt is None else min(want, nxt)
+        if nxt is not None and 0 < nxt - item[2] < MIN_GAP:
+            item[2] = nxt
+    return [tuple(x) for x in out]
+
+
 class Renderer:
     """Draws one caption state. Styles: outline (bold social), shadow (soft, editorial), glow (luxe)."""
 
@@ -403,10 +437,9 @@ def main():
     q = lambda t: round(t / frame) * frame          # snap to frame grid → no drift
 
     states = []   # (start, end, texts, active, scale, emph, visible)
-    for ch in chunk_words(words, cfg["chunk"]):
+    for ch, c_start, c_end in paced(chunk_words(words, cfg["chunk"]), cfg["chunk"]):
         texts = [r.fmt(w["text"]) for w in ch]
         emph = tuple(k for k, w in enumerate(ch) if w["i"] in emph_all)
-        c_start, c_end = ch[0]["start"], ch[-1]["end"]
         if cfg.get("reveal"):                           # the phrase builds word by word
             for k, w in enumerate(ch):
                 s = c_start if k == 0 else w["start"]

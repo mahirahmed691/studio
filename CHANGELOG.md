@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.27.0
+
+- **The editor learns your taste**, per brand: every video now records what kind of edit it is (pace, opener, motion, energy arc, slow-mo, variety, on-script, photos, which cut won). Picking (★), making final, deleting, and the results you log (views and engagement against the brand's typical post) are votes; a small per-brand model, blended with your other brands while one is new, nudges the judge toward what you keep, by at most 1 point of 10, so it steers between good cuts but never rescues a bad one. Captions on Auto switch to the look you clearly keep. Votes survive the Trash emptying. See it on **Results → What studio has learned** or `./studio taste [brand] [--reset]`.
+- **Smarter cuts**: the judge rewards a scroll-stopping opener (short and moving) and energy that builds to a peak; a weak first shot is swapped for the strongest moving moment in your footage when the whole cut scores clearly higher; Gemini is told the opener needs movement or a striking close-up.
+- **Scenes look more real**: the product is relit from the side the scene's light comes from, with a rim on that side; it casts a real shadow from its own shape, falling away from the light; glossy floors get a faint fading reflection; and a crisp product photo gets the scene's fine noise so it doesn't look pasted on.
+- **Captions read better**: each phrase stays up long enough to read (borrowing the silence after it, never overlapping the next), rushed fragments join the next phrase when they fit, and tiny gaps are bridged so captions don't blink.
+- **Music fits the arc**: when picking where a track starts, a lift landing about two thirds in (where the video peaks) now counts too.
+
 ## 1.26.4
 
 - Fixed: making the same scene twice at once (from the terminal and the dashboard, or a Retry while one was running) failed with "Unable to re-open … for shifting data": both runs wrote the same temporary file. Every run now builds in its own temp file and moves the finished one into place, for scenes, backdrops, subject mattes, previews, SAM 3 searches and music downloads.

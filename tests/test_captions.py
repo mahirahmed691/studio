@@ -109,3 +109,31 @@ class Recaption(tc.LanDashboard):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Pacing(unittest.TestCase):
+    def _w(self, items):
+        return [{"text": t, "start": a, "end": b, "i": k} for k, (t, a, b) in enumerate(items)]
+
+    def test_fast_phrase_stays_up_long_enough_without_overlapping(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("cap", os.path.join(ROOT, "tools", "captions.py"))
+        cap = importlib.util.module_from_spec(spec); spec.loader.exec_module(cap)
+        words = self._w([("Fresh", 0.0, 0.15), ("bakes.", 0.15, 0.3), ("Order", 1.5, 1.7), ("today.", 1.7, 2.0)])
+        out = cap.paced(cap.chunk_words(words, 3), 3)
+        (c1, s1, e1), (c2, s2, e2) = out
+        self.assertGreaterEqual(e1 - s1, cap.read_time(c1) - 1e-6)      # readable…
+        self.assertLessEqual(e1, s2)                                      # …but never over the next phrase
+
+    def test_tiny_gaps_are_bridged_and_rushed_fragments_merge(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("cap", os.path.join(ROOT, "tools", "captions.py"))
+        cap = importlib.util.module_from_spec(spec); spec.loader.exec_module(cap)
+        words = self._w([("so", 0.0, 0.08), ("good,", 0.08, 0.16), ("honestly", 0.2, 0.6), ("yes.", 0.6, 1.0),
+                         ("Order", 1.12, 1.4), ("now.", 1.4, 1.8)])
+        out = cap.paced(cap.chunk_words(words, 3), 3)
+        self.assertEqual([w["text"] for w in out[0][0]], ["so", "good,", "honestly", "yes."])   # 0.16 s fragment joined
+        self.assertEqual(out[0][2], out[1][1])                           # 0.12 s gap bridged
+        for (a, s_a, e_a), (b, s_b, e_b) in zip(out, out[1:]):
+            self.assertTrue(e_a == s_b or s_b - e_a >= cap.MIN_GAP)      # no blink between phrases
+

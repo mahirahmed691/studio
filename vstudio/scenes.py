@@ -113,9 +113,72 @@ def _shadow(W, H, cx, bottom, w, h):
     return np.clip(core * 0.55 + soft * 0.30, 0, 0.75)
 
 
+def light_of(rgb):
+    """Where the scene's light comes from: x in −1 (left) … +1 (right), and how strongly directional (0..1)."""
+    import cv2
+    import numpy as np
+    g = cv2.GaussianBlur(cv2.cvtColor(cv2.resize(rgb, (96, 170)), cv2.COLOR_RGB2GRAY).astype(np.float32), (0, 0), 6)
+    hi = g >= np.percentile(g, 85)
+    xs = np.where(hi)[1]
+    if not len(xs):
+        return 0.0, 0.0
+    x = float(xs.mean() / (g.shape[1] - 1) * 2 - 1)
+    contrast = float((g[hi].mean() - g.mean()) / max(1.0, g.mean()))
+    return max(-1.0, min(1.0, x)), max(0.0, min(1.0, contrast * 1.5))
+
+
+def relight(rgb, alpha, lx, strength):
+    """Brighten the side facing the scene's light and shade the other, a touch of top light: lit by the same sun."""
+    import numpy as np
+    h, w = rgb.shape[:2]
+    xx = np.linspace(-1, 1, w, dtype=np.float32)[None, :]
+    yy = np.linspace(-1, 1, h, dtype=np.float32)[:, None]
+    gain = 1 + 0.16 * strength * lx * xx - 0.05 * yy
+    return np.clip(rgb.astype(np.float32) * gain[..., None], 0, 255).astype(np.uint8)
+
+
+def cast_shadow(alpha, bw, bh, W, H, cx, bottom, lx):
+    """The subject's own shape laid on the floor, away from the light: squashed, sheared, soft, fading out."""
+    import cv2
+    import numpy as np
+    a = cv2.resize(alpha, (max(2, int(bw)), max(2, int(bh))), interpolation=cv2.INTER_AREA)
+    sh_h = max(2, int(bh * 0.20))
+    flat = cv2.resize(a[::-1], (a.shape[1], sh_h), interpolation=cv2.INTER_AREA)
+    flat *= np.linspace(1.0, 0.15, sh_h, dtype=np.float32)[:, None]          # fades with distance from the base
+    shear = -lx * 0.9                                                         # falls away from the light
+    M = np.float32([[1, shear, max(0.0, -shear * sh_h)], [0, 1, 0]])
+    wide = a.shape[1] + int(abs(shear) * sh_h) + 2
+    flat = cv2.warpAffine(flat, M, (wide, sh_h))
+    out = np.zeros((H, W), np.float32)
+    x0 = int(round(cx - a.shape[1] / 2 - (wide - a.shape[1]) * (1 if shear < 0 else 0)))
+    y0 = int(round(bottom - sh_h * 0.08))
+    X0, Y0, X1, Y1 = max(0, x0), max(0, y0), min(W, x0 + wide), min(H, y0 + sh_h)
+    if X1 > X0 and Y1 > Y0:
+        out[Y0:Y1, X0:X1] = flat[Y0 - y0:Y1 - y0, X0 - x0:X1 - x0]
+    return cv2.GaussianBlur(out, (0, 0), max(3.0, bh * 0.025)) * 0.38
+
+
+def glossy_floor(rgb):
+    """True when the floor under the subject looks smooth enough to reflect (studio sweeps, polished plinths)."""
+    import cv2
+    import numpy as np
+    h = rgb.shape[0]
+    g = cv2.cvtColor(rgb[int(h * 0.80):], cv2.COLOR_RGB2GRAY).astype(np.float32)
+    g = cv2.GaussianBlur(g, (0, 0), 1.5 * h / 960)          # fine noise and grain aren't texture
+    return float(np.abs(cv2.Laplacian(g, cv2.CV_32F)).mean()) < 0.25
+
+
+def noise_of(rgb):
+    """Fine noise level (0-255 units) of an image, from its high frequencies."""
+    import cv2
+    import numpy as np
+    g = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY).astype(np.float32)
+    return float(np.median(np.abs(g - cv2.GaussianBlur(g, (0, 0), 1.2)))) * 1.4826
+
+
 def composite(cut, plate, out, W=1080, H=1920, fps=30, seconds=5.0, place="ground", scale=0.56, dof=0.6,
-              wrap=0.35, match=0.45, push=0.07, log=None):
-    """RGBA cut-out + background plate → a layered scene clip at W×H."""
+              wrap=0.35, match=0.45, push=0.07, log=None, reflect=None):
+    """RGBA cut-out + background plate → a layered scene clip at W×H. reflect: None = when the floor looks glossy."""
     import cv2
     import numpy as np
     rd = plate_reader(plate, W, H, fps, seconds)
@@ -127,8 +190,18 @@ def composite(cut, plate, out, W=1080, H=1920, fps=30, seconds=5.0, place="groun
     first_rgb = np.frombuffer(first, np.uint8).reshape(H, W, 3)
     rgb0, a0 = cut[..., :3], cut[..., 3].astype(np.float32) / 255.0
     rgb0 = colour_match(rgb0, a0, cv2.resize(first_rgb, (W // 4, H // 4)), match)
+    lx, ls = light_of(first_rgb)
+    rgb0 = relight(rgb0, a0, lx, ls)                          # lit from the scene's side
+    sub_noise, bg_noise = noise_of(rgb0), noise_of(first_rgb)
     bh, bw, cx, bottom = _place(cut, W, H, place, scale)
-    shadow = _shadow(W, H, cx, bottom, bw, bh) if place == "ground" else None
+    shadow = None
+    if place == "ground":
+        shadow = np.maximum(_shadow(W, H, cx, bottom, bw, bh), cast_shadow(a0, bw, bh, W, H, cx, bottom, lx) * (0.5 + 0.5 * ls))
+    reflect = (place == "ground" and glossy_floor(first_rgb)) if reflect is None else (reflect and place == "ground")
+    grain = max(0.0, bg_noise - sub_noise) / 255.0                # a crisp photo in a softer, noisier scene: match it
+    rng = np.random.default_rng(7)
+    if log:
+        log.write(f"scene light x={lx:+.2f} strength={ls:.2f} reflect={reflect} grain={grain * 255:.1f}")
     sig_bg = max(0.0, dof) * H / 260                         # depth of field on the plate (also hides its 480p)
     tmp = part_path(out, ".mp4")
     wr = pipe_encoder(["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(fps), "-i", "-", "-c:v", "libx264",
@@ -158,8 +231,17 @@ def composite(cut, plate, out, W=1080, H=1920, fps=30, seconds=5.0, place="groun
         x0 = int(round(cx - sw / 2))
         y0 = int(round(bottom + (bottom - H * 0.55) * (zs - 1) - shh + bob))   # grows from the camera's centre
         X0, Y0, X1, Y1 = max(0, x0), max(0, y0), min(W, x0 + sw), min(H, y0 + shh)
+        if reflect:                                           # a faint, fading mirror image on a glossy floor
+            ry0, rh = y0 + shh, int(shh * 0.35)
+            RY1 = min(H, ry0 + rh)
+            if RY1 > ry0 and X1 > X0:
+                rr = srgb[::-1][:RY1 - ry0, X0 - x0:X1 - x0].astype(np.float32) / 255.0
+                ra = sa[::-1][:RY1 - ry0, X0 - x0:X1 - x0, None] * np.linspace(0.16, 0, RY1 - ry0, dtype=np.float32)[:, None, None]
+                f[ry0:RY1, X0:X1] = rr * ra + f[ry0:RY1, X0:X1] * (1 - ra)
         if X1 > X0 and Y1 > Y0:
             s = srgb[Y0 - y0:Y1 - y0, X0 - x0:X1 - x0].astype(np.float32) / 255.0
+            if grain > 0.002:
+                s = np.clip(s + rng.normal(0, grain, s.shape[:2]).astype(np.float32)[..., None], 0, 1)
             a = sa[Y0 - y0:Y1 - y0, X0 - x0:X1 - x0][..., None]
             roi = f[Y0:Y1, X0:X1]
             if wrap > 0:                                     # light wrap: the scene's light bleeds over the edges
@@ -167,7 +249,8 @@ def composite(cut, plate, out, W=1080, H=1920, fps=30, seconds=5.0, place="groun
                 inner = cv2.GaussianBlur(cv2.erode(a[..., 0], np.ones((k, k), np.uint8)), (0, 0), k * 0.5)[..., None]
                 edge = np.clip(a - inner, 0, 1)
                 glow = cv2.GaussianBlur(roi, (0, 0), max(4.0, k * 1.5))
-                s = 1 - (1 - s) * (1 - glow * edge * wrap * 2.2)
+                side = 1 + 0.6 * ls * lx * np.linspace(-1, 1, s.shape[1], dtype=np.float32)[None, :, None]   # rim on the lit side
+                s = 1 - (1 - s) * (1 - np.clip(glow * edge * wrap * 2.2 * side, 0, 1))
             f[Y0:Y1, X0:X1] = s * a + roi * (1 - a)
         if not encoder_write(wr, (np.clip(f, 0, 1) * 255 + 0.5).astype(np.uint8).tobytes()):
             break

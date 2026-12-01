@@ -1269,9 +1269,19 @@ async function insights(brand) {
       <div class="t"><i style="width:${100 * r.views / max}%"></i></div><span class="small muted">${fmt(r)}</span></div>`).join("") : `<div class="faint small">No data yet</div>`}</div>
       <div class="faint small" style="margin-top:8px">median views per post · ${rows.reduce((a, r) => a + r.posts, 0)} posts</div></div>`;
   };
+  const tasteCard = async () => {
+    const el = $("#taste"); if (!el) return;
+    let t; try { t = await api("/api/taste"); } catch (e) { el.remove(); return; }
+    const rows = t.brands.filter(b => !brand || b.brand === brand);
+    el.innerHTML = `<h2>What studio has learned</h2><div class="small muted" style="margin-bottom:8px">From the videos you pick (★), make final, delete, and the results you log here. Its judge leans toward these when choosing between cuts.</div>` +
+      rows.map(b => `<div style="padding:8px 0;border-top:1px solid var(--line)"><b>${esc(bname(b.brand))}</b> <span class="small faint">· ${b.votes} vote(s)${b.posted ? ` · ${b.posted} with results` : ""}</span>
+        <div class="small" style="margin-top:4px">${b.note ? `<span class="muted">${esc(b.note)}</span>` : (b.likes.length ? "You keep " + b.likes.map(l => `<b>${esc(l.text)}</b>`).join(", ") : `<span class="muted">no strong pattern yet</span>`) + (b.look ? ` · captions: <b>${esc(b.look)}</b>` : "")}</div></div>`).join("");
+  };
+  setTimeout(tasteCard, 0);
   main.innerHTML = `
     <div class="top"><div><h1><span class="serif">Results</span></h1><div class="sub">What you posted and what worked. Log results from any video's <b>Results</b> tab.</div></div>
       <div class="seg" id="ib">${["", ...STATE.brands].map(b => `<button data-b="${esc(b)}" class="${b === brand ? "on" : ""}">${b ? esc(bname(b)) : "All"}</button>`).join("")}</div></div>
+    ${ME.role !== "customer" ? `<div class="card" id="taste" style="margin-bottom:18px"><div class="small faint">reading your taste…</div></div>` : ""}
     ${T.posts ? `
     <div class="stats"><div class="stat"><b>${T.posts}</b><span>posts logged</span></div><div class="stat"><b>${num(T.views)}</b><span>total views</span></div>
       <div class="stat"><b>${num(T.saves + T.shares)}</b><span>saves + shares</span></div><div class="stat"><b>${T.orders}</b><span>orders</span></div></div>

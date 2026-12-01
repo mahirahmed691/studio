@@ -1907,6 +1907,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, storage.status(S.root))
             if a == ["presets"]:
                 return self._send(200, {"presets": S.presets()})
+            if a == ["taste"]:
+                from . import taste
+                return self._send(200, {"brands": [taste.explain(S.root, b) for b in S.brand_names()]})
             if a == ["cleanup"]:
                 from . import cleanup
                 p = cleanup.plan(S.root)

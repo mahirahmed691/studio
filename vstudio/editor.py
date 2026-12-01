@@ -45,8 +45,64 @@ def _best_cover(c, start, need):
     return max(0.0, ov) / max(0.3, min(need, ai[1] - ai[0]))
 
 
-def score(shots, ranking=None):
-    """0-10, higher is better, with the reasons. Same yardstick for every candidate."""
+def _motion(c, start, need):
+    """0..1: how much is moving in this window (scene motion, measured)."""
+    a = c.analysis
+    if c.kind == "photo" or not a.get("ok") or "motion" not in a:
+        return 0.15 if c.kind == "photo" else 0.3
+    m = a["motion"]
+    i, k = int(start * SAMPLE_FPS), max(1, int(round(need * SAMPLE_FPS)))
+    w = m[i:i + k] or m[-1:]
+    return float(min(1.0, (sum(w) / len(w)) / 18.0))
+
+
+def _corr(xs, ys):
+    n = len(xs)
+    if n < 3:
+        return 0.0
+    mx, my = sum(xs) / n, sum(ys) / n
+    sxy = sum((x - mx) * (y - my) for x, y in zip(xs, ys))
+    sx = sum((x - mx) ** 2 for x in xs) ** 0.5
+    sy = sum((y - my) ** 2 for y in ys) ** 0.5
+    return sxy / (sx * sy) if sx > 1e-9 and sy > 1e-9 else 0.0
+
+
+FEATURES = ("pace", "hook", "hook_motion", "motion", "arc", "slow", "ramp", "variety", "on_script", "photos",
+            "quality", "story", "energy")
+
+
+def features(shots, ranking=None, cut=""):
+    """What kind of edit this is, as numbers 0..1 (for learning what each brand's owner keeps). Same for every cut."""
+    if not shots:
+        return {}
+    n = len(shots)
+    tot = sum(s.dur for s in shots) or 1.0
+    qs, mo = [], []
+    for s in shots:
+        need = s.dur / max(0.25, s.slow or 1.0)
+        qs.append(0.45 * s.clip.quality + 0.35 * _window(s.clip, s.src_in, need) + 0.20 * _best_cover(s.clip, s.src_in, need))
+        mo.append(_motion(s.clip, s.src_in, need))
+    peak = max(range(n), key=lambda i: mo[i])
+    return {
+        "pace": round(min(1.0, (n / tot) / 1.2), 3),                     # 1.2 cuts a second = flat out
+        "hook": round(qs[0], 3),
+        "hook_motion": round(mo[0], 3),
+        "motion": round(sum(mo) / n, 3),
+        "arc": round((_corr(list(range(n)), mo) + 1) / 2 * 0.7 + 0.3 * (peak / max(1, n - 1)), 3),   # builds to a peak
+        "slow": round(sum(1 for s in shots if (s.slow or 1) > 1.05) / n, 3),
+        "ramp": round(sum(1 for s in shots if getattr(s, "ramp", None)) / n, 3),
+        "variety": round(len({s.clip.id for s in shots}) / n, 3),
+        "on_script": round(sum(1 for s in shots if ranking and s.clip.id in (ranking.get(s.line) or [])[:3]) / n, 3) if ranking else 0.5,
+        "photos": round(sum(1 for s in shots if s.clip.kind == "photo") / n, 3),
+        "quality": round(sum(qs) / n, 3),
+        "story": 1.0 if "story" in cut else 0.0,
+        "energy": 1.0 if "energy" in cut else 0.0,
+    }
+
+
+def score(shots, ranking=None, taste=None, cut=""):
+    """0-10, higher is better, with the reasons. Same yardstick for every candidate.
+    taste: the brand's learned preferences (taste.py) nudge the score toward the kind of edit its owner keeps."""
     if not shots:
         return 0.0, {}
     tot_dur = sum(s.dur for s in shots) or 1.0
@@ -78,7 +134,17 @@ def score(shots, ranking=None):
     n = len(shots)
     pen = (why["repeats"] * 0.35 + why["back_to_back"] * 1.2 + why["reused_footage"] * 0.8) * 10 / max(n, 4) / 2
     bonus = (why["on_script"] / n) * 0.8 if ranking else 0.0
-    return round(max(0.0, min(10.0, base - pen + bonus)), 2), why
+    # smarter cuts: a scroll-stopping opener (short, moving) and energy that builds instead of sagging
+    f = features(shots, ranking, cut)
+    hook = 0.45 * f["hook_motion"] - (0.35 if shots[0].dur > 3.0 else 0.0) + (0.15 if shots[0].dur <= 2.2 else 0.0)
+    arc = 0.35 * (f["arc"] - 0.5) if n >= 4 else 0.0
+    why["hook"], why["arc"] = round(hook, 2), round(arc, 2)
+    learned = 0.0
+    if taste:
+        from . import taste as _taste
+        learned = _taste.bonus(taste, f)
+        why["taste"] = round(learned, 2)
+    return round(max(0.0, min(10.0, base - pen + bonus + hook + arc + learned)), 2), why
 
 
 # ── Gemini proposes
@@ -86,7 +152,7 @@ CUT = ("You are an award-winning short-form video editor. You have already watch
        "{kind} by choosing, for EACH shot slot on the timeline, the clip, the exact in-point (seconds into the clip) "
        "and a treatment: \"normal\", \"slow\" (slow motion, for pours, drips, hair, fabric, faces, anything graceful) "
        "or \"ramp\" (speed ramp: fast, then slow on the key action; at most {ramps} in the whole video). "
-       "Rules: the first shot must stop the scroll; match each shot to what is being said over it; use each clip's "
+       "Rules: the first shot must stop the scroll (visible movement or a striking close-up, never a static wide); match each shot to what is being said over it; use each clip's "
        "best moment; never put the same clip twice in a row; don't reuse the same seconds of a clip; avoid clips "
        "with problems unless there is nothing else; vary angle and scale (wide, medium, close-up) shot to shot; "
        "build to a peak near the end. The in-point plus (slot length / speed) must fit inside the clip "
@@ -174,12 +240,12 @@ def apply_cut(shots, cut, clips, brand):
     return new
 
 
-def choose(candidates, ranking):
-    """[(name, shots)] → (name, shots, board) with the best studio score."""
+def choose(candidates, ranking, taste=None):
+    """[(name, shots)] → (name, shots, board) with the best studio score (nudged by the brand's learned taste)."""
     board = []
     for name, sh in candidates:
-        sc, why = score(sh, ranking)
-        board.append({"cut": name, "score": sc, "why": why})
+        sc, why = score(sh, ranking, taste, name)
+        board.append({"cut": name, "score": sc, "why": why, "features": features(sh, ranking, name)})
     best = max(range(len(candidates)), key=lambda i: board[i]["score"])
     return candidates[best][0], candidates[best][1], sorted(board, key=lambda b: -b["score"])
 
@@ -232,6 +298,51 @@ def critique(root, final, offset, shots, clips, brand, log=None):
     return {"score": num(d.get("score")), "hook": num(d.get("hook")),
             "notes": [str(x)[:140] for x in (d.get("notes") or [])][:5],
             "fixes": [f for f in (d.get("fixes") or []) if isinstance(f, dict)][:3]}
+
+
+def _strong_moment(c, need):
+    """(in-point, strength 0..1): the window of this length where the clip is both good and moving."""
+    a = c.analysis
+    if c.kind != "video" or not a.get("ok") or a.get("n", 0) < 3 or "motion" not in a:
+        return None
+    sc = np.array(a["score"], dtype=float)
+    mo = np.minimum(1.0, np.array(a["motion"], dtype=float) / 18.0)
+    k = max(1, int(round(need * SAMPLE_FPS)))
+    if len(sc) <= k:
+        return None
+    s = (sc - sc.min()) / max(1e-6, sc.max() - sc.min())
+    v = 0.5 * s + 0.5 * mo
+    win = np.convolve(v, np.ones(k) / k, mode="valid")
+    i = int(np.argmax(win))
+    return i / SAMPLE_FPS, float(win[i]) * (0.6 + 0.4 * c.quality)
+
+
+def improve_opener(shots, clips, brand, ranking=None, taste=None, tries=4):
+    """The first two seconds decide the scroll: try the strongest moving moments in the footage as the opener and
+    keep one only if the whole cut scores clearly higher. → (shots, note or '')"""
+    if len(shots) < 3 or (shots[0].slow or 1) > 1.05 or shots[0].ramp:
+        return shots, ""
+    need = shots[0].dur
+    near = {shots[1].clip.id}
+    cands = []
+    for c in clips:
+        if c.id in near or c is shots[0].clip:
+            continue
+        m = _strong_moment(c, need)
+        if m:
+            cands.append((m[1], c, m[0]))
+    base = score(shots, ranking, taste)[0]
+    best, best_sc = None, base + 0.15                        # only a clear win changes the opener
+    for _, c, t in sorted(cands, key=lambda x: -x[0])[:tries]:
+        trial = apply_cut(shots, [{"slot": 1, "clip": c.id, "in": round(t, 2), "treatment": "normal"}], clips, brand)
+        if trial[0].clip is not c:
+            continue
+        sc = score(trial, ranking, taste)[0]
+        if sc > best_sc:
+            best, best_sc = trial, sc
+    if best is None:
+        return shots, ""
+    return best, f"opener → {best[0].clip.name} from {best[0].src_in:.1f}s (score {base:.1f} → {best_sc:.1f})"
 
 
 def apply_fixes(shots, fixes, clips, brand, ranking):
