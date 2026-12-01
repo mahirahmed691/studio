@@ -838,17 +838,28 @@ def cmd_ai(args):
             names = gemini.models(key)
         except gemini.GeminiError as e:
             die(f"that key didn't work: {e}")
-        model = gemini.pick(names)
-        if not model:
+        order = gemini.ranked(names)
+        if not order:
             die("that key can't use any Gemini Flash model")
-        try:
-            gemini.generate(key, model, "", [{"text": "Reply with the single word: ready"}], 0)
-        except gemini.GeminiError as e:
-            die(f"{model} didn't answer: {e}")
+        model, notes = None, []
+        for m in order[:5]:                                   # newest first; a busy one isn't a dead end
+            try:
+                gemini.generate(key, m, "", [{"text": "Reply with the single word: ready"}], 0)
+                model = m
+                break
+            except gemini.GeminiError as e:
+                notes.append(f"{m}: {e}")
+                ui.step("·", f"{m} didn't answer ({str(e)[:70]}) — trying the next one")
+        if not model:
+            die("no Gemini Flash model answered right now (Google may be busy): try again in a few minutes\n" + "\n".join(notes))
+        backup = [m for m in order[:4] if m != model]
         _write_setting(ROOT, "gemini", "api_key", key)
         _write_setting(ROOT, "gemini", "model", model)
+        _write_setting(ROOT, "gemini", "backup", ",".join(backup))
         os.chmod(os.path.join(ROOT, "studio.toml"), 0o600)
-        ui.step("model", model + "  (the newest Flash your key can use; setup again picks up newer ones)")
+        ui.step("model", model + "  (newest that answered; setup again picks up newer ones)")
+        if backup:
+            ui.step("backups", ", ".join(backup) + "  (used when it's busy)")
         ui.step("renders", "yours: Gemini · customers': local (./studio ai customers on to change)")
         info("on. Restart the dashboard (./studio serve --tunnel --install) so its renders use it")
         return 0

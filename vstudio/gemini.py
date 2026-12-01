@@ -41,7 +41,24 @@ def settings(root):
     from .llm import section
     g = section(root, "gemini")
     return {"key": str(g.get("api_key") or "").strip(), "model": str(g.get("model") or "").strip(),
+            "backup": [m for m in str(g.get("backup") or "").split(",") if m.strip()],
             "customers": bool(g.get("customers"))}
+
+
+BUSY = ("503", "500", "429", "overloaded", "high demand", "UNAVAILABLE")
+
+
+def ask(cfg, system, parts, temperature=0.7, json_out=False, timeout=180):
+    """generate() on the chosen model, then the backups when it's busy or failing."""
+    tried = []
+    for m in [cfg["model"] or "gemini-flash-latest"] + [b for b in cfg["backup"] if b != cfg["model"]]:
+        try:
+            return generate(cfg["key"], m, system, parts, temperature, json_out, timeout)
+        except GeminiError as e:
+            tried.append(f"{m}: {e}")
+            if not any(b in str(e) for b in BUSY + ("404",)):
+                break                                         # a real error, not "busy": don't hammer the others
+    raise GeminiError("; ".join(tried))
 
 
 def enabled(root):
@@ -62,9 +79,9 @@ def _call(key, method, path, body=None, timeout=180):
                 msg = json.loads(e.read()).get("error", {}).get("message", "")
             except Exception:                                  # noqa: BLE001
                 msg = ""
-            if e.code == 429 and attempt == 1:                 # free tier: per-minute limit, wait once
-                wait = int(e.headers.get("Retry-After") or 20)
-                time.sleep(min(max(wait, 5), 40))
+            if e.code in (429, 500, 503) and attempt == 1:     # per-minute limit / busy: wait once
+                wait = int(e.headers.get("Retry-After") or (20 if e.code == 429 else 4))
+                time.sleep(min(max(wait, 2), 40))
                 continue
             raise GeminiError(f"Gemini said {e.code}{': ' + msg[:160] if msg else ''}") from None
         except (urllib.error.URLError, OSError) as e:
@@ -78,6 +95,12 @@ def models(key):
 
 def pick(names):
     """The newest general Flash model (not lite/image/audio/live/tts); stable before preview."""
+    r = ranked(names)
+    return r[0] if r else None
+
+
+def ranked(names):
+    """General Flash models, best first."""
     bad = ("lite", "image", "tts", "audio", "live", "embedding", "thinking-exp", "learnlm", "8b", "robotics", "computer")
     cands = [n for n in names if n.startswith("gemini-") and "flash" in n and not any(b in n for b in bad)]
 
@@ -85,7 +108,7 @@ def pick(names):
         m = re.match(r"gemini-(\d+(?:\.\d+)?)", n)
         return float(m.group(1)) if m else 0.0
     cands.sort(key=lambda n: (ver(n), "preview" not in n and "exp" not in n, n.endswith("-latest") is False, n), reverse=True)
-    return cands[0] if cands else None
+    return cands
 
 
 def generate(key, model, system, parts, temperature=0.7, json_out=False, timeout=180):
@@ -116,6 +139,7 @@ def usage():
 class Brain:
     def __init__(self, root, local, say=None):
         cfg = settings(root)
+        self.cfg = cfg
         self.root, self.local, self.key = root, local, cfg["key"]
         self.gmodel = cfg["model"] or "gemini-flash-latest"
         self.say = say or (lambda m: None)
@@ -145,7 +169,7 @@ class Brain:
     def chat(self, system, user, temperature=0.8, timeout=240):
         from .llm import LLMUnavailable
         try:
-            return re.sub(r"(?is)<think>.*?</think>", "", generate(self.key, self.gmodel, system, [{"text": user}], temperature)).strip()
+            return re.sub(r"(?is)<think>.*?</think>", "", ask(self.cfg, system, [{"text": user}], temperature)).strip()
         except GeminiError as e:
             self._fallback(e)
             if not self.local.up():
@@ -155,8 +179,8 @@ class Brain:
     def chat_json(self, system, user, temperature=0.3):
         from .llm import LLMUnavailable
         try:
-            txt = generate(self.key, self.gmodel, system + "\nRespond with a single JSON object and nothing else.",
-                           [{"text": user}], temperature, json_out=True)
+            txt = ask(self.cfg, system + "\nRespond with a single JSON object and nothing else.",
+                      [{"text": user}], temperature, json_out=True)
             m = re.search(r"\{.*\}", txt, re.S)
             return json.loads(m.group(0) if m else txt)
         except (GeminiError, json.JSONDecodeError) as e:
@@ -167,7 +191,7 @@ class Brain:
 
     def describe_image(self, model, jpeg_bytes, prompt, timeout=180):
         try:
-            return generate(self.key, self.gmodel, "", [{"inline_data": {"mime_type": "image/jpeg",
+            return ask(self.cfg, "", [{"inline_data": {"mime_type": "image/jpeg",
                                                                          "data": base64.b64encode(jpeg_bytes).decode()}},
                                                         {"text": prompt}], 0.2, timeout=timeout)
         except GeminiError as e:
@@ -237,8 +261,8 @@ def watch(root, clips, subject, cache_dir, log, say=None):
         try:
             if not parts:
                 continue
-            txt = generate(cfg["key"], model, WATCH.format(subject=subject), parts + [{"text": "Review every clip above."}],
-                           0.2, json_out=True, timeout=300)
+            txt = ask(cfg, WATCH.format(subject=subject), parts + [{"text": "Review every clip above."}],
+                      0.2, json_out=True, timeout=300)
             got = {int(x.get("clip", 0)): x for x in json.loads(re.search(r"\{.*\}", txt, re.S).group(0)).get("clips", [])}
         except (GeminiError, AttributeError, ValueError, TypeError) as e:
             log.write(f"gemini watch failed: {e}")

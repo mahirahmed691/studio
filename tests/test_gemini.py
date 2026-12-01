@@ -46,6 +46,27 @@ class Brain(unittest.TestCase):
         self.assertEqual(len(said), 1)                                   # told once, not every call
         self.assertIn("429", said[0])
 
+    def test_busy_model_tries_the_backup(self):
+        open(os.path.join(self.root, "studio.toml"), "w").write('[gemini]\napi_key = "AIzaX"\nmodel = "gemini-3.8-flash"\nbackup = "gemini-3.7-flash"\n')
+        seen = []
+
+        def fake(key, model, system, parts, temperature=0.7, json_out=False, timeout=180):
+            seen.append(model)
+            if model == "gemini-3.8-flash":
+                raise gemini.GeminiError("Gemini said 503: high demand")
+            return "ok"
+        with mock.patch.object(gemini, "generate", fake):
+            self.assertEqual(gemini.Brain(self.root, mock.Mock()).chat("s", "u"), "ok")
+        self.assertEqual(seen, ["gemini-3.8-flash", "gemini-3.7-flash"])
+        seen.clear()
+
+        def bad(key, model, *a, **k):
+            seen.append(model)
+            raise gemini.GeminiError("Gemini said 400: API key not valid")
+        with mock.patch.object(gemini, "generate", bad), self.assertRaises(gemini.GeminiError):
+            gemini.ask(gemini.settings(self.root), "", [{"text": "x"}])
+        self.assertEqual(seen, ["gemini-3.8-flash"])                   # a real error doesn't hammer the backups
+
     def test_customers_stay_local(self):
         self.assertTrue(gemini.enabled(self.root))
         with mock.patch.dict(os.environ, {"STUDIO_AI": "local"}):

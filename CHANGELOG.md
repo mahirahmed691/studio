@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.17.1
+
+- Gemini busy (503 "high demand") no longer stops anything: setup tries the newest Flash models in order and keeps the first that answers, saving the others as backups; renders wait a moment and retry, then use a backup, and only then the local model. A real error (a bad key) isn't retried on every model.
+
 ## 1.17.0
 
 - **Gemini as studio's AI** (`./studio ai setup`: a free key from aistudio.google.com; it picks the newest Flash model your key can use). It **watches every clip** through a tiny 360p, 1 frame-a-second copy with the sound: a one-line description, a 1-10 rating, problems (shaky, blurry, dark, nothing happens) and the best moment. Clips it rates 3 or below are set aside (never heroes, never below 6 clips), ratings blend with the measured score, and the editor strongly prefers each clip's best moment. Results are cached per clip.
