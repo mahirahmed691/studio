@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.17.0
+
+- **Gemini as studio's AI** (`./studio ai setup`: a free key from aistudio.google.com; it picks the newest Flash model your key can use). It **watches every clip** through a tiny 360p, 1 frame-a-second copy with the sound: a one-line description, a 1-10 rating, problems (shaky, blurry, dark, nothing happens) and the best moment. Clips it rates 3 or below are set aside (never heroes, never below 6 clips), ratings blend with the measured score, and the editor strongly prefers each clip's best moment. Results are cached per clip.
+- Scripts, Just-an-edit captions, the hook tournament, edit plans, the director's review and brand-from-website use Gemini too. Anything that fails (the free tier's per-minute limit, offline) falls back to the local model; the render says so once. Each render ends with Gemini's call and token count.
+- **Customers' renders stay on the local model** (Google may use free-tier data to improve its products). `./studio ai customers on` changes that, with a warning; the privacy page's AI section follows the setting.
+
 ## 1.16.1
 
 - No more "MallocStackLogging: can't turn off malloc stack logging" lines on macOS: studio doesn't pass that stray debug setting on to ffmpeg, renders or cloudflared.

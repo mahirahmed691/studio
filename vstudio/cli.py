@@ -88,6 +88,15 @@ def _brand(name, args=None):
     return b
 
 
+def brain():
+    """Gemini when it's set up (and allowed for this render), else the local model. Same interface either way."""
+    from . import gemini
+    local = Ollama(ROOT)
+    if gemini.enabled(ROOT):
+        return gemini.Brain(ROOT, local, say=ui.warn)
+    return local
+
+
 def prepare_clips(folder, brand, log, stage, use_vision, llm):
     with log.stage("scan"):
         clips, skipped = scan(folder, stage, brand, log)
@@ -102,10 +111,23 @@ def prepare_clips(folder, brand, log, stage, use_vision, llm):
     ui.step("footage", f"{len(usable)} used · {heroes} hero · {len(dropped)} set aside · {len(skipped)} skipped")
     if dropped:
         log.write("set aside: " + ", ".join(f"{c.name} (q={c.quality:.2f})" for c in dropped))
+    from . import gemini
+    if use_vision and gemini.enabled(ROOT):
+        with log.stage("vision"):
+            n = gemini.watch(ROOT, usable, brand.SUBJECT, os.path.join(ROOT, ".cache", "gemini"), log,
+                             say=lambda m: ui.step("gemini", m))
+            weak = [c for c in usable if not c.hero and (c.analysis.get("ai") or {}).get("quality", 10) <= 3]
+            if weak and len(usable) - len(weak) >= 6:           # it watched them and they're unusable: set aside
+                usable = [c for c in usable if c not in weak]
+                log.write("gemini set aside: " + ", ".join(f"{c.name} ({', '.join(c.analysis['ai']['issues']) or 'weak'})" for c in weak))
+            ui.step("gemini", f"watched {n} clip(s)" + (f" · set aside {len(weak)} weak" if weak and len(usable) >= 6 else "")
+                    + " · best moments marked")
     if use_vision and brand.MATCH_SHOTS:
         with log.stage("vision"):
             vdir = os.path.join(ROOT, ".cache", "vision"); os.makedirs(vdir, exist_ok=True)
-            vision.describe_all(usable, llm, brand.VISION_MODEL, vdir, log)
+            rest = [c for c in usable if not c.description]
+            if rest:
+                vision.describe_all(rest, llm, brand.VISION_MODEL, vdir, log)
     return usable
 
 
@@ -144,7 +166,7 @@ def cmd_render(args):
     out_dir = os.path.join(ROOT, "output", brand.name, ("plans-" if args.plan else "") + stamp)
     os.makedirs(os.path.join(out_dir, "voice"), exist_ok=True)
     ctx = Ctx(ROOT, out_dir, draft=args.draft, hq=args.hq)
-    llm = Ollama(ROOT)
+    llm = brain()
     t0 = time.time()
 
     plan_files = []
@@ -467,6 +489,12 @@ def cmd_render(args):
               ("director", "left", ui.DIM), ("file", "left", ui.DIM)], rows,
              title=f"{len(ok)} of {len(results)} ready in {manifest['elapsed_seconds']}s")
     ui.step("review", page)
+    from . import gemini
+    if isinstance(llm, gemini.Brain):
+        u = gemini.usage()
+        ui.step("ai", f"Gemini {llm.gmodel} · {u['calls']} call(s) · {u['tokens']:,} tokens"
+                + (f" · {u['fallbacks']} fell back to local" if u["fallbacks"] else ""))
+        ctx.log.write(f"gemini usage: {json.dumps(u)}")
     if ok:
         ui.step("tweak", f"edit {os.path.relpath(os.path.join(out_dir, 'plan-v1.json'), ROOT)} → --use-plan")
     if caption:
@@ -527,7 +555,7 @@ def _keep(wav, out_dir, v):
 def cmd_scripts(args):
     brand = _brand(args.brand)
     subject = args.subject or brand.SUBJECT
-    llm = Ollama(ROOT)
+    llm = brain()
     ui.banner(f"scripts · {brand.name}", f"{args.count} hook(s) · {subject}")
     clips = None
     if args.clips:
@@ -791,6 +819,58 @@ def cmd_google(args):
     ui.step("picker", "API key ✓" if cfg["api_key"] else "—")
     ui.step("callback", f"{base}/api/google/callback" if base else "—")
     ui.step("customers", f"{n} connected their Drive")
+    return 0
+
+
+def cmd_ai(args):
+    """Gemini as studio's AI: ./studio ai [status|setup|off|customers on|off]."""
+    import getpass
+    from . import gemini
+    from .storage import _write_setting
+    cfg = gemini.settings(ROOT)
+    if args.action == "setup":
+        ui.banner("ai", "Gemini")
+        ui.say("Get a free key: aistudio.google.com → Get API key → Create API key (starts AIza…, no card needed).")
+        key = getpass.getpass("  API key (hidden, Enter keeps the current one): ").strip() or cfg["key"]
+        if not key:
+            die("no key given")
+        try:
+            names = gemini.models(key)
+        except gemini.GeminiError as e:
+            die(f"that key didn't work: {e}")
+        model = gemini.pick(names)
+        if not model:
+            die("that key can't use any Gemini Flash model")
+        try:
+            gemini.generate(key, model, "", [{"text": "Reply with the single word: ready"}], 0)
+        except gemini.GeminiError as e:
+            die(f"{model} didn't answer: {e}")
+        _write_setting(ROOT, "gemini", "api_key", key)
+        _write_setting(ROOT, "gemini", "model", model)
+        os.chmod(os.path.join(ROOT, "studio.toml"), 0o600)
+        ui.step("model", model + "  (the newest Flash your key can use; setup again picks up newer ones)")
+        ui.step("renders", "yours: Gemini · customers': local (./studio ai customers on to change)")
+        info("on. Restart the dashboard (./studio serve --tunnel --install) so its renders use it")
+        return 0
+    if args.action == "off":
+        _write_setting(ROOT, "gemini", "api_key", "")
+        info("Gemini off: the local model does everything again")
+        return 0
+    if args.action == "customers":
+        on = (args.value or "").lower() == "on"
+        if on:
+            ui.warn("On Gemini's free tier Google may use what's sent to improve its products: customers' footage "
+                    "included. Move the key's project to the paid tier first, and say so in your privacy page.")
+            if input("  turn it on for customers anyway? [y/N] ").strip().lower() != "y":
+                return 0
+        _write_setting(ROOT, "gemini", "customers", on)
+        info(f"customers' renders: {'Gemini' if on else 'local model'}")
+        return 0
+    ui.banner("ai", ("Gemini · " + (cfg["model"] or "?")) if cfg["key"] else "local model only")
+    ui.step("key", "set ✓" if cfg["key"] else "—   (./studio ai setup)")
+    ui.step("customers", "Gemini" if cfg["customers"] else "local model (private)")
+    import glob
+    ui.step("watched", f"{len(glob.glob(os.path.join(ROOT, '.cache', 'gemini', '*.json')))} clip(s) so far (cached)")
     return 0
 
 
@@ -1377,6 +1457,9 @@ def main(argv=None):
     sg = sub.add_parser("signup", help="public sign-up (customers): status | setup | on | off | test <email>")
     sg.add_argument("action", nargs="?", choices=["status", "setup", "on", "off", "test"], default="status")
     sg.add_argument("email", nargs="?")
+    ai = sub.add_parser("ai", help="Gemini as the AI that watches footage and writes: status | setup | off | customers on|off")
+    ai.add_argument("action", nargs="?", choices=["status", "setup", "off", "customers"], default="status")
+    ai.add_argument("value", nargs="?", choices=["on", "off"])
     go = sub.add_parser("google", help="customers' own Google Drive for footage and videos: status | setup | off")
     go.add_argument("action", nargs="?", choices=["status", "setup", "off"], default="status")
     bl = sub.add_parser("billing", help="the paywall (Stripe): status | setup | off")
@@ -1452,6 +1535,6 @@ def main(argv=None):
         return {"render": cmd_render, "scripts": cmd_scripts, "watch": cmd_watch, "update": cmd_update, "serve": cmd_serve, "analyze": cmd_analyze, "review": cmd_review,
                 "brands": cmd_brands, "doctor": cmd_doctor, "fonts": cmd_fonts, "looks": cmd_looks,
                 "init": cmd_init, "extras": cmd_extras, "users": cmd_users,
-                "storage": cmd_storage, "tunnel": cmd_tunnel, "signup": cmd_signup, "billing": cmd_billing, "google": cmd_google}[args.cmd](args)
+                "storage": cmd_storage, "tunnel": cmd_tunnel, "signup": cmd_signup, "billing": cmd_billing, "google": cmd_google, "ai": cmd_ai}[args.cmd](args)
     except KeyboardInterrupt:
         ui.error("stopped"); return 130

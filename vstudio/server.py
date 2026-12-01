@@ -249,6 +249,9 @@ class Jobs:
         env = dict(os.environ, STUDIO_PLAIN="1", STUDIO_NO_NOTIFY="1", PYTHONUNBUFFERED="1",
                    STUDIO_RESULT_FILE=res, STUDIO_PROGRESS_FILE=self.path(jid, "progress.jsonl"),
                    PYTHONPATH=self.root, STUDIO_ROOT=self.root)
+        from . import gemini
+        if (j.get("meta") or {}).get("customer") and not gemini.settings(self.root)["customers"]:
+            env["STUDIO_AI"] = "local"                    # customers' footage stays off the free tier
         j.update(state="running", started=_now())
         self.save(j)
         with open(self.path(jid, "output.log"), "w", encoding="utf-8") as out:
@@ -1243,6 +1246,11 @@ class Handler(BaseHTTPRequestHandler):
             site, sg = section(self.studio.root, "site"), signup.settings(self.studio.root)
             page = open(os.path.join(web, "privacy.html"), encoding="utf-8").read()
             fill = {"company": str(site.get("company") or "studio"), "contact": str(site.get("contact") or sg["smtp_from"] or "the studio's owner"),
+                    "ai": ("Studio uses AI to choose the best moments in your footage and to write captions. For your videos this "
+                           "runs on the studio computer itself: your footage isn't sent to outside AI services."
+                           if not __import__("vstudio.gemini", fromlist=["x"]).settings(self.studio.root)["customers"] else
+                           "Studio uses Google's Gemini AI to watch small, low-resolution copies of the clips you choose, pick "
+                           "the best moments and write captions. Those copies are sent to Google only for that purpose."),
                     "updated": str(site.get("privacy_updated") or time.strftime("%d %B %Y", time.localtime(os.path.getmtime(os.path.join(web, "privacy.html")))))}
             for k, v in fill.items():
                 page = page.replace("{{" + k + "}}", html_escape(v))

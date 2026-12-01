@@ -465,6 +465,9 @@ def _make_brand(root, brand, url, kit=None, subject=None, log=None):
     say(f"{site['name'] or 'site'} · {len(site['text'])} characters of text · {len(site['products'])} products · "
         f"{len(site['colours'])} brand colours · {len(site['logo_urls'])} logo candidates")
     llm = Ollama(root)
+    from . import gemini
+    if gemini.enabled(root) and not _PUBLIC_ONLY.get():       # your own scans: Gemini; customers' stay local
+        llm = gemini.Brain(root, llm, say=say)
     if not llm.up():
         say("Ollama isn't running: the logo, colours and fonts still come over; start Ollama for the words")
         llm = None
