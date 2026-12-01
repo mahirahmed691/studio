@@ -24,7 +24,7 @@ jobs:
       - run: ruff check .
       - name: shell scripts parse
         run: for f in studio install.sh setup-voice.sh make-video.sh; do bash -n "$f"; done
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with: { node-version: "22" }
       - name: dashboard JavaScript parses
         run: |
