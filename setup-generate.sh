@@ -47,7 +47,7 @@ if ! .venv-gen/bin/python -c "import mlx, fastvideo" 2>/dev/null; then
     .venv-gen/bin/python -m pip install -e ".gen/FastVideo[mlx]"
   fi
 fi
-.venv-gen/bin/python -m pip show huggingface_hub >/dev/null 2>&1 || .venv-gen/bin/python -m pip install -q "huggingface_hub[cli]"
+.venv-gen/bin/python -m pip show huggingface_hub >/dev/null 2>&1 || .venv-gen/bin/python -m pip install -q huggingface_hub
 ok "MLX + FastVideo"
 
 say "3. the model ($REPO)"

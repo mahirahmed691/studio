@@ -17,7 +17,7 @@ if [[ ! -x .venv-sam/bin/python ]]; then
   fi
 fi
 .venv-sam/bin/python -m pip install -q --upgrade pip
-.venv-sam/bin/python -m pip install -q --upgrade mlx-vlm "huggingface_hub[cli]" pillow
+.venv-sam/bin/python -m pip install -q --upgrade mlx-vlm huggingface_hub pillow
 ok "mlx-vlm"
 
 mkdir -p models
