@@ -240,8 +240,8 @@ def ensure_folders(root, user):
 
 
 # ── footage the customer chose (picked in Drive, or uploaded from their phone into Drive)
-def describe(root, user, ids):
-    """Check each file id is a video/photo this customer's Drive lets studio read. [{id, name, size, mime}]"""
+def describe(root, user, ids, audio=False):
+    """Check each file id is a video/photo (or, audio=True, a song) this customer's Drive lets studio read."""
     tok = token(root, user)
     out = []
     for fid in ids[:60]:
@@ -250,8 +250,8 @@ def describe(root, user, ids):
         f = _req("GET", f"{API}/files/{fid}?fields=id,name,size,mimeType,trashed", tok)
         if f.get("trashed"):
             continue
-        if not MEDIA.match(f.get("mimeType", "")):
-            raise DriveError(f"{f.get('name', fid)}: not a video or photo")
+        if not (re.match(r"^audio/", f.get("mimeType", "")) if audio else MEDIA.match(f.get("mimeType", ""))):
+            raise DriveError(f"{f.get('name', fid)}: not {'a song or audio file' if audio else 'a video or photo'}")
         out.append({"id": f["id"], "name": f["name"], "size": int(f.get("size") or 0), "mime": f["mimeType"]})
     if sum(x["size"] for x in out) > MAX_JOB_BYTES:
         raise DriveError(f"that's over {MAX_JOB_BYTES / 1e9:.0f} GB of footage for one video: pick fewer clips")

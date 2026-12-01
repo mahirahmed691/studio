@@ -25,7 +25,7 @@ DEFAULTS = {
     "BEAT_SYNC": 1, "BEAT_TOLERANCE": 0.22,
     "STABILIZE": "auto", "STAB_THRESHOLD": 3.0, "STAB_SMOOTHING": 30,
     "SFX_AUTO": 1, "SFX_VOLUME": 0.6, "RAMP_WHOOSH": 1,
-    "SFX_KIT": 1, "SFX_KIT_LEVEL": 1.0, "ROOM_TONE": 1, "MUSIC_AUTO": 1, "MUSIC_MOOD": "warm",
+    "SFX_KIT": 1, "SFX_KIT_LEVEL": 1.0, "ROOM_TONE": 1, "MUSIC_AUTO": 1, "MUSIC_MOOD": "warm", "MUSIC_SOURCE": "auto", "MUSIC_START": "auto",
     "GLOW": 0.35, "LIGHT_LEAKS": 1, "BEAT_PUNCH": 1, "PUNCH_MAX": 4, "COLOR_MATCH": 1,
     # look
     "GRADE": "none", "LUT": "", "GRAIN": 5, "GRAIN_SIZE": 1.6, "VIGNETTE": 1, "LETTERBOX": "", "FADE_IN": 0.4, "FADE_OUT": 0.6,
@@ -80,6 +80,8 @@ CHOICES = {
     "CAPTION_STYLE": {"", "outline", "shadow", "glow", "box"},
     "TITLE_MODE": {"auto", "fixed", "off"},
     "MUSIC_MOOD": {"warm", "bright", "dark"},
+    "MUSIC_SOURCE": {"auto", "track", "score", "none"},
+    "MUSIC_START": {"auto", "start"},
     "SFX": {"off", "subtle", "balanced", "full"},
     "CAPTION_LANG": {"en", "en+ar", "ar"},
     "VFX": {"auto", "on", "off"},

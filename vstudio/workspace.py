@@ -229,3 +229,13 @@ def edit_brand(root, user):
         set_owner(root, name, user["name"])
     return name
 
+
+def set_drive_music(root, name, sid, f):
+    """The song they chose from their Drive for this footage selection (one per selection)."""
+    cur = drive_session(root, name, sid) or {"files": [], "created": time.time()}
+    cur["music"] = f
+    os.makedirs(_drive_dir(root, name), exist_ok=True)
+    with open(os.path.join(_drive_dir(root, name), f"{sid}.json"), "w") as fh:
+        json.dump(cur, fh)
+    return cur
+

@@ -181,6 +181,13 @@ best moment, which the editor then uses. It also writes the scripts and captions
 unavailable, the local model takes over. On the free tier Google may use what's sent to improve its products, so
 customers' renders stay on the local model unless you run `./studio ai customers on` (best after moving to paid).
 
+## Music
+
+On New video choose **Auto**, **Original score** (Gemini briefs it from your cut, Google's Lyria composes it to the
+exact length; may cost a little per song on your Google plan), **My track** (a song you have the rights to:
+studio plays its best section and cuts on its beats) or **None**. Instagram and TikTok mute copyrighted songs they
+recognise, so add chart music inside the app when you post.
+
 ## Captions
 
 Seven caption looks: Editorial, Pop, Karaoke, Boxed, Cinematic, Story, Impact. On **Auto** each video gets the one

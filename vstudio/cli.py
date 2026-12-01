@@ -293,7 +293,30 @@ def cmd_render(args):
                     else:
                         wav, words, lines, total = voice.no_voice(spoken, v, vdir, ctx)
                 bed_beats = None
-                if not music and brand.MUSIC_AUTO:
+                from . import music as musiclib
+                need = Di + total + (brand.OUTRO_SECONDS if brand.OUTRO != "off" else 0.0)
+                src = brand.MUSIC_SOURCE
+                if src == "none":
+                    music = ""                                   # no music at all (and no bed)
+                elif src == "score":
+                    foot = "; ".join(sorted({c.description for c in clips if c.description}))[:500]
+                    try:
+                        with ui.status(f"v{v} · composing an original score…"):
+                            music, mbrief, mby = musiclib.score(ROOT, brand, [l["text"] for l in lines], foot, need,
+                                                                os.path.join(ROOT, ".cache"), ctx.log)
+                        rec["music"] = {"source": "score", "brief": mbrief, "by": mby}
+                        ui.step(f"v{v} music", f"original score ({mby} brief) · {mbrief[:80]}…")
+                    except musiclib.MusicError as e:
+                        warn(f"v{v} original score unavailable ({e}) — using the music bed")
+                        music = ""
+                elif music and brand.MUSIC_START == "auto":
+                    try:
+                        music, t0 = musiclib.fit(music, need, os.path.join(ROOT, ".cache"))
+                        rec["music"] = {"source": "track", "start": t0}
+                        ui.step(f"v{v} music", f"your track · {'from its best section at ' + f'{int(t0 // 60)}:{int(t0 % 60):02d}' if t0 else 'from the top'}")
+                    except Exception as e:                       # noqa: BLE001 — a bad file shouldn't stop the render
+                        warn(f"v{v} couldn't find the best part of the track ({e}) — playing it from the top")
+                if not music and brand.MUSIC_AUTO and src != "none":
                     music, bed_beats = _auto_music(brand, Di, total, lines, v)
                 gaps = coverage.check(lines, clips)
                 if gaps:

@@ -681,6 +681,7 @@ function newVideo() {
   const RB = realBrands();
   const F = {kind: HQ.get("mode") === "edit" || (!fromGuide && (read("studio.kind", "") === "edit" || (ME.role === "customer" && !RB.length))) ? "edit" : "ad",
              vibe: read("studio.vibe", "chill"), length: +read("studio.length", "20"), voiceover: false, caption_look: "",
+             msrc: "auto", track: "", mstart: "auto",
              brand: fromGuide && RB.includes(fromGuide) ? fromGuide : RB.includes("honey") ? "honey" : RB[0], count: 3, draft: read("studio.draft", "1") === "1", formats: [], lang: "", sfx: "", captions: "",
              candidates: 8, look: "", vfx: "", clips: localStorage.getItem("studio.clips") || "", upload: null, script: "", no_intro: false, no_outro: false, no_direct: false, no_vision: false};
   const opt = (k, v, title, sub) => `<div class="opt ${F[k] === v ? "on" : ""}" data-k="${k}" data-v="${esc(v)}"><b>${title}</b>${sub ? `<span>${sub}</span>` : ""}</div>`;
@@ -719,6 +720,10 @@ function newVideo() {
         <div class="field"><label>Captions <span class="faint small">· auto picks the look for the content and feel</span></label><div class="opts">${opt("caption_look", "", "Auto", "picked for this video")}${[["editorial", "Editorial", "soft serif"], ["pop", "Pop", "big, bold"], ["karaoke", "Karaoke", "words light up"], ["boxed", "Boxed", "on a box"], ["cinematic", "Cinematic", "thin, spaced"], ["story", "Story", "word by word"], ["impact", "Impact", "huge words"]].map(([k, t, d]) => opt("caption_look", k, t, d)).join("")}${opt("captions", "off", "Off", "no captions")}</div></div>
         <div class="field"><label>Look <span class="faint small">· grade, glow, lens and light together</span></label><div class="opts">${opt("look", "", "Brand default", "")}${opt("look", "golden", "Golden", "warm, glowing, amber flare")}${opt("look", "clean-luxe", "Clean luxe", "crisp, restrained")}${opt("look", "noir", "Noir", "black & white, hard light")}${opt("look", "film", "Film", "grain, lens character")}</div></div>
         <div class="field"><label>Cinematic effects <span class="faint small">· depth camera moves, focus pulls, relight, lens, transitions</span></label><div class="opts">${opt("vfx", "", "Brand default", "")}${opt("vfx", "auto", "Auto", "when the depth model is installed")}${opt("vfx", "on", "On", "always")}${opt("vfx", "off", "Off", "plain edit")}</div></div>
+        <div class="field" id="musicf"><label>Music</label>
+          <div class="opts">${opt("msrc", "auto", "Auto", "your brand's track, or a studio bed")}${opt("msrc", "score", "Original score", "composed for this video")}${opt("msrc", "track", "My track", "a song you have the rights to")}${opt("msrc", "none", "None", "")}</div>
+          <div id="mtrack" hidden style="margin-top:10px"></div>
+          <div class="small faint" id="mnote" style="margin-top:6px"></div></div>
         <div class="field"><label>Sound design</label><div class="opts">${opt("sfx", "", "Brand default", "")}${opt("sfx", "subtle", "Subtle", "big moments only")}${opt("sfx", "balanced", "Balanced", "")}${opt("sfx", "full", "Full", "everything")}${opt("sfx", "off", "Off", "")}</div></div>
         <div class="row">${[["no_intro", "Skip logo intro"], ["no_outro", "Skip end card"], ["no_direct", "Skip AI director"], ["no_vision", "No vision matching"]].map(([k, t]) => `<label class="switch small"><input type="checkbox" data-sw="${k}"><i></i>${t}</label>`).join("")}</div>
       </div>
@@ -735,6 +740,10 @@ function newVideo() {
       : `Pick a brand, ${ME.role === "customer" ? "choose your clips" : "point at your clips"}, choose the outputs.`;
     $$(".opt[data-k]").forEach(o => o.classList.toggle("on", String(F[o.dataset.k]) === o.dataset.v));
     $("#scriptbox").hidden = F.mode !== "own"; $("#tourn").hidden = F.mode !== "ai" || ed;
+    $("#mtrack").hidden = F.msrc !== "track";
+    $("#mnote").textContent = {score: "Gemini writes a brief from your cut and Google's Lyria composes it to length (may cost a few pence per song on your Google plan).",
+      track: "Studio plays its best section, starting on a beat, and cuts to it. Instagram and TikTok mute songs they recognise as copyrighted.",
+      none: "Just the voice and sound design.", auto: ""}[F.msrc] || "";
     $$("#fmts .opt").forEach(o => o.classList.toggle("on", F.formats.includes(o.dataset.f)));
     const parts = ["./studio render", ed ? `(my edits · ${F.vibe})` : F.brand, F.drive ? "(from Google Drive)" : F.upload ? "(uploaded clips)" : (F.clips || "<clips>"), "-n", F.count];
     if (F.draft) parts.push("--draft"); if (F.formats.length) parts.push("--formats", F.formats.join(","));
@@ -799,7 +808,8 @@ function newVideo() {
   $("#go").onclick = async () => {
     if (F.kind === "edit") store("studio.vibe", F.vibe);
     else if (!F.brand) return toast("Set up a brand first, or switch to Just an edit", true);
-    const body = {...F, mode: F.kind, script: F.mode === "own" ? $("#script").value : "",
+    if (F.msrc === "track" && !(ME.role === "customer" ? F.drive && F.musicName : F.track)) return toast("Choose your song first", true);
+    const body = {...F, mode: F.kind, music: {source: F.msrc, track: F.track, start: F.mstart}, script: F.mode === "own" ? $("#script").value : "",
                   candidates: F.mode === "ai" && F.kind !== "edit" ? F.candidates : 0};
     if (F.mode === "own" && !body.script.trim()) return toast("Write a script, or let the AI write it", true);
     try { $("#go").disabled = true; if (F.clips) localStorage.setItem("studio.clips", F.clips);
@@ -809,6 +819,7 @@ function newVideo() {
       else toast("Queued — watch it in Activity"); }
     catch (err) { if (!err.quiet) toast(err.message, true); $("#go").disabled = false; }
   };
+  musicPicker(F, sync);
   if (fromGuide) { F.count = 1; F.draft = true; $$("#cnt button").forEach(b => b.classList.toggle("on", +b.dataset.n === 1));
     if ($("#draft")) $("#draft").checked = true; try { sessionStorage.removeItem("studio.guide.brand"); } catch (e) {} }
   sync();
@@ -1415,6 +1426,57 @@ async function captionEditor(P, brand, run, cur, m) {
 let GD = null;
 const loadScript = src => new Promise((ok, no) => { if (document.querySelector(`script[src="${src}"]`)) return ok();
   const s = document.createElement("script"); s.src = src; s.async = true; s.onload = ok; s.onerror = () => no(new Error("couldn't load Google's picker")); document.head.appendChild(s); });
+async function musicPicker(F, sync) {
+  let M = {tracks: [], score: false};
+  try { M = await api("/api/music"); } catch (e) {}
+  const scoreOpt = $('.opt[data-k="msrc"][data-v="score"]');
+  if (scoreOpt && !M.score) { scoreOpt.classList.add("off"); scoreOpt.title = ME.role === "customer" ? "not available on your account yet" : "needs Gemini: ./studio ai setup";
+    scoreOpt.style.opacity = .45; scoreOpt.style.pointerEvents = "none"; }
+  const el = $("#mtrack"); if (!el) return;
+  const draw = () => {
+    if (ME.role === "customer") {
+      el.innerHTML = `<div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm" id="mdrive">${F.musicName ? "Change song" : "Choose a song from Google Drive"}</button>
+        <button class="btn sm ghost" id="mup">Upload a song to my Drive</button><input type="file" id="mfile" accept="audio/*" hidden>
+        ${F.musicName ? `<span class="chip ok">${esc(F.musicName)}</span>` : ""}</div>`;
+      $("#mdrive").onclick = () => pickDriveSong(F, draw);
+      $("#mup").onclick = () => $("#mfile").click();
+      $("#mfile").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+        try { const {token, uploads} = await api("/api/google/token");
+          const id = await toDrive(f, token, uploads, p => toast(`Uploading ${f.name} · ${Math.round(p * 100)}%`));
+          await setDriveSong(F, id); draw(); } catch (x) { toast(x.message, true); } };
+      return;
+    }
+    el.innerHTML = `<div class="row" style="gap:8px;flex-wrap:wrap">
+        <select class="in" id="mpick" style="max-width:320px"><option value="">${M.tracks.length ? "choose a track…" : "no tracks yet: upload one"}</option>
+          ${M.tracks.map(t => `<option ${t.name === F.track ? "selected" : ""} value="${esc(t.name)}">${esc(t.name)} · ${Math.floor(t.seconds / 60)}:${String(Math.round(t.seconds % 60)).padStart(2, "0")}</option>`).join("")}</select>
+        <button class="btn sm" id="mup">Upload a song</button><input type="file" id="mfile" accept="audio/*" hidden>
+        <label class="switch small muted"><input type="checkbox" id="mtop" ${F.mstart === "start" ? "checked" : ""}><i></i>from the start (not its best part)</label></div>`;
+    $("#mpick").onchange = e => { F.track = e.target.value; };
+    $("#mtop").onchange = e => { F.mstart = e.target.checked ? "start" : "auto"; };
+    $("#mup").onclick = () => $("#mfile").click();
+    $("#mfile").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+      try { toast(`Uploading ${f.name}…`); const r = await api(`/api/music/${encodeURIComponent(f.name)}`, {method: "PUT", body: f});
+        M.tracks = r.tracks; F.track = r.name; draw(); toast("Track added"); } catch (x) { toast(x.message, true); } };
+  };
+  draw();
+}
+async function setDriveSong(F, id) {
+  const r = await api("/api/google/music", {method: "POST", body: {id, session: F.drive || null}});
+  F.drive = r.session; F.musicName = r.music.name; toast(`Song: ${r.music.name}`);
+}
+async function pickDriveSong(F, done) {
+  try {
+    const [{token}] = await Promise.all([api("/api/google/token"), loadScript("https://apis.google.com/js/api.js")]);
+    if (!GD) GD = await api("/api/google");
+    await new Promise(ok => gapi.load("picker", ok));
+    const P = google.picker;
+    const view = new P.DocsView(P.ViewId.DOCS).setIncludeFolders(true).setMimeTypes("audio/mpeg,audio/mp4,audio/x-m4a,audio/wav,audio/x-wav,audio/aac,audio/flac,audio/ogg");
+    new P.PickerBuilder().addView(view).setOAuthToken(token).setDeveloperKey(GD.picker.key).setAppId(GD.picker.app)
+      .setTitle("Choose a song").setCallback(async d => { if (d.action === P.Action.PICKED) { try { await setDriveSong(F, d.docs[0].id); done(); } catch (e) { toast(e.message, true); } } })
+      .build().setVisible(true);
+  } catch (e) { toast(e.message, true); }
+}
+
 async function driveFootage(F, sync) {
   const el = $("#gd"); if (!el) return;
   try { GD = await api("/api/google"); } catch (e) { el.innerHTML = `<div class="small muted">${esc(e.message)}</div>`; return; }

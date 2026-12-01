@@ -355,6 +355,8 @@ class Studio:
         if d:                                                 # a customer's footage: from their Drive, just for this render
             from . import gdrive
             gdrive.fetch(self.root, d["user"], d["files"], d["clips"], say)
+            if d.get("music"):
+                gdrive.fetch(self.root, d["user"], [d["music"]["file"]], d["music"]["dir"], say)
 
     def _job_after_drive(self, j):
         """A customer's render finished: finished videos to their Drive (not drafts: those are light already), keep
@@ -375,6 +377,8 @@ class Studio:
             if not any(x.get("state") in ("queued", "running", "preparing") and (x.get("meta") or {}).get("drive", {}).get("clips") == d["clips"]
                        for x in self.jobs.all() if x.get("id") != j.get("id")):
                 shutil.rmtree(d["clips"], ignore_errors=True)  # the footage never stays on this Mac
+                if d.get("music"):
+                    shutil.rmtree(d["music"]["dir"], ignore_errors=True)
 
     def _job_done(self, j):
         if (j.get("meta") or {}).get("drive"):
@@ -891,6 +895,33 @@ class Studio:
                               ("-c", "captions", ("off", "min", "clean", "karaoke", "bold", "max"))):
             if req.get(key) in ok:
                 argv += [flag, req[key]]
+        mus = req.get("music") if isinstance(req.get("music"), dict) else {}
+        msrc = mus.get("source") if mus.get("source") in ("auto", "track", "score", "none") else None
+        if msrc == "score":
+            from . import gemini
+            if cust and not gemini.settings(self.root)["customers"]:
+                raise ValueError("original scores aren't available on your account yet: pick your own track or Auto")
+            argv += ["--set", "MUSIC_SOURCE=score"]
+        elif msrc == "none":
+            argv += ["--set", "MUSIC_SOURCE=none"]
+        elif msrc == "track":
+            if cust:
+                sess = workspace.drive_session(self.root, u["name"], req.get("drive") or "") or {}
+                if not sess.get("music"):
+                    raise ValueError("choose your song from Google Drive first")
+                from . import gdrive
+                mdir = os.path.join(os.path.dirname(clips), "music-" + os.path.basename(clips))
+                track = os.path.join(mdir, gdrive.local_names([sess["music"]])[0])
+                drive["music"] = {"file": sess["music"], "dir": mdir}
+            else:
+                from . import music as musiclib
+                name = os.path.basename(str(mus.get("track") or ""))
+                track = os.path.join(musiclib.library(self.root), name)
+                if not name or not os.path.isfile(track):
+                    raise ValueError("pick one of your tracks (or upload one)")
+            argv += ["--set", f"MUSIC={track}", "--set", "MUSIC_SOURCE=track"]
+            if mus.get("start") == "start":
+                argv += ["--set", "MUSIC_START=start"]
         from . import caplooks
         if req.get("caption_look") in caplooks.LOOKS or req.get("caption_look") in ("auto", "brand"):
             argv += ["--caption-look", req["caption_look"]]
@@ -1165,7 +1196,7 @@ class Handler(BaseHTTPRequestHandler):
         if p0 in ("files", "thumb", "compare", "clip", "jobframe", "preview", "drivefile"):
             return
         allowed = {
-            "GET": [["state"], ["feed"], ["brands", "*"], ["runs", "*", "*"], ["plan", "*", "*", "*"], ["jobs", "*"], ["extras"],
+            "GET": [["state"], ["feed"], ["music"], ["brands", "*"], ["runs", "*", "*"], ["plan", "*", "*", "*"], ["jobs", "*"], ["extras"],
                     ["uploads"], ["trash"], ["results"], ["compare", "*", "*", "*"]],
             "POST": [["render"], ["jobs", "*", "cancel"], ["jobs", "*", "retry"], ["brands", "new"], ["brands", "*"],
                      ["plan", "*", "*", "*"], ["final"], ["pick"], ["delete"], ["trash", "*", "restore"], ["results"],
@@ -1247,6 +1278,16 @@ class Handler(BaseHTTPRequestHandler):
             if sum(f["size"] for f in sess["files"]) > gdrive.MAX_JOB_BYTES:
                 raise ValueError("that's too much footage for one video: start a new selection with fewer clips")
             self._send(200, {"session": sid, "files": [{"name": f["name"], "size": f["size"]} for f in sess["files"]]})
+        elif a == ["google", "music"] and method == "POST":    # a song from their Drive for this selection
+            b = self._body()
+            sid = b.get("session") or uuid.uuid4().hex[:12]
+            f = gdrive.describe(S.root, name, [str(b.get("id") or "")], audio=True)
+            if not f:
+                raise ValueError("that song isn't available")
+            if f[0]["size"] > 80e6:
+                raise ValueError("that file is too big for a song (80 MB max)")
+            workspace.set_drive_music(S.root, name, sid, f[0])
+            self._send(200, {"session": sid, "music": {"name": f[0]["name"]}})
         elif a == ["google", "deliver"] and method == "POST":  # try again after a failed delivery
             b = self._body()
             self._see(b.get("brand", ""))
@@ -1693,6 +1734,12 @@ class Handler(BaseHTTPRequestHandler):
                     for p_ in sorted({S.root, os.path.expanduser("~")}, key=len, reverse=True):
                         j["log"] = j["log"].replace(p_, "…")
                 return self._send(200, j)
+            if a == ["music"]:
+                from . import music as musiclib, gemini
+                g = gemini.settings(S.root)
+                cust = workspace.is_customer(self.user)
+                return self._send(200, {"tracks": [] if cust else musiclib.tracks(S.root),
+                                        "score": bool(g["key"]) and (not cust or g["customers"])})
             if a == ["extras"]:
                 return self._send(200, {"packs": extras.packs(S.root), "kits": sorted(extras.kits(S.root)),
                                         "looks": sorted(extras.looks(S.root))})
@@ -1832,6 +1879,30 @@ class Handler(BaseHTTPRequestHandler):
                     return self._err(403, "only an admin can change where uploads go")
                 path = storage.set_uploads(S.root, (self._body().get("path") or "").strip())
                 return self._send(200, storage.status(S.root) | {"set": path})
+        if method == "PUT" and a[:1] == ["music"] and len(a) == 2:        # a song for your track library
+            from . import music as musiclib
+            if workspace.is_customer(self.user):
+                raise PermissionError("choose songs from your Google Drive")
+            nm = SAFE_NAME.sub("_", os.path.basename(unquote(a[1]))).strip(" .")
+            if os.path.splitext(nm)[1].lower() not in musiclib.AUDIO:
+                raise ValueError("that isn't an audio file (mp3, wav, m4a, aac, flac, ogg)")
+            n = int(self.headers.get("Content-Length") or 0)
+            if not 0 < n <= 80e6:
+                raise ValueError("songs up to 80 MB")
+            dst = os.path.join(musiclib.library(S.root), nm)
+            with open(dst + ".part", "wb") as f:
+                left = n
+                while left > 0:
+                    chunk = self.rfile.read(min(1 << 20, left))
+                    if not chunk:
+                        break
+                    f.write(chunk)
+                    left -= len(chunk)
+            if left:
+                os.remove(dst + ".part")
+                raise ValueError("upload interrupted")
+            os.replace(dst + ".part", dst)
+            return self._send(200, {"tracks": musiclib.tracks(S.root), "name": nm})
         if method == "PUT" and a[:1] == ["upload"] and len(a) == 3:
             n = int(self.headers.get("Content-Length") or 0)
             return self._send(200, S.upload(a[1], a[2], self.rfile, n, (self.user or {}).get("name", "")))

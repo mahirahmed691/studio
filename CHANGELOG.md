@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.20.0
+
+- **Real music** (New video → Music, or `MUSIC_SOURCE` in a brand): **Auto** (as before), **Original score**, **My track** or **None**.
+- **My track**: upload songs to your track library (or, for customers, pick one from their Google Drive / upload it there). Studio plays the song's **best section**: the busiest stretch, preferring where something arrives (a drop, a chorus), starting on a beat, faded in and out, and cuts the video to its beats. "From the start" plays it from the top instead. Customers' songs are fetched with their footage and deleted with it.
+- **Original score**: Gemini writes a composing brief from the actual cut (genre, instruments, BPM, key, where it builds and peaks, a clean ending at the exact length; instrumental under a voiceover) and Google's **Lyria** composes it: the 30-second clip model for short videos, the full-song model beyond that. Cached, so re-cuts and Make final reuse the same track. If it can't (no Gemini key, or Google's plan doesn't include music), the render uses the music bed and says why. Off for customers unless `./studio ai customers on`.
+- `MUSIC_START=auto|start`; `./studio render … --set MUSIC=song.mp3 --set MUSIC_SOURCE=track`.
+
 ## 1.19.0
 
 - **Caption looks**, whole caption designs made for a kind of content and feel: **Editorial** (soft serif: food, luxury, beauty), **Pop** (big bold words: drops, fitness, fashion ads), **Karaoke** (each word lights up: voiceovers), **Boxed** (text on a solid box: tips, prices, busy footage), **Cinematic** (thin, wide-spaced capitals: moody, premium), **Story** (words appear one by one: vlogs, personal edits), **Impact** (one or two huge words: hype, sport).
