@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.18.0
+
+- **Gemini edits, studio judges.** With Gemini on, it cuts every video twice (a *story* cut that follows the words and an *energy* cut that chases the strongest visuals): clip, exact in-point and treatment (normal, slow-mo, speed ramp) per shot. Studio's own judge scores those against its own cut on what it can measure (picture quality inside each chosen window, use of each clip's best moment, repeats, back-to-back clips, reused seconds, problem footage, the opening shot counted 1.6x, fit to the line) and renders the winner. Gemini's in-points are clamped safely inside each clip.
+- **Gemini watches the finished cut** like a creative director: a score, a hook score, notes and up to three shot swaps. Each swap is kept only if studio's judge doesn't score the edit lower, then the director re-cuts. With Gemini on it replaces the per-frame local vision check, saving calls.
+- The run page shows which cut won (hover for the scoreboard) and Gemini's rating (hover for its notes).
+
 ## 1.17.1
 
 - Gemini busy (503 "high demand") no longer stops anything: setup tries the newest Flash models in order and keeps the first that answers, saving the others as backups; renders wait a moment and retry, then use a backup, and only then the local model. A real error (a bad key) isn't retried on every model.

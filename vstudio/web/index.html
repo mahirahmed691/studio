@@ -905,7 +905,9 @@ async function runPage(brand, run, vsel) {
             <button class="btn bad" id="delv" title="Delete this video (Delete key) — undo-able">${TRASH_SVG} delete ${esc(cur.variation)}</button></div></div>
         <div>
           <div class="row">${cur.title ? `<span class="chip">title: ${esc(cur.title)}</span>` : ""}${(cur.labels || []).map(l => `<span class="chip">${esc(l)}</span>`).join("")}
-            ${cur.duration ? `<span class="chip">${cur.duration.toFixed(1)}s</span>` : ""}${cur.arabic ? `<span class="chip">عربي</span>` : ""}</div>
+            ${cur.duration ? `<span class="chip">${cur.duration.toFixed(1)}s</span>` : ""}
+            ${cur.edit ? `<span class="chip ${/gemini/.test(cur.edit.chosen) ? "gold" : ""}" title="${esc(cur.edit.board.map(b => `${b.cut} ${b.score.toFixed(1)}`).join(" · "))}">cut: ${esc(cur.edit.chosen)}</span>` : ""}
+            ${cur.critic && cur.critic.score ? `<span class="chip" title="${esc((cur.critic.notes || []).join(" · "))}">Gemini ${cur.critic.score.toFixed(0)}/10 · hook ${(cur.critic.hook || 0).toFixed(0)}/10</span>` : ""}${cur.arabic ? `<span class="chip">عربي</span>` : ""}</div>
           <div class="tabs">${[["script", "Script"], ["compare", "Before / after"], ["comments", `Comments${(m.open_comments || {})[cur.variation] ? ` · ${m.open_comments[cur.variation]}` : ""}`], ["post", "Post"], ["shots", "Shots"], ["results", "Results"], ["tournament", "Hook tournament"]].filter(([k]) => (k !== "tournament" || m.tournament) && (k !== "post" || cur.pack))
             .map(([k, t]) => `<button data-t="${k}" class="${tab === k ? "on" : ""}">${t}</button>`).join("")}</div>
           <div id="pane"></div></div></div>`;

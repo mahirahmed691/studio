@@ -307,6 +307,16 @@ def cmd_render(args):
                     with ui.status(f"v{v} · matching {len(clips)} clips to {len(lines)} lines…"):
                         ranking = plan.rank_lines(llm if any(c.description for c in clips) else None, lines, clips, v, ctx.log)
                     shots = plan.assign(shots, clips, ranking, brand, v, previous, lines)
+                    from . import editor, gemini
+                    if gemini.enabled(ROOT) and not args.use_plan:      # Gemini cuts it; studio's judge picks
+                        with ui.status(f"v{v} · Gemini is cutting two versions…"):
+                            cuts = editor.propose(ROOT, shots, lines, clips, brand, tempo, ctx.log, previous)
+                        if cuts:
+                            cands = [("studio", shots)] + [(f"gemini {n}", editor.apply_cut(shots, c, clips, brand)) for n, c in cuts]
+                            won, shots, board = editor.choose(cands, ranking)
+                            ui.step(f"v{v} cut", f"{won} wins · " + " · ".join(f"{b['cut']} {b['score']:.1f}" for b in board))
+                            ctx.log.write("edit tournament: " + json.dumps(board))
+                            rec["edit"] = {"chosen": won, "board": board}
                     previous.append([s.clip.id for s in shots])
                     from . import matchcut
                     if brand.MATCH_CUTS and matchcut.available():
@@ -387,10 +397,26 @@ def cmd_render(args):
             # ── the director watches the cut and fixes what it can, once
             if brand.DIRECTOR and not args.no_finish and not args.no_direct:
                 with ctx.log.stage("director"):
-                    vm = vision.pick_model(llm, brand.VISION_MODEL) if not args.no_vision else None
+                    from . import editor, gemini
+                    gem = gemini.enabled(ROOT) and not args.no_vision
+                    # with Gemini, it watches the whole cut below instead of a local model judging single frames
+                    vm = None if gem else (vision.pick_model(llm, brand.VISION_MODEL) if not args.no_vision else None)
                     with ui.status(f"v{v} · director watching the cut{' with ' + vm if vm else ''}…"):
                         per, notes = director.review(main, final, shots, timing.get("intro", 0), brand, llm, vm, ctx.log)
                     all_fixes = director.fix(shots, per, clips, ranking, brand) if notes else []
+                    if gem:
+                        with ui.status(f"v{v} · Gemini is watching the finished cut…"):
+                            crit = editor.critique(ROOT, final, timing.get("intro", 0), shots, clips, brand, ctx.log)
+                        if crit:
+                            rec["critic"] = crit
+                            if crit.get("score"):
+                                notes.append(f"Gemini: {crit['score']:.0f}/10 overall · hook {crit.get('hook') or 0:.0f}/10")
+                            notes += [f"Gemini: {n}" for n in crit.get("notes", [])]
+                            if crit.get("fixes"):
+                                shots, done = editor.apply_fixes(shots, crit["fixes"], clips, brand, ranking)
+                                all_fixes += done
+                                if len(done) < len(crit["fixes"]):
+                                    all_fixes.append(f"Gemini: kept {len(crit['fixes']) - len(done)} suggestion(s) out: they scored worse")
                     fixes = [f for f in all_fixes if ": kept " not in f]
                     ui.note(f"v{v} director's notes", notes + [f"✓ {f}" for f in fixes] + [f"· {f}" for f in all_fixes if f not in fixes])
                     if fixes:
