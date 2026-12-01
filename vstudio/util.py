@@ -240,3 +240,53 @@ def venc(kind="inter", crf=18, preset="veryfast", W=1080, H=1920, draft=False, g
         return ["-c:v", "h264_videotoolbox", "-b:v", f"{rate}M", "-maxrate", f"{round(rate * 1.5)}M",
                 "-bufsize", f"{rate * 2}M", "-profile:v", "high", "-allow_sw", "1", *g]
     return ["-c:v", "libx264", "-preset", preset, "-crf", str(crf), *g]
+
+
+# ── frames piped into ffmpeg: start it, and when it fails, say why in words
+def pipe_encoder(args):
+    """ffmpeg reading raw frames on stdin. Its error output goes to a temp file so a failure can be explained."""
+    import tempfile
+    err = tempfile.TemporaryFile(mode="w+")
+    p = subprocess.Popen(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", *args], stdin=subprocess.PIPE, stderr=err)
+    p.errfile = err
+    return p
+
+
+def encoder_write(p, data):
+    """Write a frame; False when ffmpeg has already stopped (the reason comes from encoder_done)."""
+    try:
+        p.stdin.write(data)
+        return True
+    except (BrokenPipeError, OSError):
+        return False
+
+
+def encoder_done(p, what, out=""):
+    """Close the pipe, wait, and raise StudioError with the reason if ffmpeg failed."""
+    import shutil as _sh
+    try:
+        p.stdin.close()
+    except (BrokenPipeError, OSError):
+        pass
+    code = p.wait()
+    if code == 0:
+        return
+    try:
+        p.errfile.seek(0)
+        tail = [l.strip() for l in p.errfile.read().splitlines() if l.strip()][-3:]
+    except (OSError, ValueError):
+        tail = []
+    free = None
+    try:
+        free = _sh.disk_usage(os.path.dirname(os.path.abspath(out)) or ".").free / 1e9 if out else None
+    except OSError:
+        pass
+    if code in (-9, 137) or (code < 0 and not tail):
+        why = "macOS stopped it: the Mac ran out of memory (close other apps; low disk space makes this worse)"
+    elif free is not None and free < 0.5:
+        why = f"the disk is full ({free:.1f} GB free): ./studio clean --all"
+    elif any("No space left" in l for l in tail):
+        why = "the disk is full: ./studio clean --all"
+    else:
+        why = "; ".join(tail)[:300] or f"ffmpeg exit {code}"
+    raise StudioError(f"{what} failed: {why}")

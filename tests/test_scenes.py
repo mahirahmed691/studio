@@ -171,6 +171,39 @@ class Compositor(unittest.TestCase):
 
 
 @NEEDS
+class EncoderErrors(unittest.TestCase):
+    def test_ffmpegs_own_reason_is_kept(self):
+        from vstudio.util import encoder_done, encoder_write, pipe_encoder
+        from vstudio.util import StudioError
+        wr = pipe_encoder(["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "64x64", "-r", "24", "-i", "-", "-c:v", "no_such_codec",
+                           os.path.join(tempfile.mkdtemp(), "x.mp4")])
+        encoder_write(wr, b"\0" * 64 * 64 * 3)
+        with self.assertRaises(StudioError) as e:
+            encoder_done(wr, "scene encode")
+        self.assertIn("Encoder not found", str(e.exception))         # ffmpeg's words, not just "failed"
+
+    def test_killed_means_memory(self):
+        import signal
+        from vstudio.util import encoder_done, pipe_encoder
+        from vstudio.util import StudioError
+        wr = pipe_encoder(["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "64x64", "-r", "24", "-i", "-",
+                           os.path.join(tempfile.mkdtemp(), "x.mp4")])
+        os.kill(wr.pid, signal.SIGKILL)
+        with self.assertRaises(StudioError) as e:
+            encoder_done(wr, "scene encode")
+        self.assertIn("ran out of memory", str(e.exception))
+
+    def test_webp_photo_scene(self):
+        d = tempfile.mkdtemp()
+        img = np.zeros((500, 700, 4), np.uint8); img[100:450, 250:450] = (40, 40, 200, 255)
+        cv2.imwrite(os.path.join(d, "p.webp"), img, [cv2.IMWRITE_WEBP_QUALITY, 101])
+        cut, info = scenes.cutout(ROOT, os.path.join(d, "p.webp"))
+        self.assertEqual(info["by"], "png")                      # lossless webp keeps its transparency
+        out = scenes.composite(cut, plate(os.path.join(d, "bg.mp4"), d=1.0), os.path.join(d, "s.mp4"), 360, 640, 24, 1.0)
+        self.assertTrue(os.path.getsize(out) > 1000)
+
+
+@NEEDS
 class InTheRender(unittest.TestCase):
     def test_photos_become_scenes(self):
         d = tempfile.mkdtemp()

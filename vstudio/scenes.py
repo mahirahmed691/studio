@@ -19,7 +19,7 @@ import json
 import os
 import subprocess
 
-from .util import StudioError, file_key, hkey, probe
+from .util import StudioError, encoder_done, encoder_write, file_key, hkey, pipe_encoder, probe
 
 VERSION = 1
 
@@ -131,9 +131,8 @@ def composite(cut, plate, out, W=1080, H=1920, fps=30, seconds=5.0, place="groun
     shadow = _shadow(W, H, cx, bottom, bw, bh) if place == "ground" else None
     sig_bg = max(0.0, dof) * H / 260                         # depth of field on the plate (also hides its 480p)
     tmp = out + ".part.mp4"
-    wr = subprocess.Popen(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24",
-                           "-s", f"{W}x{H}", "-r", str(fps), "-i", "-", "-c:v", "libx264", "-crf", "15", "-preset", "veryfast",
-                           "-pix_fmt", "yuv420p", "-movflags", "+faststart", tmp], stdin=subprocess.PIPE)
+    wr = pipe_encoder(["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(fps), "-i", "-", "-c:v", "libx264",
+                       "-crf", "15", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-movflags", "+faststart", tmp])
     buf = first
     for i in range(n):
         if i:
@@ -170,11 +169,10 @@ def composite(cut, plate, out, W=1080, H=1920, fps=30, seconds=5.0, place="groun
                 glow = cv2.GaussianBlur(roi, (0, 0), max(4.0, k * 1.5))
                 s = 1 - (1 - s) * (1 - glow * edge * wrap * 2.2)
             f[Y0:Y1, X0:X1] = s * a + roi * (1 - a)
-        wr.stdin.write((np.clip(f, 0, 1) * 255 + 0.5).astype(np.uint8).tobytes())
+        if not encoder_write(wr, (np.clip(f, 0, 1) * 255 + 0.5).astype(np.uint8).tobytes()):
+            break
     rd.stdout.close(); rd.wait()
-    wr.stdin.close()
-    if wr.wait() != 0:
-        raise StudioError("scene encode failed")
+    encoder_done(wr, "scene encode", tmp)
     os.replace(tmp, out)
     if log:
         log.write(f"scene: {os.path.basename(out)} {W}x{H} {seconds:.1f}s place={place}")

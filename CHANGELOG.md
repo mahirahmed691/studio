@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.26.3
+
+- Scenes, studio backdrops and subject mattes now say *why* an encode failed instead of "scene encode failed": the Mac ran out of memory (macOS stopped ffmpeg), the disk is full, or ffmpeg's own error.
+
 ## 1.26.2
 
 - **Tunnel restarts no longer take the site down for minutes** (Cloudflare error 1033): the dashboard now stops its cloudflared when launchd stops it (it used to linger and keep routing the address to a dashboard that wasn't there), stops any such leftover before starting its own, retries in 3 s and never waits more than 20 s between tries (was up to a minute), and the log says *why* cloudflared stopped instead of just "exit 1".

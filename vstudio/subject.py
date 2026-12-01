@@ -17,7 +17,7 @@ import json
 import os
 import subprocess
 
-from .util import StudioError, file_key, hkey, probe
+from .util import StudioError, encoder_done, encoder_write, file_key, hkey, pipe_encoder, probe
 
 VERSION = 1
 MODELS = {   # name: (file, url, input side, mean, std)
@@ -202,9 +202,8 @@ def build(main, ctx, root, model="", log=None):
         samples[n - 1] = (seg(prev_frame) * 255).astype(np.uint8)
     frames = interpolate(samples, n, cuts)
     tmp = out + ".part.mkv"
-    wr = subprocess.Popen(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "gray",
-                           "-s", f"{mw}x{mh}", "-r", f"{fps:.5f}", "-i", "-", "-c:v", "ffv1", "-pix_fmt", "gray", tmp],
-                          stdin=subprocess.PIPE)
+    wr = pipe_encoder(["-f", "rawvideo", "-pix_fmt", "gray", "-s", f"{mw}x{mh}", "-r", f"{fps:.5f}", "-i", "-",
+                       "-c:v", "ffv1", "-pix_fmt", "gray", tmp])
     smooth = None
     cover, cy = [], []
     for j, m in enumerate(frames):
@@ -214,14 +213,13 @@ def build(main, ctx, root, model="", log=None):
         else:                                                # light temporal smoothing kills edge flicker
             smooth = smooth * 0.35 + m.astype(np.float32) * 0.65
         mm = smooth.clip(0, 255).astype(np.uint8)
-        wr.stdin.write(mm.tobytes())
+        if not encoder_write(wr, mm.tobytes()):
+            break
         rows = mm.astype(np.float32).mean(axis=1) / 255.0   # per-row coverage, kept small for the stats file
         cover.append([round(float(v), 3) for v in rows[:: max(1, mh // 64)]])
         tot = float(rows.sum())
         cy.append(round(float((rows * np.arange(mh)).sum() / tot / mh), 3) if tot > 0.5 else None)
-    wr.stdin.close()
-    if wr.wait() != 0:
-        raise StudioError("subject matte encode failed")
+    encoder_done(wr, "subject matte encode", tmp)
     os.replace(tmp, out)
     json.dump({"fps": fps, "frames": n, "cuts": cuts, "model": model, "rows": cover, "cy": cy},
               open(out[:-4] + ".json", "w"))

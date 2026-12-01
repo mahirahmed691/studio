@@ -19,7 +19,7 @@ import re
 import subprocess
 import time
 
-from .util import StudioError, hkey, ram_gb
+from .util import encoder_done, encoder_write, hkey, pipe_encoder, ram_gb
 
 GEN_DIR = ".gen"
 MODELS = {   # name: (model dir under models/, script, min RAM GB, min free GB, (portrait w, h), frames)
@@ -211,9 +211,9 @@ def backdrop(cache, accent="", w=540, h=960, seconds=5.0, fps=24, seed=0, log=No
     rng = np.random.default_rng(seed)
     phase = float(rng.uniform(0, 6.28))
     n = int(round(seconds * fps))
-    wr = subprocess.Popen(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24",
-                           "-s", f"{w}x{h}", "-r", str(fps), "-i", "-", "-c:v", "libx264", "-crf", "14", "-preset", "veryfast",
-                           "-pix_fmt", "yuv420p", out], stdin=subprocess.PIPE)
+    tmp = out + ".part.mp4"
+    wr = pipe_encoder(["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", str(fps), "-i", "-", "-c:v", "libx264",
+                       "-crf", "14", "-preset", "veryfast", "-pix_fmt", "yuv420p", tmp])
     for i in range(n):
         t = i / max(1, n - 1)
         lx = 0.5 + 0.18 * np.sin(phase + t * 1.6)            # the key light drifts across the wall
@@ -225,10 +225,10 @@ def backdrop(cache, accent="", w=540, h=960, seconds=5.0, fps=24, seed=0, log=No
         img = cv2.GaussianBlur(np.clip(img, 0, 1), (0, 0), 2.0)
         big = cv2.resize(img, (w, h), interpolation=cv2.INTER_CUBIC)
         big += rng.normal(0, 0.006, big.shape).astype(np.float32)        # a whisper of noise: no banding
-        wr.stdin.write((np.clip(big, 0, 1) * 255).astype(np.uint8).tobytes())
-    wr.stdin.close()
-    if wr.wait() != 0:
-        raise StudioError("backdrop encode failed")
+        if not encoder_write(wr, (np.clip(big, 0, 1) * 255).astype(np.uint8).tobytes()):
+            break
+    encoder_done(wr, "backdrop encode", tmp)
+    os.replace(tmp, out)
     if log:
         log.write(f"plate: backdrop in {accent or 'neutral'}")
     return out
