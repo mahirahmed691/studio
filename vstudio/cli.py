@@ -556,9 +556,13 @@ def cmd_render(args):
                                 fy = subject.focus_y(sst, subject.crop_frac(fmt))
                                 fy = brand.CROP_FOCUS if fy is None else fy
                                 ctx.log.write(f"{fmt} crop focus {fy}")
-                            fmain = formats.reframe(main, fmt, fctx, fy)
-                            finish.finish(fmain, fdst, v, words, brand, fctx, seed=v, music=music, intro=None,
-                                          sfx=sfx, gfx=gfx, punches=punches, arabic=ar_spans, emphasis=cap_emph)
+                            if brand.OUTRO == "off" and not brand.CAPTION_BEHIND:   # reframe inside the finish: one encode
+                                finish.finish(main, fdst, v, words, brand, fctx, seed=v, music=music, intro=None, sfx=sfx,
+                                              gfx=gfx, punches=punches, arabic=ar_spans, emphasis=cap_emph, reframe=(fmt, fy))
+                            else:                       # the end card / subject layer work from the reframed picture
+                                fmain = formats.reframe(main, fmt, fctx, fy)
+                                finish.finish(fmain, fdst, v, words, brand, fctx, seed=v, music=music, intro=None,
+                                              sfx=sfx, gfx=gfx, punches=punches, arabic=ar_spans, emphasis=cap_emph)
                             rec["formats"].append({"fmt": fmt, "file": os.path.basename(fdst), "use": formats.USE[fmt]})
                         except StudioError as e:
                             warn(f"v{v} {fmt} failed: {str(e).splitlines()[0]}")
@@ -1003,6 +1007,47 @@ def cmd_scene(args):
     ui.step("scene", f"{os.path.relpath(out)}  ·  background: {r['generator']}  ·  cut: {r.get('cut') or '?'}  ·  {time.time() - t0:.0f}s")
 
 
+def cmd_backup(args):
+    from . import backup
+    if args.restore:
+        try:
+            names = backup.restore(ROOT, os.path.abspath(os.path.expanduser(args.restore)), args.force)
+        except (ValueError, OSError) as e:
+            die(str(e))
+        ui.step("restored", f"{len(names)} file(s) — restart the dashboard: ./studio serve --tunnel --install")
+        return
+    r = backup.run(ROOT, args.folder)
+    ui.step("backup", f"{r['path']} · {r['files']} files · {r['bytes'] / 1e6:.1f} MB · keeping the last {backup.KEEP}")
+    ui.say(f"  [{ui.DIM}]· it holds your keys and sign-ins: keep that folder private. The dashboard now backs up there daily.[/]",
+           "  · it holds your keys and sign-ins: keep that folder private. The dashboard now backs up there daily.")
+
+
+def cmd_setup(args):
+    from . import setupcheck
+    st = setupcheck.status(ROOT)
+    if not args.name:
+        ui.step("disk", f"{st['free_gb']} GB free")
+        ui.table([("", "left", None), ("piece", "left", "bold"), ("adds", "left", None), ("size", "right", None), ("status", "left", ui.DIM)],
+                 [["✓" if it["done"] else ("·" if it["fits"] else "✗"), it["name"], it["what"],
+                   f"{it['gb']:.1f} GB" if it["gb"] else "—", it["status"]] for it in st["items"]])
+        todo = [it for it in st["items"] if not it["done"] and it["fits"]]
+        if todo:
+            ui.note("install one", [f"./studio setup {it['name']}" for it in todo])
+        return
+    it = next(i for i in st["items"] if i["name"] == args.name)
+    if it["done"]:
+        ui.step(it["name"], "already installed")
+        return
+    if not it["fits"]:
+        die(f"{it['name']}: {it['status']}" + ("  (./studio clean --all frees space)" if "fit" in it["status"] else ""))
+    ui.step(it["name"], f"installing: {it['what']} (~{it['gb']:.1f} GB)")
+    cmd = it["cmd"]
+    if cmd[0].startswith("./"):
+        cmd = [os.path.join(ROOT, cmd[0][2:]), *cmd[1:]]
+    os.chdir(ROOT)
+    os.execvp(cmd[0], cmd)
+
+
 def cmd_clean(args):
     from . import cleanup
     cap = args.cache_gb if args.cache_gb is not None else cleanup.CACHE_GB
@@ -1017,7 +1062,7 @@ def cmd_clean(args):
         on = it["kind"] in kinds
         rows.append([("✓ " if on else "· ") + cleanup.LABELS[it["kind"]], f"{it['bytes'] / 1e9:.2f} GB",
                      "to Trash" if it["action"] == "trash" else "delete", f"{it.get('brand', '')} {it.get('run', '')}".strip(), it["why"][:70]])
-    ui.table(["", "size", "", "what", "why"], rows)
+    ui.table([("", "left", "bold"), ("size", "right", None), ("", "left", None), ("what", "left", None), ("why", "left", ui.DIM)], rows)
     if not args.all and any(not it["auto"] for it in p["items"]):
         ui.say(f"  [{ui.DIM}]· = suggested only: ./studio clean --all includes them[/]", "  · = suggested only: ./studio clean --all includes them")
     if args.dry_run:
@@ -1031,7 +1076,7 @@ def cmd_clean(args):
 def cmd_sam(args):
     from . import productcut
     if args.action == "setup":
-        os.execv("/bin/bash", ["/bin/bash", os.path.join(ROOT, "setup-sam.sh")])
+        os.execv("/bin/bash", ["/bin/bash", os.path.join(ROOT, "setup-ml.sh"), "sam"])
     if args.action == "test":
         if not args.photo:
             die("usage: ./studio sam test <photo> <what to find>")
@@ -1053,8 +1098,7 @@ def cmd_sam(args):
 def cmd_generate(args):
     from . import generate
     if args.action == "setup":
-        script = os.path.join(ROOT, "setup-generate.sh")
-        os.execv("/bin/bash", ["/bin/bash", script, args.model])
+        os.execv("/bin/bash", ["/bin/bash", os.path.join(ROOT, "setup-ml.sh"), "gen5b" if args.model == "5b" else "gen"])
     st = generate.status(ROOT)
     if args.action == "test":
         if st["generator"] == "backdrop":
@@ -1579,11 +1623,9 @@ def cmd_doctor(args):
         check("numpy + Pillow", False, f"{sys.executable} -m pip install numpy pillow")
     tts = os.path.join(ROOT, ".venv-tts", "bin", "python")
     check("Kokoro voice (.venv-tts)", os.path.exists(tts), "./setup-voice.sh")
-    try:
-        import faster_whisper  # noqa
-        check("faster-whisper (for -v alignment)", True)
-    except ImportError:
-        check("faster-whisper (for -v alignment)", False, f"{sys.executable} -m pip install faster-whisper")
+    fw = subprocess.run([sys.executable, "-c", "import faster_whisper"], capture_output=True)   # own process: PyAV and
+    check("faster-whisper (for -v alignment)", fw.returncode == 0,                             # OpenCV in one process make
+          f"{sys.executable} -m pip install faster-whisper")                                    # macOS print objc warnings
     try:                                                   # Arabic captions (optional)
         sys.path.insert(0, os.path.join(ROOT, "tools"))
         import arabic_text
@@ -1635,7 +1677,15 @@ def cmd_doctor(args):
             vm = load_brand(ROOT, next(f[:-4] for f in sorted(os.listdir(os.path.join(ROOT, 'brands'))) if f.endswith('.env'))).VISION_MODEL
         except Exception:
             vm = "qwen3-vl:4b-instruct"
-        check(f"vision model {vm} (shot matching)", llm.has(vm), f"ollama pull {vm}")
+        from . import gemini as _gm
+        if llm.has(vm):
+            check(f"vision model {vm} (shot matching)", True)
+        elif _gm.enabled(ROOT):                      # Gemini watches your footage; the local one is for customers + backup
+            ui.say(f"  [{ui.WARN}]![/] vision model {vm}: optional with Gemini on (customers' renders, "
+                   f"and the backup when Gemini is down) → ollama pull {vm}",
+                   f"  ! vision model {vm}: optional with Gemini on → ollama pull {vm}")
+        else:
+            check(f"vision model {vm} (shot matching)", False, f"ollama pull {vm}")
     for f in ("Arial Bold.ttf", "Arial Black.ttf", "Georgia Bold.ttf"):
         p = f"/System/Library/Fonts/Supplemental/{f}"
         if sys.platform == "darwin":
@@ -1760,6 +1810,12 @@ def main(argv=None):
     sc.add_argument("--product", default=None, help="what to cut out in a busy photo, e.g. 'black cap' (SAM 3)")
     sc.add_argument("--pick", metavar="X,Y", help="where the product is, as fractions of the photo (a tap)")
     sc.add_argument("-o", "--out", help="output .mp4 (default: next to the photo)")
+    bk = sub.add_parser("backup", help="back up accounts, settings and brands to a folder (remembered; daily from the dashboard)")
+    bk.add_argument("folder", nargs="?", default="")
+    bk.add_argument("--restore", metavar="ZIP", help="put a backup back")
+    bk.add_argument("--force", action="store_true", help="with --restore: replace files that exist")
+    su = sub.add_parser("setup", help="every optional piece: what it adds, its size, whether it fits — or install one")
+    su.add_argument("name", nargs="?", choices=["voice", "vfx", "gemini", "vision", "sam", "gen", "gen5b"])
     cl = sub.add_parser("clean", help="free space: failed renders, temp files, cache over its cap (--all: finished drafts, old uploads too)")
     cl.add_argument("--all", action="store_true", help="also the suggested ones: drafts already made final, old unused uploads, old trash")
     cl.add_argument("--dry-run", action="store_true", help="show what would go, change nothing")
@@ -1851,6 +1907,6 @@ def main(argv=None):
                 "brands": cmd_brands, "doctor": cmd_doctor, "fonts": cmd_fonts, "looks": cmd_looks,
                 "init": cmd_init, "extras": cmd_extras, "users": cmd_users,
                 "storage": cmd_storage, "tunnel": cmd_tunnel, "signup": cmd_signup, "billing": cmd_billing, "google": cmd_google, "ai": cmd_ai,
-                "scene": cmd_scene, "generate": cmd_generate, "sam": cmd_sam, "clean": cmd_clean}[args.cmd](args)
+                "scene": cmd_scene, "generate": cmd_generate, "sam": cmd_sam, "clean": cmd_clean, "setup": cmd_setup, "backup": cmd_backup}[args.cmd](args)
     except KeyboardInterrupt:
         ui.error("stopped"); return 130

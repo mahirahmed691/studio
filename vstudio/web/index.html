@@ -80,6 +80,12 @@ h2{font-size:17px;margin:0 0 12px;font-weight:600}
 .empty b{display:block;color:var(--ink);font-size:16px;margin-bottom:6px}
 /* stats */
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:24px}
+details.more{border-top:1px solid var(--line);margin-top:6px;padding-top:4px}
+details.more>summary{cursor:pointer;list-style:none;padding:12px 0;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+details.more>summary::-webkit-details-marker{display:none}
+details.more>summary:before{content:"▸";color:var(--mute);transition:transform .15s;display:inline-block}
+details.more[open]>summary:before{transform:rotate(90deg)}
+@media(min-width:681px){#nvform>.row:last-child{position:sticky;bottom:0;z-index:5;background:var(--bg);padding:12px 0;margin-bottom:0;border-top:1px solid var(--line)}}
 .stat{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px}
 .stat b{font-size:26px;font-weight:600;display:block;letter-spacing:-.4px}.stat span{color:var(--mute);font-size:12.5px}
 /* live strip */
@@ -356,7 +362,8 @@ body:not(.customer) .cust-only{display:none!important}
   .opts{display:grid;grid-template-columns:1fr 1fr;gap:8px}.opt{min-width:0}
   .form>.row:last-child{position:sticky;bottom:calc(72px + env(safe-area-inset-bottom));z-index:5;background:var(--bg);padding:10px 0;margin:0;border-top:1px solid var(--line)}
   .form>.row:last-child .btn.gold{flex:1;min-height:48px;font-size:15px}
-  .form>.row:last-child #cmd{display:none}
+  .form>.row:last-child #cmd,.form>.row:last-child #savep{display:none}
+  .form>.row:last-child{flex-wrap:nowrap;gap:8px}
   .gallery{grid-template-columns:1fr 1fr;gap:10px}
   .toast{left:12px;right:12px;bottom:calc(80px + env(safe-area-inset-bottom))}
   .paywall{place-items:end center;padding:0}.paywall>div{border-radius:14px 14px 0 0;padding:24px 20px calc(24px + env(safe-area-inset-bottom))}
@@ -364,7 +371,8 @@ body:not(.customer) .cust-only{display:none!important}
 @media(max-width:600px){
   h1{font-size:21px}.top{flex-wrap:wrap;gap:12px}.top h1:after{width:.45em}
   .seg{max-width:100%;overflow-x:auto;scrollbar-width:none}.seg::-webkit-scrollbar{display:none}
-  .stats{grid-template-columns:1fr 1fr;gap:10px}.stat b{font-size:22px}
+  .stats{grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:16px}.stat{padding:10px 8px}.stat b{font-size:19px}
+  .stat span{font-size:8.5px;letter-spacing:.4px;line-height:1.25;display:block}
   .gallery{grid-template-columns:1fr 1fr;gap:10px}
   .detail,.two{grid-template-columns:1fr}
   .toast{left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom))}
@@ -563,31 +571,35 @@ async function scenesPage() {
   const S = {upload: null, name: "", point: null, brand: "", product: "", place: "ground", backdrop: false, cut: null};
   const genTxt = info.generator === "backdrop" ? "studio backdrop in the brand colour (./studio generate setup adds the video model)" : info.generator;
   main.innerHTML = `<div class="top"><div><h1><span class="serif">Scenes</span></h1>
-      <div class="sub">Your product, cut out of a photo, in a moving scene · background: ${esc(genTxt)}</div></div></div>
+      <div class="sub">Your product, cut out of a photo, in a moving scene</div></div></div>
     <div class="grid">
       <div class="card"><h2>1 · Photo</h2>
         <div class="drop" id="sdrop" role="button" tabindex="0">Tap to choose a product photo, or drop it here</div>
         <input type="file" id="spick" accept="image/*,.heic" hidden>
         <div class="row" style="gap:10px;flex-wrap:wrap;margin-top:12px">
-          <label class="small muted">Brand <select id="sbrand"><option value="">none</option>${info.brands.map(b => `<option value="${esc(b.name)}">${esc(b.name)}</option>`).join("")}</select></label>
-          <label class="small muted" style="flex:1;min-width:200px">What's the product? <input id="sprod" placeholder="e.g. black cap, chocolate cake" maxlength="60" style="width:100%"></label>
+          <label class="small muted">Brand <select class="in" id="sbrand" style="width:auto"><option value="">none</option>${info.brands.map(b => `<option value="${esc(b.name)}">${esc(b.name)}</option>`).join("")}</select></label>
+          <label class="small muted" style="flex:1;min-width:200px">What's the product? <input class="in" id="sprod" placeholder="e.g. black cap, chocolate cake" maxlength="60" style="width:100%"></label>
           <button class="btn sm" id="sfind" disabled>Find it</button></div>
-        <div class="small faint" style="margin-top:6px">${info.sam3 ? "Naming it finds it even in a busy photo (SAM 3)." : "Without SAM 3 (./studio sam setup) it takes the most eye-catching thing; a tap still picks the right part."}</div>
+        <div class="small faint" style="margin-top:6px">${info.sam3 ? "Naming it finds it even in a busy photo (SAM 3)." : "Without SAM 3 (./studio setup sam) it takes the most eye-catching thing; a tap still picks the right part."}</div>
         <div id="scut" style="margin-top:14px"></div></div>
       <div class="card"><h2>2 · Scene</h2>
-        <label class="small muted">The place <input id="sprompt" placeholder="e.g. rainy neon street at night (empty = the AI picks)" maxlength="200" style="width:100%"></label>
+        <label class="small muted">The place <input class="in" id="sprompt" placeholder="e.g. rainy neon street at night (empty = the AI picks)" maxlength="200" style="width:100%"></label>
         <div class="row" style="gap:14px;flex-wrap:wrap;margin-top:12px">
           <div><div class="small muted">Product</div><div class="seg" id="splace"><button data-v="ground" class="on">on the floor</button><button data-v="float">floating</button></div></div>
           <label class="switch small" style="align-self:end"><input type="checkbox" id="sback"><i></i>Studio backdrop (quick, no video model)</label></div>
         <div class="row" style="margin-top:16px"><button class="btn gold" id="smake" disabled>Make scene ▸</button>
-          <span class="small faint">${info.generator === "backdrop" ? "about a minute" : "a few minutes on an 8 GB Mac"}</span></div></div>
+          <span class="small faint">${info.generator === "backdrop" ? "about a minute · background: a lit studio set in the brand colour (./studio setup gen adds the video model)" : "a few minutes on an 8 GB Mac · background: " + esc(info.generator)}</span></div></div>
     </div>
     <h2 style="margin-top:24px">Made</h2>
     <div class="grid" id="slist">${info.scenes.length ? info.scenes.map(sc => `<div class="card"><video src="${esc(sc.url)}" controls playsinline preload="metadata" style="width:100%;border-radius:10px;background:#000;max-height:420px"></video>
         <div class="small muted" style="margin-top:8px">${esc(sc.photo)}${sc.product ? " · " + esc(sc.product) : ""} · ${esc(sc.generator)}${sc.cut ? " · cut by " + esc(sc.cut) : ""}</div>
         ${sc.prompt ? `<div class="small faint" title="${esc(sc.prompt)}">${esc(sc.prompt.slice(0, 110))}${sc.prompt.length > 110 ? "…" : ""}</div>` : ""}
-        <div class="row" style="margin-top:8px"><a class="btn sm" href="${esc(sc.url)}" download>download</a><span class="small faint">${esc(sc.created)}</span></div></div>`).join("")
-      : `<div class="small muted">Nothing yet. Scenes you make show here; drop them into a clips folder (or New video) to use them in an edit.</div>`}</div>`;
+        <div class="row" style="margin-top:8px"><button class="btn sm gold" data-use="${esc(sc.file)}">Use in a video</button><a class="btn sm" href="${esc(sc.url)}" download>download</a><span class="small faint">${esc(sc.created)}</span></div></div>`).join("")
+      : `<div class="small muted">Nothing yet. Finished scenes show here, each with a <b>Use in a video</b> button.</div>`}</div>`;
+  $$("[data-use]").forEach(b => b.onclick = async () => {
+    try { const r = await api(`/api/scenes/${encodeURIComponent(b.dataset.use)}/use`, {method: "POST"});
+      location.hash = `#/new?upload=${r.session}`; toast("Scene added: add your other clips, then render"); }
+    catch (e) { toast(e.message, true); } });
   const ready = () => { $("#sfind").disabled = !S.name; $("#smake").disabled = !(S.cut && S.cut.ok); };
   const showCut = r => {
     S.cut = r; ready();
@@ -761,6 +773,8 @@ function library() {
 }
 
 // ───────────────────────────────────── new video
+const PRESET_KEYS = ["kind", "vibe", "length", "voiceover", "caption_look", "msrc", "mstart", "brand", "count", "draft", "formats", "lang", "sfx",
+  "captions", "candidates", "look", "vfx", "no_intro", "no_outro", "no_direct", "no_vision", "scenes", "scene_product", "scene_prompt"];
 function newVideo() {
   let fromGuide = null; try { fromGuide = sessionStorage.getItem("studio.guide.brand"); } catch (e) {}
   const RB = realBrands();
@@ -768,14 +782,20 @@ function newVideo() {
              vibe: read("studio.vibe", "chill"), length: +read("studio.length", "20"), voiceover: false, caption_look: "",
              msrc: "auto", track: "", mstart: "auto",
              brand: fromGuide && RB.includes(fromGuide) ? fromGuide : RB.includes("honey") ? "honey" : RB[0], count: 3, draft: read("studio.draft", "1") === "1", formats: [], lang: "", sfx: "", captions: "",
-             candidates: 8, look: "", vfx: "", clips: localStorage.getItem("studio.clips") || "", upload: null, script: "", no_intro: false, no_outro: false, no_direct: false, no_vision: false};
+             candidates: 8, look: "", vfx: "", clips: localStorage.getItem("studio.clips") || "", upload: null, script: "", no_intro: false, no_outro: false, no_direct: false, no_vision: false,
+             scenes: false, scene_product: "", scene_prompt: ""};
+  try { const p = JSON.parse(sessionStorage.getItem("studio.preset") || "null"); sessionStorage.removeItem("studio.preset");
+    if (p && typeof p === "object") { for (const k of PRESET_KEYS) if (k in p) F[k] = p[k]; if (p.brand && !RB.includes(p.brand)) F.brand = RB[0]; } } catch (e) {}
+  const preUpload = /^[a-f0-9]{12}$/.test(HQ.get("upload") || "") ? HQ.get("upload") : null;
+  if (preUpload) { F.upload = preUpload; F.clips = ""; }
   const opt = (k, v, title, sub) => `<div class="opt ${F[k] === v ? "on" : ""}" data-k="${k}" data-v="${esc(v)}"><b>${title}</b>${sub ? `<span>${sub}</span>` : ""}</div>`;
   main.innerHTML = `
     <div class="top"><div><h1><span class="serif">New video</span></h1><div class="sub" id="nvsub"></div></div></div>
     ${planBanner()}
+    <div class="row team-only" id="presets" style="gap:6px;flex-wrap:wrap;margin:-4px 0 14px" hidden></div>
     <div class="seg" id="kind" style="margin-bottom:16px"><button data-k="ad">Brand ad</button><button data-k="edit">Just an edit</button></div>
     ${fromGuide ? `<div class="live" style="cursor:default;margin-bottom:18px"><b>step 2 of 2</b><span class="muted">Add a few clips of your product (10–30 seconds each is plenty), then press Render. Your first draft takes a few minutes.</span></div>` : ""}
-    <div class="form">
+    <div class="form" id="nvform">
       <div class="sect" id="s-brand"><h3>1 · Brand</h3>${RB.length ? `<div class="opts" id="brands">${RB.map(b => opt("brand", b, cap(b), "")).join("")}</div>`
         : `<div class="small muted">No brand yet. <a href="#/welcome">Set one up</a> (about a minute), or switch to <b>Just an edit</b> above.</div>`}</div>
       <div class="sect" id="s-vibe"><h3>1 · Vibe</h3>
@@ -801,8 +821,9 @@ function newVideo() {
           <label class="switch" style="margin-left:20px"><input type="checkbox" id="draft" ${F.draft ? "checked" : ""}><i></i>Draft (fast 540p preview — make it final later in one click)</label></div>
         <div class="field"><label>Formats <span class="faint small">· 9:16 is always made</span></label><div class="opts" id="fmts">
           ${[["4:5", "Instagram feed"], ["1:1", "square · ads"], ["16:9", "YouTube · web"]].map(([f, s]) => `<div class="opt" data-f="${f}"><b>${f}</b><span>${s}</span></div>`).join("")}</div></div>
-        <div class="field"><label>Captions</label><div class="opts">${opt("lang", "", "Brand default", "")}${opt("lang", "en", "English", "")}${opt("lang", "en+ar", "English + عربي", "Arabic line under")}${opt("lang", "ar", "عربي only", "")}</div></div>
         <div class="field"><label>Captions <span class="faint small">· auto picks the look for the content and feel</span></label><div class="opts">${opt("caption_look", "", "Auto", "picked for this video")}${[["editorial", "Editorial", "soft serif"], ["pop", "Pop", "big, bold"], ["karaoke", "Karaoke", "words light up"], ["boxed", "Boxed", "on a box"], ["cinematic", "Cinematic", "thin, spaced"], ["story", "Story", "word by word"], ["impact", "Impact", "huge words"], ["behind", "Behind", "words behind the subject"]].map(([k, t, d]) => opt("caption_look", k, t, d)).join("")}${opt("captions", "off", "Off", "no captions")}</div></div>
+        <div class="field"><label>Caption language</label><div class="opts">${opt("lang", "", "Brand default", "")}${opt("lang", "en", "English", "")}${opt("lang", "en+ar", "English + عربي", "Arabic line under")}${opt("lang", "ar", "عربي only", "")}</div></div>
+        <details class="more" id="moreopts" ${read("studio.more", "") === "1" ? "open" : ""}><summary><b>More options</b> <span class="small faint" id="moresum"></span></summary>
         <div class="field"><label>Look <span class="faint small">· grade, glow, lens and light together</span></label><div class="opts">${opt("look", "", "Brand default", "")}${opt("look", "golden", "Golden", "warm, glowing, amber flare")}${opt("look", "clean-luxe", "Clean luxe", "crisp, restrained")}${opt("look", "noir", "Noir", "black & white, hard light")}${opt("look", "film", "Film", "grain, lens character")}</div></div>
         <div class="field"><label>Cinematic effects <span class="faint small">· depth camera moves, focus pulls, relight, lens, transitions</span></label><div class="opts">${opt("vfx", "", "Brand default", "")}${opt("vfx", "auto", "Auto", "when the depth model is installed")}${opt("vfx", "on", "On", "always")}${opt("vfx", "off", "Off", "plain edit")}</div></div>
         <div class="field" id="musicf"><label>Music</label>
@@ -810,14 +831,15 @@ function newVideo() {
           <div id="mtrack" hidden style="margin-top:10px"></div>
           <div class="small faint" id="mnote" style="margin-top:6px"></div></div>
         ${ME.role !== "customer" ? `<div class="field"><label>Scenes <span class="faint small">· photos become moving shots: your product cut out, in a generated background</span></label>
-          <label class="switch small"><input type="checkbox" data-sw="scenes"><i></i>Turn photos into scenes</label>
-          <input id="scenepr" placeholder="the product, e.g. black cap (finds it in busy photos)" style="margin-top:8px;width:100%" maxlength="60">
-          <input id="scenep" placeholder="the place, e.g. rainy neon street at night (empty = AI picks)" style="margin-top:8px;width:100%" maxlength="200">
-          <div class="small faint" style="margin-top:6px">A few minutes per photo on an 8 GB Mac. Without the video model (./studio generate setup) the background is a lit studio set in your brand colour.</div></div>` : ""}
+          <label class="switch small"><input type="checkbox" data-sw="scenes" ${F.scenes ? "checked" : ""}><i></i>Turn photos into scenes</label>
+          <input class="in" id="scenepr" value="${esc(F.scene_product)}" placeholder="the product, e.g. black cap (finds it in busy photos)" style="margin-top:8px;width:100%" maxlength="60">
+          <input class="in" id="scenep" value="${esc(F.scene_prompt)}" placeholder="the place, e.g. rainy neon street at night (empty = AI picks)" style="margin-top:8px;width:100%" maxlength="200">
+          <div class="small faint" style="margin-top:6px">A few minutes per photo on an 8 GB Mac. Without the video model (./studio setup gen) the background is a lit studio set in your brand colour.</div></div>` : ""}
         <div class="field"><label>Sound design</label><div class="opts">${opt("sfx", "", "Brand default", "")}${opt("sfx", "subtle", "Subtle", "big moments only")}${opt("sfx", "balanced", "Balanced", "")}${opt("sfx", "full", "Full", "everything")}${opt("sfx", "off", "Off", "")}</div></div>
-        <div class="row">${[["no_intro", "Skip logo intro"], ["no_outro", "Skip end card"], ["no_direct", "Skip AI director"], ["no_vision", "No vision matching"]].map(([k, t]) => `<label class="switch small"><input type="checkbox" data-sw="${k}"><i></i>${t}</label>`).join("")}</div>
+        <div class="row">${[["no_intro", "Skip logo intro"], ["no_outro", "Skip end card"], ["no_direct", "Skip AI director"], ["no_vision", "No vision matching"]].map(([k, t]) => `<label class="switch small"><input type="checkbox" data-sw="${k}" ${F[k] ? "checked" : ""}><i></i>${t}</label>`).join("")}</div>
+        </details>
       </div>
-      <div class="row"><button class="btn gold" id="go">Render ▸</button><span class="chip" id="eta" hidden></span><span class="small faint" id="cmd"></span></div>
+      <div class="row"><button class="btn gold" id="go">Render ▸</button><button class="btn team-only" id="savep" title="Remember these choices as a one-tap preset">Save as preset</button><span class="chip" id="eta" hidden></span><span class="small faint" id="cmd"></span></div>
     </div>`;
   F.mode = "ai";
   const sync = () => {
@@ -839,6 +861,14 @@ function newVideo() {
     const parts = ["./studio render", ed ? `(my edits · ${F.vibe})` : F.brand, F.drive ? "(from Google Drive)" : F.upload ? "(uploaded clips)" : (F.clips || "<clips>"), "-n", F.count];
     if (F.draft) parts.push("--draft"); if (F.formats.length) parts.push("--formats", F.formats.join(","));
     if (F.lang) parts.push("--lang", F.lang); if (F.look) parts.push("--look", F.look); if (F.vfx) parts.push("--vfx", F.vfx); if (F.sfx) parts.push("--sfx", F.sfx); if (F.captions) parts.push("-c", F.captions);
+    const ms = [F.look && `look: ${F.look}`, F.vfx && `effects: ${F.vfx}`, F.msrc !== "auto" && `music: ${{score: "original score", library: "free library", track: "my track", none: "none"}[F.msrc] || F.msrc}`,
+      F.scenes && "scenes on", F.sfx && `sound: ${F.sfx}`, ...["no_intro", "no_outro", "no_direct", "no_vision"].filter(k => F[k]).map(k => k.replace("no_", "no ").replace("direct", "director"))].filter(Boolean);
+    if ($("#moresum")) $("#moresum").textContent = ms.length ? "· " + ms.join(" · ") : "· look, effects, music, scenes, sound: as the brand sets them";
+    if (F.caption_look) parts.push("--caption-look", F.caption_look);
+    if (F.msrc && F.msrc !== "auto") parts.push("--set", `MUSIC_SOURCE=${F.msrc}`);
+    if (F.kind === "edit") parts.push("--voice-engine", F.voiceover ? "kokoro" : "none");
+    if (F.scenes) { parts.push("--scenes"); const sp = ($("#scenepr") || {}).value; if (sp) parts.push("--scene-product", JSON.stringify(sp)); }
+    for (const k of ["no_intro", "no_outro", "no_direct", "no_vision"]) if (F[k]) parts.push("--" + k.replace("_", "-"));
     if (F.mode === "ai") parts.push("--candidates", F.candidates);
     $("#cmd").textContent = parts.join(" ");
     // estimate from your own recent runs: same brand + draft/final first, then any brand
@@ -861,7 +891,7 @@ function newVideo() {
   $("#draft").onchange = e => { F.draft = e.target.checked; store("studio.draft", F.draft ? "1" : "0"); sync(); };
   $("#cand").oninput = e => { F.candidates = +e.target.value; $("#candv").textContent = F.candidates; sync(); };
   $("#clips").oninput = e => { F.clips = e.target.value; F.upload = null; sync(); };
-  $$("[data-sw]").forEach(s => s.onchange = () => F[s.dataset.sw] = s.checked);
+  $$("[data-sw]").forEach(s => s.onchange = () => { F[s.dataset.sw] = s.checked; sync(); });
   const drop = $("#drop");
   ["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
   ["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
@@ -910,6 +940,29 @@ function newVideo() {
       else toast("Queued — watch it in Activity"); }
     catch (err) { if (!err.quiet) toast(err.message, true); $("#go").disabled = false; }
   };
+  if (preUpload && $("#files")) $("#files").innerHTML = `<span class="chip">from Scenes: ready to use</span>`;
+  const presetBar = async () => {
+    const el = $("#presets"); if (!el || ME.role === "customer") return;
+    let r; try { r = await api("/api/presets"); } catch (e) { return; }
+    el.hidden = !r.presets.length;
+    el.innerHTML = r.presets.length ? `<span class="small muted" style="align-self:center">Presets</span>` + r.presets.map(p =>
+      `<span class="chip" style="cursor:pointer;display:inline-flex;gap:6px;align-items:center" data-p="${esc(p.name)}" title="Use these choices">${esc(p.name)}<b data-del="${esc(p.name)}" title="Delete preset" style="opacity:.55">×</b></span>`).join("") : "";
+    $$("[data-p]", el).forEach(c => c.onclick = async e => {
+      const name = c.dataset.p;
+      if (e.target.dataset.del) { if (!confirm(`Delete the preset “${name}”?`)) return;
+        await api(`/api/presets/${encodeURIComponent(name)}/delete`, {method: "POST"}); return presetBar(); }
+      const p = r.presets.find(x => x.name === name);
+      try { sessionStorage.setItem("studio.preset", JSON.stringify(p.form)); } catch (err) {}
+      toast(`Preset: ${name}`); route(); });
+  };
+  presetBar();
+  if ($("#moreopts")) $("#moreopts").ontoggle = e => store("studio.more", e.target.open ? "1" : "");
+  if ($("#savep")) $("#savep").onclick = async () => {
+    const name = (prompt("Name this preset (e.g. “Voir Noir drop”):") || "").trim(); if (!name) return;
+    const form = {}; for (const k of PRESET_KEYS) form[k] = F[k];
+    form.scene_product = ($("#scenepr") || {}).value || ""; form.scene_prompt = ($("#scenep") || {}).value || "";
+    try { await api("/api/presets", {method: "POST", body: {name, form}}); toast(`Saved “${name}”: one tap next time`); presetBar(); }
+    catch (e) { toast(e.message, true); } };
   musicPicker(F, sync);
   if (fromGuide) { F.count = 1; F.draft = true; $$("#cnt button").forEach(b => b.classList.toggle("on", +b.dataset.n === 1));
     if ($("#draft")) $("#draft").checked = true; try { sessionStorage.removeItem("studio.guide.brand"); } catch (e) {} }
@@ -955,7 +1008,7 @@ async function activity() {
           const runId = r.out_dir ? r.out_dir.split("/").slice(-1)[0] : null;
           return `<div class="job"><div class="head"><span class="chip ${ok ? "ok" : j.state === "cancelled" ? "" : "bad"}">${esc(j.state)}</span><b>${esc(j.title)}</b>
             <span class="faint small">${ago(j.ended || j.created)}${j.started && j.ended ? " · took " + dur(j.ended - j.started) : ""}</span>
-            <span style="margin-left:auto;display:flex;gap:6px">${ok && runId ? `<a class="btn sm" href="#/run/${encodeURIComponent(j.brand)}/${encodeURIComponent(runId)}">Open</a>` : ""}
+            <span style="margin-left:auto;display:flex;gap:6px">${ok && runId ? `<a class="btn sm" href="#/run/${encodeURIComponent(j.brand)}/${encodeURIComponent(runId)}">Open</a>` : ""}${ok && j.kind === "scene" ? `<a class="btn sm" href="#/scenes">Open</a>` : ""}
             ${!ok ? `<button class="btn sm" onclick="retryJob('${j.id}')">Retry</button>` : ""}${ok && runId && /-draft$/.test(runId) ? `<button class="btn sm gold" onclick="makeFinal('${esc(j.brand)}','${esc(runId)}')">Make final</button>` : ""}<button class="btn sm ghost" onclick="showLog('${j.id}')">Log</button></span></div>
             ${j.error ? `<div class="small" style="color:var(--bad);margin-top:8px">${esc(j.error)}</div>` : ""}<pre class="log" id="log-${j.id}" hidden></pre></div>`; }).join("")
           : `<div class="faint small">No renders from the dashboard yet.</div>`}

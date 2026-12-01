@@ -353,7 +353,8 @@ class Studio:
         threading.Thread(target=self._daily_cleanup, daemon=True).start()
 
     def _daily_cleanup(self):
-        """Failed renders to the Trash, temp files and cache over its cap deleted: a minute after start, then daily."""
+        """Failed renders to the Trash, temp files and cache over its cap deleted, and the daily backup (when a backup
+        folder is set): a minute after start, then daily."""
         from . import cleanup
         time.sleep(60)
         while True:
@@ -361,6 +362,9 @@ class Studio:
                 if not any(j.get("state") == "running" for j in self.jobs.all()):
                     cleanup.apply(self.root, cleanup.AUTO)
                     trash.purge(self.root, trash.KEEP_DAYS)
+                from . import backup
+                if backup.due(self.root):
+                    backup.run(self.root)
             except Exception:                                  # noqa: BLE001 — housekeeping never takes the dashboard down
                 pass
             time.sleep(24 * 3600)
@@ -926,6 +930,45 @@ class Studio:
             argv += ["--pick", f"{pt[0]},{pt[1]}"]
         return self.jobs.submit("scene", brand or "scenes", argv, f"Scene · {os.path.basename(photo)}", {"scene": out})
 
+    def scene_to_upload(self, name):
+        """A finished scene → a fresh upload session, so New video opens with it in the clips."""
+        if not re.fullmatch(r"scene-[\w-]{4,60}\.mp4", name or ""):
+            raise KeyError(name)
+        src = os.path.join(self.root, ".studio", "scenes", name)
+        if not os.path.isfile(src):
+            raise KeyError(name)
+        sid = uuid.uuid4().hex[:12]
+        d = storage.session_dir(self.root, sid)
+        shutil.copyfile(src, os.path.join(d, name))
+        return {"session": sid}
+
+    # ── presets: New video choices, one tap
+    def presets(self):
+        return (_read_json(os.path.join(self.root, ".studio", "presets.json")) or {}).get("presets", [])
+
+    def _write_presets(self, ps):
+        p = os.path.join(self.root, ".studio", "presets.json")
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p + ".tmp", "w") as f:
+            json.dump({"presets": ps}, f, indent=1)
+        os.replace(p + ".tmp", p)
+
+    def save_preset(self, name, form):
+        name = re.sub(r"\s+", " ", str(name or "")).strip()[:40]
+        if not name:
+            raise ValueError("give the preset a name")
+        if not isinstance(form, dict):
+            raise ValueError("nothing to save")
+        keep = {k: v for k, v in form.items() if isinstance(k, str) and len(k) < 30
+                and isinstance(v, (str, int, float, bool, list)) and len(json.dumps(v)) < 400}
+        ps = [p for p in self.presets() if p.get("name") != name] + [{"name": name, "form": keep}]
+        self._write_presets(ps[-20:])
+        return {"presets": ps[-20:]}
+
+    def delete_preset(self, name):
+        self._write_presets([p for p in self.presets() if p.get("name") != name])
+        return {"presets": self.presets()}
+
     def scenes_list(self):
         d = os.path.join(self.root, ".studio", "scenes")
         out = []
@@ -1458,6 +1501,7 @@ class Handler(BaseHTTPRequestHandler):
                            if not __import__("vstudio.gemini", fromlist=["x"]).settings(self.studio.root)["customers"] else
                            "Studio uses Google's Gemini AI to watch small, low-resolution copies of the clips you choose, pick "
                            "the best moments and write captions. Those copies are sent to Google only for that purpose."),
+                    "byline": str(site.get("company") or "studio") + ("" if str(site.get("company") or "studio").lower() == "studio" else " · studio"),
                     "updated": str(site.get("privacy_updated") or time.strftime("%d %B %Y", time.localtime(os.path.getmtime(os.path.join(web, "privacy.html")))))}
             for k, v in fill.items():
                 page = page.replace("{{" + k + "}}", html_escape(v))
@@ -1861,6 +1905,8 @@ class Handler(BaseHTTPRequestHandler):
                                         "looks": sorted(extras.looks(S.root))})
             if a == ["storage"]:
                 return self._send(200, storage.status(S.root))
+            if a == ["presets"]:
+                return self._send(200, {"presets": S.presets()})
             if a == ["cleanup"]:
                 from . import cleanup
                 p = cleanup.plan(S.root)
@@ -1963,6 +2009,13 @@ class Handler(BaseHTTPRequestHandler):
                 r = cleanup.apply(S.root, kinds)
                 r["free_gb"] = round(cleanup.free_gb(S.root), 2)
                 return self._send(200, r)
+            if a[:1] == ["scenes"] and len(a) == 3 and a[2] == "use":
+                return self._send(200, S.scene_to_upload(a[1]))
+            if a == ["presets"]:
+                b = self._body()
+                return self._send(200, S.save_preset(b.get("name"), b.get("form")))
+            if a[:1] == ["presets"] and len(a) == 3 and a[2] == "delete":
+                return self._send(200, S.delete_preset(unquote(a[1])))
             if a == ["scene", "cut"]:
                 return self._send(200, S.scene_cut(self._body()))
             if a == ["scene"]:

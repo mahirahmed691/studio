@@ -82,9 +82,11 @@ class Runner(unittest.TestCase):
             "assert '--fast' in a and '--prompt' in a\n"
             "subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', f'testsrc=s={w}x{h}:r=16:d=2',\n"
             "                '-pix_fmt', 'yuv420p', out], check=True)\n"))
-        vb = os.path.join(self.root, generate.VENV, "bin")
+        vb = os.path.join(self.root, ".venv-ml", "bin")
         os.makedirs(vb, exist_ok=True)
-        os.symlink(sys.executable, os.path.join(vb, "python"))
+        os.makedirs(os.path.join(self.root, ".venv-ml", "lib", "python3.12", "site-packages", "fastvideo"), exist_ok=True)
+        if not os.path.exists(os.path.join(vb, "python")):
+            os.symlink(sys.executable, os.path.join(vb, "python"))
 
     def test_nothing_installed_is_backdrop(self):
         self.assertEqual(generate.pick(self.root)[0], "backdrop")

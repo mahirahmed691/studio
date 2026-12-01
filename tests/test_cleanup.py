@@ -50,6 +50,27 @@ class Rules(unittest.TestCase):
         os.makedirs(os.path.join(self.root, "output"))
         p = mock.patch.object(cleanup, "free_gb", return_value=50.0)
         p.start(); self.addCleanup(p.stop)
+        t = mock.patch.object(cleanup, "tool_caches", return_value=[])
+        t.start(); self.addCleanup(t.stop)
+
+    def test_installer_caches_are_suggested(self):
+        c = os.path.join(self.root, "pipcache")
+        touch(os.path.join(c, "wheel.whl"), size=60_000_000)
+        with mock.patch.object(cleanup, "tool_caches", return_value=[(c, "pip's download cache")]):
+            p = cleanup.plan(self.root)
+            self.assertEqual([(i["kind"], i["auto"]) for i in p["items"]], [("downloads", False)])
+            cleanup.apply(self.root, ("downloads",))
+        self.assertFalse(os.path.exists(c))
+
+    def test_old_env_is_a_duplicate_once_shared_has_it(self):
+        for env in (".venv-ml", ".venv-sam"):
+            os.makedirs(os.path.join(self.root, env, "bin"))
+            os.makedirs(os.path.join(self.root, env, "lib", "python3.12", "site-packages", "mlx_vlm"))
+            open(os.path.join(self.root, env, "bin", "python"), "w").write("")
+        mock.patch.stopall()                                   # the real tool_caches, with an empty home folder
+        with mock.patch("os.path.expanduser", return_value=os.path.join(self.root, "nohome")):
+            found = [w for _, w in cleanup.tool_caches(self.root)]
+        self.assertEqual(found, ["old .venv-sam: the shared .venv-ml has it now"])
 
     def kinds(self, p):
         return sorted((i["kind"], i.get("run", "")) for i in p["items"])
@@ -121,6 +142,8 @@ class Applying(unittest.TestCase):
         self.root = tempfile.mkdtemp()
         p = mock.patch.object(cleanup, "free_gb", return_value=50.0)
         p.start(); self.addCleanup(p.stop)
+        t = mock.patch.object(cleanup, "tool_caches", return_value=[])
+        t.start(); self.addCleanup(t.stop)
 
     def test_auto_trashes_failed_and_it_restores(self):
         rd = run(self.root, "honey", "20261101-100000", [{"variation": "v1", "error": "boom"}])

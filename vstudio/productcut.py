@@ -8,7 +8,7 @@
 Sanity checks keep a wrong cut-out out of a video: nothing found, or implausibly small or huge, and the photo stays
 a photo, with the reason.
 
-SAM 3 runs in its own environment (.venv-sam, `./studio sam setup`) as a short-lived worker (tools/sam3_cut.py),
+SAM 3 runs in the shared Mac AI environment (.venv-ml, `./studio setup sam`; see mlenv.py) as a short-lived worker (tools/sam3_cut.py),
 so the model only uses memory while it works. Results are cached per photo, product and tap.
 """
 import json
@@ -18,15 +18,14 @@ import subprocess
 
 from .util import StudioError, file_key, hkey
 
-VENV = ".venv-sam"
 MODEL_DIR = os.path.join("models", "sam3-8bit")
 MIN_AREA, MAX_AREA = 0.004, 0.92                             # share of the photo a product can plausibly cover
 TIMEOUT = 300
 
 
 def sam_python(root):
-    p = os.path.join(root, VENV, "bin", "python")
-    return p if os.path.isfile(p) else ""
+    from . import mlenv
+    return mlenv.python_for(root, "mlx_vlm")
 
 
 def sam_ready(root):

@@ -71,8 +71,9 @@ def sam_root():
     open(os.path.join(d, "tools", "sam3_cut.py"), "w").write(FAKE_WORKER)
     os.makedirs(os.path.join(d, productcut.MODEL_DIR))
     open(os.path.join(d, productcut.MODEL_DIR, "model.safetensors"), "w").write("x")
-    os.makedirs(os.path.join(d, productcut.VENV, "bin"))
-    os.symlink(sys.executable, os.path.join(d, productcut.VENV, "bin", "python"))
+    os.makedirs(os.path.join(d, ".venv-ml", "bin"))
+    os.makedirs(os.path.join(d, ".venv-ml", "lib", "python3.12", "site-packages", "mlx_vlm"))
+    os.symlink(sys.executable, os.path.join(d, ".venv-ml", "bin", "python"))
     return d
 
 
@@ -164,7 +165,7 @@ class ScenesPage(unittest.TestCase):
         from vstudio import server
         cls.root = make_root()
         r = sam_root()
-        for p in ("tools", productcut.MODEL_DIR, productcut.VENV):
+        for p in ("tools", productcut.MODEL_DIR, ".venv-ml"):
             shutil.move(os.path.join(r, p), os.path.join(cls.root, p))
         cls.studio = server.Studio(cls.root, inbox=os.path.join(cls.root, "inbox"))
         server.Handler.studio = cls.studio

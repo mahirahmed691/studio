@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.26.0
+
+- **Streamlined New video**: Look, effects, music, scenes and sound now sit under **More options** (open or closed, remembered), with a one-line summary of anything you've changed; the Render bar stays on screen on desktop as well as phones, and on phones it's one compact line. **Presets**: save the current choices with a name (e.g. "Voir Noir drop") and apply them with one tap. The caption look and caption language are no longer both called "Captions", and the command preview shows everything the render will actually do.
+- **Scenes → video**: every finished scene has **Use in a video**, which opens New video with it in the clips; scene jobs in Activity open the Scenes page.
+- **One environment for the Mac AI models** (`.venv-ml`): SAM 3 and FastMetal share their tools instead of installing them twice (about 1 GB saved); an old separate environment is removed once the shared one has it. Downloads skip the Hugging Face chunk cache and installers' caches are cleared afterwards; clean-up also suggests clearing pip / uv / Homebrew caches.
+- **`./studio setup`**: one list of every optional piece, with what it adds, its size, whether it's installed and whether it fits this Mac; `./studio setup <name>` installs one after checking there's room.
+- **Other formats one encode lighter**: 4:5, 1:1 and 16:9 are reframed inside the finishing encode instead of being written to a file first: a little faster and one lossy generation fewer.
+- **`./studio backup`**: accounts, settings, brands, presets and music to a folder of your choice (remembered, daily from the dashboard, last 7 kept, readable only by you); `--restore` puts one back.
+- Phone library: the four stats fit in one row. Scenes page fields match the rest of the app. Doctor: the local vision model is optional when Gemini is on, and the macOS "objc … implemented in both" warning is gone. First-run sign-up page no longer shows sign-in links; the privacy page no longer says "studio · studio".
+
 ## 1.25.0
 
 - **Smart clean-up** (`./studio clean [--dry-run] [--all]`, System → Storage, and automatically every day): failed renders and old plan-only folders go to the Trash; leftover temp folders, cache over a 2 GB cap (oldest first, sparing the last two days) and old previews and job logs are deleted. Suggested only: drafts whose videos have all been made final, uploads 21+ days old that no render still uses, and week-old Trash when the disk is low. Anything touched in the last 6 hours is left alone; anything of yours is restorable from the Trash for 30 days, now with the reason it was moved.

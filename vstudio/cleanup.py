@@ -15,6 +15,8 @@ What it looks for:
   uploads    footage uploaded to this Mac 21+ days ago that no render in the library still uses   → Trash  · suggested
              (a re-cut needs its footage, so anything a run's plan points at is kept)
   trash      Trash items over 7 days old — only offered when the disk is low                       → delete · suggested
+  downloads  installers' leftovers outside studio: pip / uv / Homebrew caches, the Hugging Face chunk cache,
+             and an old separate AI environment now covered by the shared one                       → delete · suggested
 
 `auto` runs every day in the dashboard and before a render when the disk is low; `suggested` waits for you
 (System → Storage, or ./studio clean --all). Anything touched in the last 6 hours is left alone.
@@ -30,10 +32,29 @@ CACHE_GB = 2.0
 LOW_GB, CRITICAL_GB = 5.0, 1.5
 HOUR, DAY = 3600, 86400
 AUTO = ("failed", "plans", "temp", "cache", "previews")
-SUGGESTED = ("drafts", "uploads", "trash")
+SUGGESTED = ("drafts", "uploads", "trash", "downloads")
 LABELS = {"failed": "Failed renders", "plans": "Old plan-only folders", "temp": "Leftover temp folders",
           "cache": "Cache over its size cap", "previews": "Old previews and job logs", "drafts": "Drafts already made final",
-          "uploads": "Old uploads no video uses", "trash": "Trash older than 7 days"}
+          "uploads": "Old uploads no video uses", "trash": "Trash older than 7 days",
+          "downloads": "Installer caches and duplicates"}
+
+
+def tool_caches(root):
+    """Download caches installers leave behind (safe: only used to install faster), and AI environments the
+    shared one has replaced. [(path, why)]"""
+    from . import mlenv
+    h = os.path.expanduser("~")
+    out = [(os.path.join(h, "Library", "Caches", "pip"), "pip's download cache"),
+           (os.path.join(h, ".cache", "pip"), "pip's download cache"),
+           (os.path.join(h, ".cache", "uv"), "uv's download cache"),
+           (os.path.join(h, "Library", "Caches", "Homebrew"), "Homebrew's download cache"),
+           (os.path.join(h, ".cache", "huggingface", "xet"), "Hugging Face's chunk cache (models live in studio/models)")]
+    for pkg, env in mlenv.OWN.items():
+        d = os.path.join(root, env)
+        shared = mlenv.python_for(root, pkg)
+        if os.path.isdir(d) and shared and not shared.startswith(d + os.sep):
+            out.append((d, f"old {env}: the shared .venv-ml has it now"))
+    return [(p, w) for p, w in out if os.path.isdir(p)]
 
 
 def _size(p):
@@ -210,6 +231,10 @@ def plan(root, now=None, cache_gb=CACHE_GB):
         if old:
             add("trash", os.path.join(root, ".studio", "trash"), f"{len(old)} item(s) deleted 7+ days ago (the disk is low)",
                 bytes=sum(i.get("bytes") or 0 for i in old), ids=[i["id"] for i in old])
+    for path, why in tool_caches(root):
+        b = _size(path)
+        if b > 50e6:
+            add("downloads", path, why, bytes=b, run=os.path.basename(path))
     totals = {}
     for it in items:
         totals[it["kind"]] = totals.get(it["kind"], 0) + it["bytes"]
@@ -234,6 +259,8 @@ def apply(root, kinds=AUTO, now=None, cache_gb=CACHE_GB, log=None):
                 trash.trash_path(root, it["path"], "plans" if it["kind"] == "plans" else "upload",
                                  f"{it.get('brand', '')} {it.get('run', '')}".strip(), why=it["why"])
                 trashed += 1
+            elif it["kind"] == "downloads":
+                shutil.rmtree(it["path"], ignore_errors=True); deleted += 1
             elif it["kind"] == "temp":
                 shutil.rmtree(it["path"], ignore_errors=True); deleted += 1
             elif it["kind"] in ("cache", "previews"):

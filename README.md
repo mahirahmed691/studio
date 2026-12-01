@@ -231,7 +231,7 @@ Backgrounds come from, best first:
 Backgrounds and scenes are cached, so re-cuts and re-captions are instant.
 
 **Busy photos**: name the product ("black cap") and **SAM 3** finds it even on a cluttered table, then ISNet redraws
-its edges. `./studio sam setup` installs it (~1 GB, Meta's SAM License, which allows commercial use);
+its edges. `./studio setup sam` installs it (~1 GB, Meta's SAM License, which allows commercial use);
 `./studio sam test photo.jpg "black cap"` writes `photo-cut.jpg` showing what it found. Without it, the most
 eye-catching thing is cut out. If the cut-out is implausible (nothing, or nearly the whole photo) the photo stays a
 photo and says why. A PNG with a transparent background is used as it is; any other photo needs the subject model
@@ -239,7 +239,7 @@ photo and says why. A PNG with a transparent background is used as it is; any ot
 
 **In the app: Scenes** (owner only, phone too): upload a photo, name the product, check what gets cut out (bright,
 with a gold edge) and **tap the product** if it picked the wrong thing, then describe the place and make it.
-Finished scenes play and download from the same page. `./studio scene photo.jpg --product "black cap" --pick 0.5,0.6`
+Finished scenes play and download there, and **Use in a video** opens New video with the scene already in the clips. `./studio scene photo.jpg --product "black cap" --pick 0.5,0.6`
 does the same from the terminal; `SCENE_PRODUCT` in a brand sets the product for every render. Generated shots are marked
 `"generated"` in the plan. Scenes are for the owner's renders (customers can't switch them on: the video model
 runs on this Mac). Brand settings: `SCENES=photos`, `SCENE_PROMPT`, `SCENE_PLATE`, `SCENE_SECONDS`,
@@ -454,6 +454,27 @@ Safety rails:
 - nothing starts with under 3 GB free
 
 `watch.log` and `status.json` in the inbox show what it's doing.
+
+## Setting up the optional pieces
+
+```bash
+./studio setup              # every optional piece: what it adds, its size, installed or not, whether it fits
+./studio setup sam          # install one (checks there's room first): voice, vfx, gemini, vision, sam, gen, gen5b
+```
+
+SAM 3 and the FastMetal video models share one environment (`.venv-ml`), so their common tools are installed
+once; downloads skip the Hugging Face chunk cache and pip/uv caches are cleared afterwards.
+
+## Backups
+
+```bash
+./studio backup ~/Google\ Drive/My\ Drive/studio-backups   # once: the folder is remembered
+./studio backup --restore studio-backup-20261201-153000.zip
+```
+
+Accounts, sign-ins, settings, brands, presets and the music library (not videos or footage), zipped and readable
+only by you, the last 7 kept. Once a folder is set the dashboard backs up there every day. The zip holds your keys:
+keep that folder private.
 
 ## Clean-up and disk space
 
