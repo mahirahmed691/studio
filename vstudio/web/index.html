@@ -553,7 +553,9 @@ async function route() {
   await refresh();
   const onlyExample = STATE.brands.filter(b => b !== "example").length === 0;
   let seen = false; try { seen = sessionStorage.getItem("studio.welcomed") || localStorage.getItem("studio.welcome.done"); } catch (e) {}
-  if (onlyExample && !seen && r === "library" && !location.hash.includes("library")) { location.hash = "#/welcome"; return; }
+  if (onlyExample && !seen && (r === "library" || (ME.role === "customer" && ["new", "brands"].includes(r) && !HQ.get("drive"))) && !location.hash.includes("library")) {
+    try { sessionStorage.setItem("studio.welcomed", "1"); } catch (e) {}
+    location.hash = "#/welcome"; return; }
   (routes[r] || library)(...rest);
   window.scrollTo(0, 0);
 }
@@ -1135,6 +1137,13 @@ function welcome() {
 
 async function brands(name) {
   name = name || STATE.brands[0];
+  if (!name) {                                             // nothing yet (a new customer): start one, don't error
+    main.innerHTML = `<div class="top"><div><h1><span class="serif">Brands</span></h1><div class="sub">Your brand's look, voice and settings.</div></div></div>
+      <div class="empty"><b>No brand yet</b>Paste your website and studio picks up your logo, colours, fonts and how you talk. About a minute.
+        <div style="margin-top:14px"><a class="btn gold" href="#/welcome">＋ Set up my brand</a></div></div>`;
+    return;
+  }
+  if (!STATE.brands.includes(name)) { location.hash = "#/brands"; return; }
   let B; try { B = await api("/api/brands/" + encodeURIComponent(name)); } catch (e) { main.innerHTML = esc(e.message); return; }
   const changed = {};
   const input = f => {

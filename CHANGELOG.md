@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.15.3
+
+- Fix: Brands showed "not found: 'undefined'" for an account with no brand yet (a new customer). It now says there's no brand yet with a Set up my brand button, and new customers are taken to brand setup once, wherever they land first.
+
 ## 1.15.2
 
 - `./studio users add <name> --customer [--email you@x] [--free]` makes a customer account from the Mac, to try the customer experience (Drive, paywall) without opening sign-up.
