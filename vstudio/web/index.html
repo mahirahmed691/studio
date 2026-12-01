@@ -2,7 +2,14 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#0a0a0a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="studio">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <title>studio</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='4' fill='%23ffd60a'/><path d='M8 10l6 6-6 6M16 22h9' stroke='%23000' stroke-width='3' fill='none'/></svg>">
 <script>(function(){try{var q=new URLSearchParams(location.search);if(q.get("theme"))localStorage.setItem("studio.theme",q.get("theme"));
@@ -255,6 +262,30 @@ pre.log{border-left:2px solid #ffd60a}
 #who{margin-bottom:8px;color:var(--mute)}
 /* phones: an app bar on top, a tab bar at the bottom (with a raised New button), a "more" sheet; full-width pages */
 [hidden]{display:none!important}
+/* swipe-through review: full-screen 9:16, one video per swipe */
+body.watching{overflow:hidden}body.watching .appbar,body.watching .tabbar{display:none!important}
+.feed{position:fixed;inset:0;z-index:85;background:#000;overflow-y:scroll;scroll-snap-type:y mandatory;overscroll-behavior:contain;scrollbar-width:none}
+.feed::-webkit-scrollbar{display:none}
+.slide{position:relative;height:100vh;height:100dvh;scroll-snap-align:start;scroll-snap-stop:always;display:grid;place-items:center;overflow:hidden}
+.slide video{width:100%;height:100%;max-width:calc(100dvh * 9 / 16);object-fit:contain;background:#000}
+.slide .playmark{position:absolute;width:74px;height:74px;border-radius:50%;background:#0007;display:none;place-items:center;pointer-events:none}
+.slide.paused .playmark{display:grid}.slide .playmark:after{content:"";margin-left:6px;border-left:24px solid #fff;border-top:15px solid transparent;border-bottom:15px solid transparent}
+.slide .cap{position:absolute;left:16px;right:84px;bottom:calc(30px + env(safe-area-inset-bottom));color:#fff;text-shadow:0 1px 4px #000d;font-size:13px;pointer-events:none}
+.slide .cap b{font-size:15px}.slide .cap .chip{background:#000a;border-color:#fff4;color:#fff}
+.slide .cap p{margin:6px 0 0;opacity:.92;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.slide .bar{position:absolute;left:0;right:0;bottom:env(safe-area-inset-bottom);height:3px;background:#ffffff22}
+.slide .bar i{display:block;height:100%;width:0;background:#ffd60a}
+.rail{position:absolute;right:10px;bottom:calc(84px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:16px;z-index:2}
+.rail button{all:unset;display:flex;flex-direction:column;align-items:center;gap:4px;color:#fff;font:600 10.5px var(--mono);text-shadow:0 1px 3px #000c;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.rail button span{width:48px;height:48px;border-radius:50%;background:#0000008c;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);display:grid;place-items:center;transition:transform .12s}
+.rail button:active span{transform:scale(.88)}.rail button.on span{background:#ffd60a;color:#000}
+.rail svg{width:22px;height:22px}
+.feedtop{position:fixed;top:0;left:0;right:0;z-index:86;display:flex;align-items:center;gap:10px;padding:calc(10px + env(safe-area-inset-top)) 12px 10px;pointer-events:none;background:linear-gradient(#0009,transparent)}
+.feedtop button{all:unset;pointer-events:auto;width:40px;height:40px;border-radius:50%;background:#0000008c;color:#fff;display:grid;place-items:center;cursor:pointer}
+.feedtop svg{width:20px;height:20px}.feedtop .count{color:#fff;font:600 12px var(--mono);margin-left:auto;margin-right:auto;text-shadow:0 1px 3px #000}
+.feed .end{height:40dvh;display:grid;place-items:center;color:#888;scroll-snap-align:end;font-size:13px;text-align:center;padding:20px}
+.tip{display:flex;gap:12px;align-items:flex-start;border:1px solid var(--line2);border-left:3px solid #ffd60a;background:var(--panel);padding:12px 14px;margin-bottom:16px;font-size:12.5px}
+.tip b{display:block;margin-bottom:2px}.tip button.x{all:unset;margin-left:auto;cursor:pointer;color:var(--faint);padding:0 4px}
 .appbar,.tabbar,.sheet,.scrim{display:none}
 body.customer .team-only,body.customer .nav a[data-r=system]{display:none!important}
 body:not(.customer) .cust-only{display:none!important}
@@ -384,6 +415,7 @@ body:not(.customer) .cust-only{display:none!important}
   <div class="grab"></div>
   <div class="acct"><div class="me" id="sme">·</div><div style="flex:1;min-width:0"><b id="sname">studio</b><div class="small muted" id="splan"></div></div></div>
   <a class="item" href="#/insights"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Results</a>
+  <button class="item" id="minstall" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Install app<small>home screen, full screen</small></button>
   <a class="item" href="#/account"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Account &amp; plan</a>
   <a class="item team-only" href="#/system"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>System<small>accounts · storage · updates</small></a>
   <div class="themes" id="mthemes"><button class="btn sm" data-t="light">light</button><button class="btn sm" data-t="dark">dark</button><button class="btn sm" data-t="system">auto</button></div>
@@ -504,10 +536,11 @@ async function refresh() {
 function poll(fn, ms = 2000) { clearInterval(timer); timer = setInterval(fn, ms); }
 
 // ───────────────────────────────────── router
-const routes = {library, new: newVideo, activity, run: runPage, insights, brands, system, welcome, account};
+const routes = {library, new: newVideo, activity, run: runPage, insights, brands, system, welcome, account, watch};
 function sheet(open) { document.body.classList.toggle("sheet-open", open); }
 async function route() {
   clearInterval(timer); sheet(false); document.querySelector(".paywall")?.remove();
+  document.body.classList.remove("watching"); if (feedObs) { feedObs.disconnect(); feedObs = null; }
   const [r, ...rest] = (location.hash.replace(/^#\/?/, "") || "library").split("/").map(decodeURIComponent);
   const here = r === "run" ? "library" : r;
   $$("#nav a").forEach(a => a.classList.toggle("on", a.dataset.r === here));
@@ -539,7 +572,8 @@ function library() {
   const picked = runs.reduce((a, r) => a + (r.picked || []).length, 0);
   main.innerHTML = `
     <div class="top"><div><h1><span class="serif">Library</span></h1><div class="sub">Every video you've made, newest first.</div></div>
-      <a class="btn gold" href="#/new">＋ New video</a></div>
+      <div class="row">${runs.length ? `<a class="btn" href="#/watch">▶ Watch</a>` : ""}<a class="btn gold" href="#/new">＋ New video</a></div></div>
+    ${installTip()}
     <div id="live">${liveStrip()}</div>
     <div class="stats">
       <div class="stat"><b>${vids}</b><span>videos made</span></div>
@@ -721,7 +755,10 @@ function newVideo() {
     const body = {...F, script: F.mode === "own" ? $("#script").value : "", candidates: F.mode === "ai" ? F.candidates : 0};
     if (F.mode === "own" && !body.script.trim()) return toast("Write a script, or let the AI write it", true);
     try { $("#go").disabled = true; if (F.clips) localStorage.setItem("studio.clips", F.clips);
-      await api("/api/render", {method: "POST", body}); whoami(); toast("Queued — watch it in Activity"); location.hash = "#/activity"; }
+      await api("/api/render", {method: "POST", body}); whoami(); location.hash = "#/activity";
+      if (await pushState() === "off" && !read("studio.push.asked", "")) { store("studio.push.asked", "1");
+        toast("Queued. Want a notification when it's done?", false, {label: "Notify me", fn: enablePush}); }
+      else toast("Queued — watch it in Activity"); }
     catch (err) { if (!err.quiet) toast(err.message, true); $("#go").disabled = false; }
   };
   if (fromGuide) { F.count = 1; F.draft = true; $$("#cnt button").forEach(b => b.classList.toggle("on", +b.dataset.n === 1));
@@ -811,7 +848,7 @@ async function runPage(brand, run, vsel) {
       <div class="top"><div><div class="small"><a href="#/">Library</a> <span class="faint">/ ${esc(cap(brand))}</span></div>
         <h1><span class="serif">${esc(cap(brand))}</span> <span class="muted" style="font-size:18px">· ${esc(runDate(run))}</span></h1>
         <div class="sub">${vs.length} video${vs.length > 1 ? "s" : ""}${m.draft ? " · draft" : ""}${m.elapsed_seconds ? " · made in " + dur(m.elapsed_seconds) : ""}</div></div>
-        <div class="row">${m.review ? `<a class="btn" href="${base}review.html" target="_blank">Review page ↗</a>` : ""}<button class="btn" id="openf">Show in Finder</button>
+        <div class="row">${m.review ? `<a class="btn" href="${base}review.html" target="_blank">Review page ↗</a>` : ""}<a class="btn" href="#/watch/${encodeURIComponent(brand)}/${encodeURIComponent(run)}/${encodeURIComponent(cur.variation)}">▶ Watch</a><button class="btn team-only" id="openf">Show in Finder</button>
           <button class="btn bad" id="delrun" title="Move the whole run to the trash">${TRASH_SVG} delete run</button></div></div>
       ${m.draft ? `<div class="live" style="cursor:default"><span class="chip">draft · 540p</span><div style="flex:1"><b>Happy with this cut?</b>
         <div class="small muted">Make the final at full quality — same script, voice, shots and settings, nothing re-decided.</div></div>
@@ -823,6 +860,7 @@ async function runPage(brand, run, vsel) {
           <div class="fmts">${fm.map((f, i) => { const [w, h] = f.fmt.split(":").map(Number);
             return `<span class="fmt ${i === 0 ? "on" : ""}" data-src="${base + esc(f.file)}" data-fmt="${esc(f.fmt)}"><i style="width:${(13 * w / h).toFixed(1)}px"></i>${esc(f.fmt)}<a href="${base + esc(f.file)}" download onclick="event.stopPropagation()">⤓</a></span>`; }).join("")}</div>
           <div class="row" style="margin-top:12px"><button class="btn ${picked ? "gold" : ""}" id="pick">${picked ? "★ Picked to post" : "☆ Pick to post"}</button>
+            <button class="btn" id="sharefile" title="Send to Instagram, TikTok, WhatsApp, Photos…">↗ Share</button>
             <a class="btn" href="${base + esc(cur.file)}" download>⤓ Download</a>
             <button class="btn" id="sharev" title="A link a client can watch and comment on, no account needed">share with client</button>
             <button class="btn bad" id="delv" title="Delete this video (Delete key) — undo-able">${TRASH_SVG} delete ${esc(cur.variation)}</button></div></div>
@@ -851,6 +889,7 @@ async function runPage(brand, run, vsel) {
       } catch (e) { toast(e.message, true); }
     };
     $("#delv").onclick = delVideo;
+    $("#sharefile").onclick = () => shareVideo(base + cur.file, `${brand}-${cur.variation}.mp4`, `${cap(brand)} · ${cur.variation.toUpperCase()}`);
     $("#sharev").onclick = async () => {
       try {
         const r = await api("/api/share", {method: "POST", body: {brand, run, variation: cur.variation}});
@@ -1197,9 +1236,13 @@ async function account() {
         ${ME.local ? `<div class="small muted">This is the studio Mac itself, so no sign-in is needed here.</div>` : `<div class="row" style="gap:8px;flex-wrap:wrap">
           <button class="btn sm" id="chpw">change my password</button><button class="btn sm" id="outall">sign out everywhere</button>
           <button class="btn sm" id="out1">sign out</button></div>`}</div>
+      <div class="card" id="notifcard"><h2>Notifications</h2><div class="small muted">checking…</div></div>
+      <div class="card" id="installcard" hidden><h2>Install the app</h2><div class="small muted" id="installtxt"></div>
+        <div class="row" style="margin-top:10px"><button class="btn sm gold" id="installbtn" hidden>Install</button></div></div>
       <div class="card"><h2>Theme</h2><div class="row" style="gap:8px">${["light", "dark", "system"].map(t => `<button class="btn sm" data-t="${t}">${t === "system" ? "auto" : t}</button>`).join("")}</div></div>
     </div>`;
   $$("[data-t]", main).forEach(x => x.onclick = () => applyTheme(x.dataset.t));
+  notifCard(); installCard();
   if ($("#out1")) $("#out1").onclick = async () => { await api("/api/logout", {method: "POST"}); location.href = "/login"; };
   if ($("#chpw")) $("#chpw").onclick = async () => {
     const old = prompt("Current password"); if (!old) return;
@@ -1211,6 +1254,186 @@ async function account() {
     if (!confirm("Sign out on every device, including this one?")) return;
     await api("/api/logout-all", {method: "POST"}); location.href = "/login"; };
 }
+// ───────────────────────────────────── installed app (PWA)
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const STANDALONE = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+let installEvt = null;
+addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvt = e; $("#minstall").hidden = false; installCard(); });
+addEventListener("appinstalled", () => { installEvt = null; $("#minstall").hidden = true; toast("Installed: open studio from your home screen"); });
+function canInstall() { return !STANDALONE && (installEvt || IOS); }
+async function install() {
+  if (installEvt) { installEvt.prompt(); await installEvt.userChoice.catch(() => {}); installEvt = null; return; }
+  if (IOS) iosHowTo();
+}
+function iosHowTo() {
+  document.querySelector(".paywall")?.remove();
+  const d = document.createElement("div"); d.className = "paywall";
+  d.innerHTML = `<div role="dialog"><h2>Add studio to your Home Screen</h2>
+    <p>1. Tap <b>Share</b> <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-3px"><path d="M12 3v12M7 8l5-5 5 5M5 12v8h14v-8"/></svg> at the bottom of Safari<br>
+    2. Scroll down, tap <b>Add to Home Screen</b><br>3. Tap <b>Add</b></p>
+    <div class="small muted" style="margin:-6px 0 16px">It opens full screen like an app, and can tell you when renders finish.</div>
+    <div class="row"><button class="btn gold" id="iosok" style="flex:1">Got it</button></div></div>`;
+  document.body.appendChild(d); d.onclick = e => { if (e.target === d || e.target.id === "iosok") d.remove(); };
+}
+function installTip() {
+  if (!canInstall() || innerWidth > 680 || read("studio.installtip", "")) return "";
+  return `<div class="tip" id="itip"><div><b>Make studio an app</b>Add it to your Home Screen: full screen, one tap to open, and a ping when renders finish.
+    <div style="margin-top:8px"><button class="btn sm gold" onclick="install()">${installEvt ? "Install" : "Show me how"}</button></div></div>
+    <button class="x" aria-label="Dismiss" onclick="store('studio.installtip','1');this.closest('.tip').remove()">✕</button></div>`;
+}
+function installCard() {
+  const c = $("#installcard"); if (!c) return;
+  c.hidden = !canInstall();
+  $("#installtxt").textContent = installEvt ? "Put studio on your home screen: opens full screen, like an app."
+    : "In Safari: Share → Add to Home Screen. On iPhone that's also what turns on notifications.";
+  $("#installbtn").hidden = false; $("#installbtn").textContent = installEvt ? "Install" : "Show me how"; $("#installbtn").onclick = install;
+}
+
+// ───────────────────────────────────── notifications when renders finish
+const PUSH_OK = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window && isSecureContext;
+const u8 = b64 => { const s = atob(b64.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - b64.length % 4) % 4)); return Uint8Array.from(s, c => c.charCodeAt(0)); };
+async function pushState() {
+  if (!PUSH_OK) return IOS && !STANDALONE ? "install" : "unsupported";
+  if (Notification.permission === "denied") return "blocked";
+  try { const reg = await navigator.serviceWorker.getRegistration(); return reg && await reg.pushManager.getSubscription() ? "on" : "off"; }
+  catch (e) { return "off"; }
+}
+async function enablePush() {
+  try {
+    if (await Notification.requestPermission() !== "granted") return toast("Notifications are blocked: allow them in your browser's site settings", true);
+    const reg = await navigator.serviceWorker.ready, k = (await api("/api/push/key")).key;
+    const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: u8(k)});
+    await api("/api/push/subscribe", {method: "POST", body: {subscription: sub.toJSON()}});
+    toast("Notifications on: you'll hear when renders finish"); notifCard();
+  } catch (e) { toast("Couldn't turn notifications on: " + e.message, true); }
+}
+async function disablePush() {
+  const reg = await navigator.serviceWorker.getRegistration(), sub = reg && await reg.pushManager.getSubscription();
+  if (sub) { await api("/api/push/unsubscribe", {method: "POST", body: {endpoint: sub.endpoint}}).catch(() => {}); await sub.unsubscribe(); }
+  toast("Notifications off on this device"); notifCard();
+}
+async function notifCard() {
+  const c = $("#notifcard"); if (!c) return;
+  const st = await pushState();
+  const txt = {on: "On for this device: you'll get a notification when a render finishes or fails.",
+    off: "Get a notification on this device when a render finishes or fails.",
+    blocked: "Blocked for this site. Allow notifications in your browser's settings for this address, then come back.",
+    install: "On iPhone, notifications work once studio is on your Home Screen: Share → Add to Home Screen, then open it from there.",
+    unsupported: "This browser can't do notifications."}[st];
+  c.innerHTML = `<h2>Notifications</h2><div class="small muted">${txt}</div><div class="row" style="margin-top:10px;gap:8px">
+    ${st === "off" ? `<button class="btn sm gold" id="pon">Turn on</button>` : ""}
+    ${st === "on" ? `<button class="btn sm" id="ptest">Send a test</button><button class="btn sm ghost" id="poff">Turn off</button>` : ""}
+    ${st === "install" ? `<button class="btn sm gold" onclick="iosHowTo()">Show me how</button>` : ""}</div>`;
+  if ($("#pon")) $("#pon").onclick = enablePush;
+  if ($("#poff")) $("#poff").onclick = disablePush;
+  if ($("#ptest")) $("#ptest").onclick = async () => { const r = await api("/api/push/test", {method: "POST"});
+    toast(r.devices ? "Sent: it should arrive in a few seconds" : "No devices signed up yet", !r.devices); };
+}
+
+// ───────────────────────────────────── share a video file (Instagram, TikTok, WhatsApp, Photos…)
+const shareCache = new Map();
+async function fileFor(url, name) {
+  if (shareCache.has(url)) return shareCache.get(url);
+  const r = await fetch(url, {credentials: "same-origin"});
+  if (!r.ok) throw new Error("couldn't load the video");
+  const b = await r.blob(), f = new File([b], name, {type: b.type && b.type !== "application/octet-stream" ? b.type : "video/mp4"});
+  shareCache.set(url, f); while (shareCache.size > 2) shareCache.delete(shareCache.keys().next().value);
+  return f;
+}
+function download(url, name) { const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
+async function shareVideo(url, name, title) {
+  if (!navigator.canShare) { download(url, name); return toast("Downloading: on a phone, Share sends it straight to your apps"); }
+  let f;
+  try { f = shareCache.get(url) || (toast("Getting the video ready…"), await fileFor(url, name)); } catch (e) { return toast(e.message, true); }
+  if (!navigator.canShare({files: [f]})) { download(url, name); return; }
+  const go = () => navigator.share({files: [f], title}).catch(e => { if (e.name !== "AbortError") toast(e.message, true); });
+  try { await navigator.share({files: [f], title}); }
+  catch (e) {
+    if (e.name === "NotAllowedError") toast("Ready", false, {label: "Share ↗", fn: go});   // the tap expired while it loaded
+    else if (e.name !== "AbortError") toast(e.message, true);
+  }
+}
+
+// ───────────────────────────────────── watch: swipe through videos, full screen
+let feedObs = null, feedMuted = true;
+const ICON = {
+  close: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 6 6 18M6 6l12 12"/></svg>`,
+  sound: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>`,
+  mute: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5 6 9H2v6h4l5 4zM22 9l-6 6M16 9l6 6"/></svg>`,
+  star: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z"/></svg>`,
+  share: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v13M7 8l5-5 5 5M5 13v8h14v-8"/></svg>`,
+  final: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 6 9 17l-5-5"/></svg>`,
+  trash: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>`,
+  more: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>`};
+async function watch(brand, run, vsel) {
+  let items = [];
+  const add = (b, r, m) => m.variations.filter(v => v.file).forEach(v => items.push({brand: b, run: r, v: v.variation, file: v.file,
+    cover: v.cover, hook: v.hook_score, line: (v.script || "").trim().split("\n")[0], picked: (m.picked || []).includes(v.variation), draft: !!m.draft}));
+  try {
+    if (brand && run) add(brand, run, await api(`/api/runs/${encodeURIComponent(brand)}/${encodeURIComponent(run)}`));
+    else for (const [r, m] of await Promise.all(STATE.runs.slice(0, 10).map(async r => [r, await api(`/api/runs/${encodeURIComponent(r.brand)}/${encodeURIComponent(r.run)}`).catch(() => null)])))
+      if (m) add(r.brand, r.run, m);
+  } catch (e) { main.innerHTML = `<div class="empty"><b>Couldn't load</b>${esc(e.message)}</div>`; return; }
+  if (!items.length) { main.innerHTML = `<div class="empty"><b>Nothing to watch yet</b><a href="#/new">Make a video ▸</a></div>`; return; }
+  const exit = () => { if (history.length > 1) history.back(); else location.hash = brand ? `#/run/${encodeURIComponent(brand)}/${encodeURIComponent(run)}` : "#/"; };
+  document.body.classList.add("watching");
+  const src = it => `/files/${encodeURIComponent(it.brand)}/${encodeURIComponent(it.run)}/${encodeURIComponent(it.file)}`;
+  main.innerHTML = `<div class="feedtop"><button id="fx" aria-label="Close">${ICON.close}</button><span class="count" id="fcount"></span>
+      <button id="fm" aria-label="Sound">${feedMuted ? ICON.mute : ICON.sound}</button></div>
+    <div class="feed" id="feed">${items.map((it, i) => `<section class="slide paused" data-i="${i}">
+      <video playsinline loop preload="${i < 2 ? "metadata" : "none"}" ${feedMuted ? "muted" : ""} src="${src(it)}"
+        ${it.cover ? `poster="/files/${encodeURIComponent(it.brand)}/${encodeURIComponent(it.run)}/${encodeURIComponent(it.cover)}"` : ""}></video>
+      <div class="playmark"></div>
+      <div class="cap"><b>${esc(cap(it.brand))}</b> · ${esc(it.v.toUpperCase())}${it.hook != null ? ` · hook ${it.hook.toFixed(1)}` : ""}
+        ${it.draft ? ` <span class="chip">draft</span>` : ""}<p>${esc(it.line)}</p><span class="small" style="opacity:.75">${esc(runDate(it.run))}</span></div>
+      <div class="rail">
+        <button data-a="pick" class="${it.picked ? "on" : ""}"><span>${ICON.star}</span>${it.picked ? "picked" : "pick"}</button>
+        <button data-a="share"><span>${ICON.share}</span>share</button>
+        ${it.draft ? `<button data-a="final"><span>${ICON.final}</span>final</button>` : ""}
+        <button data-a="open"><span>${ICON.more}</span>details</button>
+        <button data-a="del"><span>${ICON.trash}</span>delete</button></div>
+      <div class="bar"><i></i></div></section>`).join("")}
+      <div class="end">That's everything.<br><br><button class="btn sm" onclick="history.back()">Close</button></div></div>`;
+  const feed = $("#feed"), slides = $$(".slide", feed);
+  $("#fx").onclick = exit;
+  $("#fm").onclick = () => { feedMuted = !feedMuted; $$("video", feed).forEach(v => v.muted = feedMuted); $("#fm").innerHTML = feedMuted ? ICON.mute : ICON.sound; };
+  let active = null, dwell = null;
+  const play = sl => {
+    if (active === sl) return; active = sl;
+    slides.forEach(x => { const v = $("video", x); if (x !== sl) { v.pause(); x.classList.add("paused"); } });
+    const v = $("video", sl), i = +sl.dataset.i;
+    v.muted = feedMuted; v.play().then(() => sl.classList.remove("paused")).catch(() => sl.classList.add("paused"));
+    const nx = slides[i + 1]; if (nx) $("video", nx).preload = "auto";
+    $("#fcount").textContent = `${i + 1} / ${items.length}`;
+    clearTimeout(dwell);                                   // after a moment, get the file ready so Share is instant
+    if (navigator.canShare) dwell = setTimeout(() => fileFor(src(items[i]), `${items[i].brand}-${items[i].v}.mp4`).catch(() => {}), 1800);
+  };
+  feedObs = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting && e.intersectionRatio > .6) play(e.target); }), {root: feed, threshold: [.6]});
+  slides.forEach(sl => {
+    feedObs.observe(sl);
+    const v = $("video", sl), bar = $(".bar i", sl), it = items[+sl.dataset.i];
+    v.ontimeupdate = () => { if (v.duration) bar.style.width = (100 * v.currentTime / v.duration) + "%"; };
+    v.onclick = () => { if (v.paused) { v.play(); sl.classList.remove("paused"); } else { v.pause(); sl.classList.add("paused"); } };
+    $$(".rail button", sl).forEach(b => b.onclick = async e => {
+      e.stopPropagation();
+      const a = b.dataset.a;
+      try {
+        if (a === "pick") { const r = await api("/api/pick", {method: "POST", body: {brand: it.brand, run: it.run, variation: it.v, on: !it.picked}});
+          it.picked = r.picked.includes(it.v); b.classList.toggle("on", it.picked); b.lastChild.textContent = it.picked ? "picked" : "pick"; }
+        if (a === "share") shareVideo(src(it), `${it.brand}-${it.v}.mp4`, `${cap(it.brand)} · ${it.v.toUpperCase()}`);
+        if (a === "final") { await api("/api/final", {method: "POST", body: {brand: it.brand, run: it.run, variations: [it.v]}});
+          toast(`Final of ${it.v.toUpperCase()} queued: full quality`); b.remove(); }
+        if (a === "open") location.hash = `#/run/${encodeURIComponent(it.brand)}/${encodeURIComponent(it.run)}/${encodeURIComponent(it.v)}`;
+        if (a === "del") { const t = await del(it.brand, it.run, it.v, true); v.pause();
+          toast(`Deleted ${it.v.toUpperCase()}`, false, {label: "Undo", fn: () => undo([t.id])});
+          const next = sl.nextElementSibling; sl.remove(); active = null; if (next && next.classList.contains("slide")) play(next); }
+      } catch (err) { if (!err.quiet) toast(err.message, true); }
+    });
+  });
+  const start = Math.max(0, items.findIndex(it => it.v === vsel && (!run || it.run === run)));
+  slides[start].scrollIntoView({block: "start"}); play(slides[start]);
+}
+
 async function accountsCard() {
   const el = $("#accountscard"); if (!el) return;
   await whoami();
@@ -1334,6 +1557,9 @@ addEventListener("keydown", e => { if (e.target.matches("input,textarea,select")
   if (runKeys && location.hash.startsWith("#/run/")) runKeys(e);
   if (e.key === "[") return setCollapsed(!document.body.classList.contains("collapsed"));
   const k = {n: "#/new", l: "#/", a: "#/activity", r: "#/insights", b: "#/brands", s: "#/system"}[e.key]; if (k && !e.metaKey && !e.ctrlKey) location.hash = k; });
+if ("serviceWorker" in navigator && isSecureContext) navigator.serviceWorker.register("/sw.js").catch(() => {});
+$("#minstall").hidden = !(IOS && !STANDALONE);
+$("#minstall").onclick = () => { sheet(false); install(); };
 $("#mmore").onclick = () => sheet(!document.body.classList.contains("sheet-open"));
 $("#mme").onclick = () => sheet(true);
 $("#scrim").onclick = () => sheet(false);
@@ -1343,7 +1569,8 @@ $("#msignout").onclick = async () => { await api("/api/logout", {method: "POST"}
 let sy0 = null;                                            // drag the sheet down to close it
 $("#sheet").addEventListener("touchstart", e => { sy0 = $("#sheet").scrollTop ? null : e.touches[0].clientY; }, {passive: true});
 $("#sheet").addEventListener("touchend", e => { if (sy0 !== null && e.changedTouches[0].clientY - sy0 > 60) sheet(false); sy0 = null; });
-addEventListener("keydown", e => { if (e.key === "Escape") { sheet(false); document.querySelector(".paywall")?.remove(); } });
+addEventListener("keydown", e => { if (e.key === "Escape") { sheet(false); document.querySelector(".paywall")?.remove();
+  if (document.body.classList.contains("watching")) $("#fx")?.click(); } });
 // the on-screen keyboard and a fixed tab bar don't mix: hide the bar while typing
 addEventListener("focusin", e => { if (e.target.matches("input:not([type=checkbox]):not([type=range]),textarea,select")) document.body.classList.add("typing"); });
 addEventListener("focusout", () => document.body.classList.remove("typing"));

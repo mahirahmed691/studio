@@ -148,6 +148,7 @@ class Jobs:
         self.lock = threading.Lock()
         self.wake = threading.Event()
         self.proc = None
+        self.on_done = None
         self._lockf = open(os.path.join(self.dir, ".worker.lock"), "w")
         try:                                              # exactly one render worker per install
             import fcntl
@@ -272,6 +273,11 @@ class Jobs:
             notify(f"studio · {j['brand']}", f"{j['title']} — {j['state']}")
         except Exception:
             pass
+        if self.on_done:
+            try:
+                self.on_done(j)                                 # phone notifications
+            except Exception:                                    # noqa: BLE001 — never take the queue down
+                pass
 
     def tail(self, jid, n=60):
         p = self.path(jid, "output.log")
@@ -316,12 +322,21 @@ class Studio:
         self.root = root
         self.inbox = os.path.abspath(os.path.expanduser(inbox or "~/Movies/studio-inbox"))
         self.jobs = Jobs(root)
+        self.jobs.on_done = self._job_done
         self.uploads = os.path.join(root, ".studio", "uploads")         # default; see storage.uploads_dir()
         self.libraries = library_roots(root, libraries)
         try:
             trash.purge(root, trash.KEEP_DAYS)                 # the trash empties itself after a month
         except OSError:
             pass
+
+    def _job_done(self, j):
+        from . import push
+        from .tunnel import configured
+        A = auth.Auth(self.root)
+        admins = [n for n, u in A.users().items() if u.get("admin")]
+        host = configured(self.root)["hostname"]
+        push.job_done(self.root, j, admins, f"https://{host}" if host else "mailto:studio@localhost")
 
     def locate(self, brand, run):
         """(run dir, library root) for brand/run — first library that has it. Names can't climb out."""
@@ -1034,6 +1049,23 @@ class Handler(BaseHTTPRequestHandler):
             with open(os.path.join(os.path.dirname(__file__), "web", "login.html"), "rb") as f:
                 self._send(200, f.read(), "text/html")
             return True
+        web = os.path.join(os.path.dirname(__file__), "web")
+        if method in ("GET", "HEAD") and (parts in (["manifest.webmanifest"], ["sw.js"], ["apple-touch-icon.png"],
+                                                    ["apple-touch-icon-precomposed.png"])
+                                          or (len(parts) == 2 and parts[0] == "icons")):   # public: the app shell
+            name = {"apple-touch-icon.png": "icons/apple-touch-icon.png",
+                    "apple-touch-icon-precomposed.png": "icons/apple-touch-icon.png"}.get(parts[0], "/".join(parts))
+            path = os.path.realpath(os.path.join(web, name))
+            if not path.startswith(os.path.realpath(web) + os.sep) or not os.path.isfile(path):
+                self._err(404, "not found")
+                return True
+            ctype = {".webmanifest": "application/manifest+json", ".js": "text/javascript", ".png": "image/png"}[os.path.splitext(path)[1]]
+            extra = {"Cache-Control": "no-cache"} if parts[0] in ("sw.js", "manifest.webmanifest") else {"Cache-Control": "public, max-age=86400"}
+            if parts == ["sw.js"]:
+                extra["Service-Worker-Allowed"] = "/"
+            with open(path, "rb") as f:
+                self._send(200, f.read(), ctype, extra)
+            return True
         if parts[:1] == ["s"] and len(parts) >= 2:              # public: one shared video and its comments, nothing else
             return self._share_route(method, parts)
         if parts[:1] != ["api"] or A is None:
@@ -1136,6 +1168,27 @@ class Handler(BaseHTTPRequestHandler):
             return False                                        # everything below needs a signed-in user
         me = self.user
         S = self.studio
+        if a[:1] == ["push"]:                                   # phone notifications for this account
+            from . import push
+            name = me["name"]
+            if a == ["push", "key"] and method == "GET":
+                self._send(200, {"key": push.public_key(S.root), "devices": push.devices(S.root, name)})
+            elif a == ["push", "subscribe"] and method == "POST":
+                n = push.subscribe(S.root, name, self._body().get("subscription") or {}, self.headers.get("User-Agent", ""))
+                self._send(200, {"devices": n})
+            elif a == ["push", "unsubscribe"] and method == "POST":
+                push.unsubscribe(S.root, name, self._body().get("endpoint"))
+                self._send(200, {"ok": True})
+            elif a == ["push", "inbox"] and method == "GET":
+                self._send(200, push.latest(S.root, name) or {"title": "studio", "body": "Open studio to see what's new",
+                                                                "url": "/#/activity"})
+            elif a == ["push", "test"] and method == "POST":
+                n = push.notify(S.root, [name], "studio: notifications are on", "You'll hear here when a render finishes",
+                                "/#/activity", f"{self._base()}" if self._base().startswith("https") else "mailto:studio@localhost")
+                self._send(200, {"devices": n})
+            else:
+                raise KeyError("/".join(parts))
+            return True
         if a == ["billing"] and method == "GET":
             self._send(200, billing.access(S.root, me, A.get(me["name"]) or {}))
             return True

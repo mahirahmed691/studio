@@ -1,0 +1,21 @@
+{
+  "name": "studio",
+  "short_name": "studio",
+  "description": "Brand videos from your own footage",
+  "id": "/",
+  "start_url": "/#/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0a0a0a",
+  "theme_color": "#0a0a0a",
+  "icons": [
+    {"src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ],
+  "shortcuts": [
+    {"name": "New video", "url": "/#/new", "icons": [{"src": "/icons/icon-192.png", "sizes": "192x192"}]},
+    {"name": "Activity", "url": "/#/activity", "icons": [{"src": "/icons/icon-192.png", "sizes": "192x192"}]}
+  ]
+}

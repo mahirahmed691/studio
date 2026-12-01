@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.14.0
+
+- **Installable app:** add studio to your Home Screen (iPhone: Share → Add to Home Screen; Android/Chrome: Install). It opens full screen with its own icon, and shows a friendly "can't reach your studio" page when the Mac is asleep or you're offline. Nothing private is cached on the phone.
+- **Share to your apps:** a Share button on every video sends the file itself through the phone's share sheet (Instagram, TikTok, WhatsApp, Save to Photos…). The swipe feed gets the file ready while you watch, so Share opens straight away.
+- **Watch:** a full-screen vertical feed (▶ Watch in the Library or on a run): swipe up for the next video, tap to pause, and pick, share, make final, open or delete from the side. Sound toggles for the whole feed.
+- **Notifications:** turn them on in Account; you get "Honey: 3 videos ready" (tap to watch them) or "render failed". They go to whoever started the render (your own and CLI/inbox renders: the admins). The push is an empty, signed wake-up (VAPID ES256, no extra packages); the phone then asks studio, with its own sign-in, what happened, so no video details pass through Apple's or Google's servers. Only real push services are ever contacted, and dead subscriptions are dropped.
+
 ## 1.13.3
 
 - `./studio billing setup` warns when it ran with a live key, and its next steps match the mode. Re-running setup removes the previous webhook even when switching between test and live.

@@ -114,6 +114,14 @@ turns it off. Logs are in `~/Library/Logs/studio/serve.log`.
 
 The Mac has to be on, plugged in and open (a MacBook sleeps when its lid is closed unless it's connected to a monitor).
 
+### On your phone
+
+Open your address in Safari (or Chrome) and add it to your Home Screen: Share → **Add to Home Screen**. It opens full
+screen like an app. In **Account**, turn on **Notifications** to hear when a render finishes (on iPhone this only
+works from the Home Screen app). **▶ Watch** plays your videos full screen: swipe up for the next one, and pick,
+share, make final or delete from the side. **Share** sends the video file straight to Instagram, TikTok, WhatsApp
+or Photos.
+
 ### Public sign-up and the paywall
 
 Off until you turn it on. Customers sign up themselves at `https://<your address>/signup`, after a Cloudflare
