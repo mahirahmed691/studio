@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.12.2
+
+- The always-on log now records the tunnel's health: `tunnel connected via Cloudflare lhr13` for each connection, and cloudflared errors (the same error at most once a minute).
+- `./studio tunnel` shows a **last seen** line with the newest of those, so you can tell at a glance if the tunnel is up.
+
 ## 1.12.1
 
 - Fix: `./studio tunnel setup` crashed on a Cloudflare account with no tunnels yet (cloudflared prints `null`, not `[]`).

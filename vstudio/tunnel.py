@@ -63,3 +63,19 @@ def setup(root, hostname, name="studio", say=print):
     _write_setting(root, "tunnel", "name", name)
     _write_setting(root, "tunnel", "hostname", hostname)
     return {"name": name, "hostname": hostname, "url": f"https://{hostname}"}
+
+
+def last_status(log):
+    """The newest thing the always-on dashboard's log says about the tunnel (connected / dropped / an error)."""
+    try:
+        with open(log, errors="replace") as f:
+            f.seek(max(0, os.path.getsize(log) - 200_000))
+            lines = f.read().splitlines()
+    except OSError:
+        return ""
+    keys = ("tunnel connected", "tunnel dropped", "tunnel can't start", "cloudflared:", "live link")
+    for line in reversed(lines):
+        clean = re.sub(r"\x1b\[[0-9;]*m", "", line).strip()
+        if any(k in clean for k in keys):
+            return clean[:160]
+    return ""

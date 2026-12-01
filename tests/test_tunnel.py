@@ -3,6 +3,7 @@ import os
 import stat
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -52,6 +53,38 @@ class Setup(unittest.TestCase):
         with mock.patch.object(server, "_cloudflared", return_value="/x/cloudflared"), mock.patch("subprocess.Popen", P):
             server.start_tunnel(7860, "studio")
         self.assertEqual(captured["args"], ["/x/cloudflared", "tunnel", "--no-autoupdate", "run", "--url", "http://127.0.0.1:7860", "studio"])
+
+    def test_the_log_shows_connections_and_errors(self):
+        lines = ["2026-12-01T00:01:00Z INF Registered tunnel connection connIndex=0 connection=abc event=0 ip=198.41.200.13 location=lhr13 protocol=quic\n",
+                 "2026-12-01T00:01:01Z ERR Failed to serve tunnel connection error=\"dial tcp: i/o timeout\" connIndex=1\n",
+                 "2026-12-01T00:01:02Z ERR Failed to serve tunnel connection error=\"dial tcp: i/o timeout\" connIndex=1\n",
+                 "2026-12-01T00:01:03Z INF Updated to new configuration\n"]
+        noted, urls = [], []
+
+        class P:
+            stdout = iter(lines)
+
+            def __init__(self, args, **kw):
+                pass
+        with mock.patch.object(server, "_cloudflared", return_value="/x/cloudflared"), mock.patch("subprocess.Popen", P):
+            server.start_tunnel(7860, "studio", urls.append, lambda m, bad: noted.append((m, bad)))
+        for _ in range(50):
+            if len(noted) >= 2:
+                break
+            time.sleep(0.02)
+        time.sleep(0.05)
+        self.assertEqual(noted[0], ("tunnel connected via Cloudflare lhr13", False))
+        self.assertEqual(len(noted), 2)                                   # the repeated error is logged once
+        self.assertTrue(noted[1][1] and "i/o timeout" in noted[1][0])
+        self.assertEqual(urls, [None])
+
+    def test_status_shows_the_newest_tunnel_line(self):
+        with tempfile.TemporaryDirectory() as d:
+            log = os.path.join(d, "serve.log")
+            self.assertEqual(tunnel.last_status(log), "")
+            with open(log, "w") as f:
+                f.write("\x1b[2m  live link  https://studio.example.co.uk\x1b[0m\nrender started\n  tunnel connected via Cloudflare lhr13\nGET /api/ping\n")
+            self.assertEqual(tunnel.last_status(log), "tunnel connected via Cloudflare lhr13")
 
 
 if __name__ == "__main__":

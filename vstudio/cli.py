@@ -653,6 +653,9 @@ def cmd_tunnel(args):
     ui.banner("tunnel", f"https://{tc['hostname']}" if tc["hostname"] else "not set up")
     ui.step("tunnel", tc["name"] or "—   (./studio tunnel setup studio.yourdomain.co.uk)")
     ui.step("always on", "yes" if service.running() else "no   (./studio serve --tunnel --install)")
+    last = tunnel.last_status(service.log_path())
+    if last:
+        ui.step("last seen", last)
     return 0
 
 

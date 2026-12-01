@@ -1365,7 +1365,7 @@ def _cloudflared():
     return None
 
 
-def start_tunnel(port, name=None, on_url=None):
+def start_tunnel(port, name=None, on_url=None, note=None):
     """A Cloudflare tunnel to this dashboard. name=None: a free quick tunnel with a random
     https://….trycloudflare.com link (new each time). name: your own named tunnel (a fixed address on your domain)."""
     cf = _cloudflared()
@@ -1378,8 +1378,18 @@ def start_tunnel(port, name=None, on_url=None):
     pat = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
 
     def watch():
-        told = False
+        told, last = False, {}
         for line in p.stdout:
+            if note:                                  # so serve.log shows the tunnel's health, not just the link
+                if "Registered tunnel connection" in line:
+                    loc = re.search(r"location=(\w+)", line)
+                    note("tunnel connected" + (f" via Cloudflare {loc.group(1)}" if loc else ""), False)
+                elif " ERR " in line:
+                    msg = re.sub(r"\s+", " ", line.split(" ERR ", 1)[1]).strip()[:200]
+                    key = msg[:60]
+                    if time.time() - last.get(key, 0) > 60:          # the same error at most once a minute
+                        last[key] = time.time()
+                        note("cloudflared: " + msg, True)
             m = pat.search(line)
             if m and not told and on_url:
                 told = True
@@ -1395,12 +1405,12 @@ class TunnelKeeper:
     """Keeps a Cloudflare tunnel up for as long as the dashboard runs: if cloudflared exits (network change, sleep,
     a Cloudflare hiccup), it starts again, waiting 5 s, then longer (up to a minute) while it keeps failing."""
 
-    def __init__(self, port, name, on_url, say):
-        self.port, self.name, self.on_url, self.say = port, name, on_url, say
+    def __init__(self, port, name, on_url, say, note=None):
+        self.port, self.name, self.on_url, self.say, self.note = port, name, on_url, say, note
         self.proc, self.stopping, self.restarts = None, False, 0
 
     def start(self):
-        self.proc = start_tunnel(self.port, self.name, self.on_url)          # raises if cloudflared is missing
+        self.proc = start_tunnel(self.port, self.name, self.on_url, self.note)   # raises if cloudflared is missing
         threading.Thread(target=self._watch, daemon=True).start()
 
     def _watch(self):
@@ -1417,7 +1427,7 @@ class TunnelKeeper:
             time.sleep(wait)
             wait = min(60, wait * 2)
             try:
-                self.proc = start_tunnel(self.port, self.name, self.on_url)
+                self.proc = start_tunnel(self.port, self.name, self.on_url, self.note)
             except RuntimeError as e:
                 self.say(f"tunnel can't start: {e}")
 
@@ -1494,7 +1504,8 @@ def serve(root, port=7860, inbox=None, open_browser=True, libraries=(), lan=Fals
                 ui.step("live link", (f"https://{fixed}   (always the same address · sign-in required)" if fixed
                                       else f"your tunnel {tunnel!r} is connected (its address is the hostname you routed to it)"))
         try:
-            tunnel_proc = TunnelKeeper(port, None if tunnel is True else tunnel, told, lambda m: ui.warn(m))
+            tunnel_proc = TunnelKeeper(port, None if tunnel is True else tunnel, told, lambda m: ui.warn(m),
+                                       lambda m, bad: (ui.warn if bad else ui.info)(m))
             tunnel_proc.start()
             ui.step("sign-in", f"required · {len(Handler.auth.users())} account(s) · 5 wrong passwords lock a visitor out")
         except RuntimeError as e:
