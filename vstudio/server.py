@@ -405,7 +405,7 @@ class Studio:
         from . import push
         from .tunnel import configured
         A = auth.Auth(self.root)
-        admins = [n for n, u in A.users().items() if u.get("admin")]
+        admins = [n for n, u in A.users().items() if u.get("admin")] + [LOCAL_OWNER["name"]]   # + this Mac's own browser
         host = configured(self.root)["hostname"]
         out = (j.get("result") or {}).get("out_dir")
         if j.get("state") == "done" and out and os.path.isdir(out) and not (j.get("meta") or {}).get("drive"):   # light copies for Watch
@@ -1614,8 +1614,12 @@ class Handler(BaseHTTPRequestHandler):
         if a[:1] == ["push"]:                                   # phone notifications for this account
             from . import push
             name = me["name"]
+            # at the Mac you're the built-in owner, but your phone signed up under your login: a test from here
+            # reaches the owner's devices and every admin's, the same people who hear when a render finishes
+            reach = [name] + ([n for n, u in auth.Auth(S.root).users().items() if u.get("admin")] if me.get("local") else [])
             if a == ["push", "key"] and method == "GET":
-                self._send(200, {"key": push.public_key(S.root), "devices": push.devices(S.root, name)})
+                self._send(200, {"key": push.public_key(S.root), "devices": push.devices(S.root, name),
+                                 "reach": sum(push.devices(S.root, u) for u in dict.fromkeys(reach))})
             elif a == ["push", "subscribe"] and method == "POST":
                 n = push.subscribe(S.root, name, self._body().get("subscription") or {}, self.headers.get("User-Agent", ""))
                 self._send(200, {"devices": n})
@@ -1626,7 +1630,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, push.latest(S.root, name) or {"title": "studio", "body": "Open studio to see what's new",
                                                                 "url": "/#/activity"})
             elif a == ["push", "test"] and method == "POST":
-                n = push.notify(S.root, [name], "studio: notifications are on", "You'll hear here when a render finishes",
+                n = push.notify(S.root, reach, "studio: notifications are on", "You'll hear here when a render finishes",
                                 "/#/activity", f"{self._base()}" if self._base().startswith("https") else "mailto:studio@localhost")
                 self._send(200, {"devices": n})
             else:

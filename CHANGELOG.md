@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.28.3
+
+- Fixed: **"Send a test" said "No devices signed up yet"** from the Mac, even with your phone signed up. At the Mac you're the built-in owner, but your phone subscribes under your login; the test now reaches the owner's devices and every admin's (the same people who hear when a render finishes), and says how many it reached.
+- Fixed: a browser on the Mac itself that turned notifications on never heard when renders finished; this Mac's devices are now included.
+- "Send a test" first re-saves this device's subscription with studio, so a browser that says "on" can't be silently missing on the server (signed up under another account, or dropped by the push service). When there really are none, the message says where to turn them on.
+
 ## 1.28.2
 
 - The brand buttons on Library, Results and Brands are now one **brand dropdown** (`> BRAND  All brands ▾`): it stays one line however many brands you have, and on a phone it opens the phone's own picker. Real brands come first; edit folders are grouped under "Edits".

@@ -77,3 +77,45 @@ class Push(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FromTheMac(unittest.TestCase):
+    """At the Mac you're the built-in owner; your phone signed up under your login. A test (and a finished render)
+    must still reach it, and a subscription made in the Mac's own browser must hear about renders too."""
+
+    def test_a_test_from_the_mac_reaches_the_admins_phone(self):
+        import http.client
+        import threading
+        from http.server import HTTPServer
+        sys.path.insert(0, HERE)
+        from test_dashboard import make_root
+        from vstudio import auth, server
+        root = make_root()
+        auth.Auth(root).add("mahir", "a-long-password-1", admin=True)
+        push.subscribe(root, "mahir", {"endpoint": "https://web.push.apple.com/phone"})
+        server.Handler.studio = server.Studio(root, inbox=os.path.join(root, "inbox"))
+        saved_auth, server.Handler.auth = server.Handler.auth, auth.Auth(root)          # as `studio serve` sets it
+        httpd = HTTPServer(("127.0.0.1", 0), server.Handler)               # one thread, started before the patch
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        sent = []
+        try:
+            with mock.patch.object(push, "send", lambda r, ep, contact="": sent.append(ep) or 201), \
+                    mock.patch("threading.Thread", lambda target, args, daemon: mock.Mock(start=lambda: target(*args))):
+                c = http.client.HTTPConnection("127.0.0.1", httpd.server_address[1], timeout=10)
+                c.request("POST", "/api/push/test", body="{}", headers={"X-Studio": "1", "Content-Type": "application/json"})
+                r = json.loads(c.getresponse().read())
+            self.assertEqual(r.get("devices"), 1, r)
+            self.assertEqual(sent, ["https://web.push.apple.com/phone"])
+        finally:
+            httpd.shutdown(); httpd.server_close(); server.Handler.auth = saved_auth
+
+    def test_render_alerts_include_this_macs_browser(self):
+        from vstudio import server
+        root = tempfile.mkdtemp()
+        push.subscribe(root, server.LOCAL_OWNER["name"], {"endpoint": "https://fcm.googleapis.com/fcm/send/mac"})
+        sent = []
+        with mock.patch.object(push, "send", lambda r, ep, contact="": sent.append(ep) or 201), \
+                mock.patch("threading.Thread", lambda target, args, daemon: mock.Mock(start=lambda: target(*args))):
+            push.job_done(root, {"id": "j", "brand": "honey", "state": "done", "meta": {}, "result": {"ok": 1}},
+                          [server.LOCAL_OWNER["name"]], "mailto:x")
+        self.assertEqual(sent, ["https://fcm.googleapis.com/fcm/send/mac"])

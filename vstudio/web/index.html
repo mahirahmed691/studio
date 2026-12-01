@@ -1865,6 +1865,12 @@ async function enablePush() {
     toast("Notifications on: you'll hear when renders finish"); notifCard();
   } catch (e) { toast("Couldn't turn notifications on: " + e.message, true); }
 }
+async function resyncPush() {                              // re-send this device's subscription (it may have been dropped
+  try {                                                    //  server-side, or saved under another account)
+    const reg = await navigator.serviceWorker.getRegistration(), sub = reg && await reg.pushManager.getSubscription();
+    if (sub) await api("/api/push/subscribe", {method: "POST", body: {subscription: sub.toJSON()}});
+  } catch (e) {}
+}
 async function disablePush() {
   const reg = await navigator.serviceWorker.getRegistration(), sub = reg && await reg.pushManager.getSubscription();
   if (sub) { await api("/api/push/unsubscribe", {method: "POST", body: {endpoint: sub.endpoint}}).catch(() => {}); await sub.unsubscribe(); }
@@ -1884,8 +1890,12 @@ async function notifCard() {
     ${st === "install" ? `<button class="btn sm gold" onclick="iosHowTo()">Show me how</button>` : ""}</div>`;
   if ($("#pon")) $("#pon").onclick = enablePush;
   if ($("#poff")) $("#poff").onclick = disablePush;
-  if ($("#ptest")) $("#ptest").onclick = async () => { const r = await api("/api/push/test", {method: "POST"});
-    toast(r.devices ? "Sent: it should arrive in a few seconds" : "No devices signed up yet", !r.devices); };
+  if ($("#ptest")) $("#ptest").onclick = async () => {
+    await resyncPush();                                    // the browser says "on": make sure studio has it too
+    const r = await api("/api/push/test", {method: "POST"});
+    toast(r.devices ? `Sent to ${r.devices} device${r.devices > 1 ? "s" : ""}: it should arrive in a few seconds`
+      : "No devices signed up yet: turn notifications on here, or on your phone (open studio from its Home Screen icon → Account)", !r.devices); };
+  if (st === "on") resyncPush();
 }
 
 // ───────────────────────────────────── share a video file (Instagram, TikTok, WhatsApp, Photos…)
