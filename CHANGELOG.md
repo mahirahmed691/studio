@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.15.0
+
+- **Customers' own Google Drive:** customers connect their Drive (Google's sign-in, `drive.file` only: studio sees just the files they choose and the ones it makes) and choose footage from it with Google's picker, or upload from their phone straight into "studio/uploads" in their Drive. Footage never goes through, or sits on, this Mac until a render starts.
+- When a customer's render runs, this Mac downloads just the chosen clips, renders, then deletes them. Finished (non-draft) videos are uploaded to "studio/<Brand> <date>" in their Drive and each full-size file here is swapped for its 720p preview, so the library, Watch and client links still work. Share streams the full-quality file from their Drive without saving it; Download becomes "Open in Drive". Make final and re-cuts fetch the clips again. If delivery fails, the run page has "Try again".
+- Customers can no longer upload to this Mac at all. Team accounts work as before.
+- `./studio google setup` walks you through the Google Cloud setup and saves the keys; `./studio google` shows status. A public `/privacy` page (company and contact from `[site]` in studio.toml) covers what Google asks for, including the Limited Use statement.
+- Customers never see paths on this Mac or Drive ids in job details.
+
 ## 1.14.2
 
 - Watch fills the whole phone screen (edge to edge, like Reels/TikTok) instead of letterboxing 9:16 on taller screens; wider screens still fit the whole frame. No more strip of page under Safari's toolbar.

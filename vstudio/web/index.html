@@ -447,7 +447,7 @@ async function api(path, opts = {}) {
   if (!r.ok) throw new Error(j.error || r.statusText);
   return j;
 }
-let ME = {user: null};
+let ME = {user: null}, HQ = new URLSearchParams();
 // ───────────────────────────────────── plan + paywall (customers)
 function planText(b) {
   if (!b || !b.paywall) return "";
@@ -544,7 +544,9 @@ function sheet(open) { document.body.classList.toggle("sheet-open", open); }
 async function route() {
   clearInterval(timer); sheet(false); document.querySelector(".paywall")?.remove();
   document.body.classList.remove("watching"); if (feedObs) { feedObs.disconnect(); feedObs = null; }
-  const [r, ...rest] = (location.hash.replace(/^#\/?/, "") || "library").split("/").map(decodeURIComponent);
+  const [path, hq] = location.hash.replace(/^#\/?/, "").split("?");
+  HQ = new URLSearchParams(hq || "");
+  const [r, ...rest] = (path || "library").split("/").map(decodeURIComponent);
   const here = r === "run" ? "library" : r;
   $$("#nav a").forEach(a => a.classList.toggle("on", a.dataset.r === here));
   $$("#tabbar [data-r]").forEach(a => a.classList.toggle("on", a.dataset.r === here || (a.dataset.r === "more" && ["insights", "system", "account"].includes(here))));
@@ -671,9 +673,10 @@ function newVideo() {
       <div class="sect"><h3>1 · Brand</h3><div class="opts" id="brands">${STATE.brands.map(b => opt("brand", b, cap(b), "")).join("")}</div></div>
       <div class="sect"><h3>2 · Footage</h3>
         <div class="field team-only"><label>Clips folder on the studio Mac</label><input class="in" id="clips" placeholder="~/Desktop/clips" value="${esc(F.clips)}"><div class="hint" id="uphint">Or upload them below.</div></div>
-        <div class="drop" id="drop" role="button" tabindex="0">Tap to choose videos or photos, or drop them here<div class="files" id="files"></div></div>
+        <div class="team-only"><div class="drop" id="drop" role="button" tabindex="0">Tap to choose videos or photos, or drop them here<div class="files" id="files"></div></div>
         <input type="file" id="picker" multiple accept="video/*,image/*" hidden>
-        <div class="field" id="earlier" hidden><label>Or reuse an earlier upload</label><select class="in" id="prev"></select></div>
+        <div class="field" id="earlier" hidden><label>Or reuse an earlier upload</label><select class="in" id="prev"></select></div></div>
+        <div class="cust-only" id="gd"><div class="small muted">loading…</div></div>
       </div>
       <div class="sect"><h3>3 · Script</h3>
         <div class="opts">${opt("mode", "ai", "AI writes it", "hook tournament picks the best")}${opt("mode", "own", "My script", "one or more, separated by ---")}</div>
@@ -699,7 +702,7 @@ function newVideo() {
     $$(".opt[data-k]").forEach(o => o.classList.toggle("on", String(F[o.dataset.k]) === o.dataset.v));
     $("#scriptbox").hidden = F.mode !== "own"; $("#tourn").hidden = F.mode !== "ai";
     $$("#fmts .opt").forEach(o => o.classList.toggle("on", F.formats.includes(o.dataset.f)));
-    const parts = ["./studio render", F.brand, F.upload ? "(uploaded clips)" : (F.clips || "<clips>"), "-n", F.count];
+    const parts = ["./studio render", F.brand, F.drive ? "(from Google Drive)" : F.upload ? "(uploaded clips)" : (F.clips || "<clips>"), "-n", F.count];
     if (F.draft) parts.push("--draft"); if (F.formats.length) parts.push("--formats", F.formats.join(","));
     if (F.lang) parts.push("--lang", F.lang); if (F.look) parts.push("--look", F.look); if (F.vfx) parts.push("--vfx", F.vfx); if (F.sfx) parts.push("--sfx", F.sfx); if (F.captions) parts.push("-c", F.captions);
     if (F.mode === "ai") parts.push("--candidates", F.candidates);
@@ -741,14 +744,14 @@ function newVideo() {
   drop.onclick = () => $("#picker").click();
   drop.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("#picker").click(); } };
   $("#picker").onchange = e => { send([...e.target.files]); e.target.value = ""; };
-  if (ME.role === "customer") { $("#uphint").textContent = ""; api("/api/uploads").then(r => { if (r.cap_gb) $("#drop").title = `${r.used_gb} of ${r.cap_gb} GB used`; }).catch(() => {}); }
+  if (ME.role === "customer") driveFootage(F, sync);
   else api("/api/storage").then(st => {
     $("#uphint").textContent = st.configured
       ? (st.reachable ? `Or upload below: uploads go to ${st.provider} (studio-uploads) and sync from there.`
                       : `⚠ Uploads are set to ${st.provider}, but it isn't available on the studio Mac right now.`)
       : "Or upload below: uploads are kept on the studio Mac (set up cloud storage in System).";
   }).catch(() => {});
-  api("/api/uploads").then(r => {
+  if (ME.role !== "customer") api("/api/uploads").then(r => {
     if (!r.uploads.length) return;
     $("#earlier").hidden = false;
     $("#prev").innerHTML = `<option value="">—</option>` + r.uploads.map(u => `<option value="${esc(u.id)}">${esc(u.name.replace(/ · [a-f0-9]{12}$/, ""))} · ${u.files} file${u.files > 1 ? "s" : ""}</option>`).join("");
@@ -853,6 +856,9 @@ async function runPage(brand, run, vsel) {
         <div class="sub">${vs.length} video${vs.length > 1 ? "s" : ""}${m.draft ? " · draft" : ""}${m.elapsed_seconds ? " · made in " + dur(m.elapsed_seconds) : ""}</div></div>
         <div class="row">${m.review ? `<a class="btn" href="${base}review.html" target="_blank">Review page ↗</a>` : ""}<a class="btn" href="#/watch/${encodeURIComponent(brand)}/${encodeURIComponent(run)}/${encodeURIComponent(cur.variation)}">▶ Watch</a><button class="btn team-only" id="openf">Show in Finder</button>
           <button class="btn bad" id="delrun" title="Move the whole run to the trash">${TRASH_SVG} delete run</button></div></div>
+      ${m.drive ? `<div class="plan">${m.drive.pending ? `<span><b>Sending to your Google Drive…</b> <span class="muted">full quality lands in your "studio" folder</span></span>
+          <button class="btn sm" id="gdretry">Try again</button>` : `<span><b>In your Google Drive</b> <span class="muted">full quality · this app keeps a lighter copy to watch</span></span>
+          ${m.drive.folder ? `<a class="btn sm" href="${esc(m.drive.folder)}" target="_blank" rel="noopener">Open folder ↗</a>` : ""}`}</div>` : ""}
       ${m.draft ? `<div class="live" style="cursor:default"><span class="chip">draft · 540p</span><div style="flex:1"><b>Happy with this cut?</b>
         <div class="small muted">Make the final at full quality — same script, voice, shots and settings, nothing re-decided.</div></div>
         ${(m.picked || []).length && (m.picked || []).length < vs.length ? `<button class="btn" id="finpicked">Final of ★ picked (${m.picked.length})</button>` : ""}
@@ -864,7 +870,8 @@ async function runPage(brand, run, vsel) {
             return `<span class="fmt ${i === 0 ? "on" : ""}" data-src="${base + esc(f.file)}" data-fmt="${esc(f.fmt)}"><i style="width:${(13 * w / h).toFixed(1)}px"></i>${esc(f.fmt)}<a href="${base + esc(f.file)}" download onclick="event.stopPropagation()">⤓</a></span>`; }).join("")}</div>
           <div class="row" style="margin-top:12px"><button class="btn ${picked ? "gold" : ""}" id="pick">${picked ? "★ Picked to post" : "☆ Pick to post"}</button>
             <button class="btn" id="sharefile" title="Send to Instagram, TikTok, WhatsApp, Photos…">↗ Share</button>
-            <a class="btn" href="${base + esc(cur.file)}" download>⤓ Download</a>
+            ${m.drive && m.drive.files && m.drive.files[cur.file] ? `<a class="btn" href="${esc(m.drive.files[cur.file])}" target="_blank" rel="noopener">Open in Drive ↗</a>`
+              : `<a class="btn" href="${base + esc(cur.file)}" download>⤓ Download</a>`}
             <button class="btn" id="sharev" title="A link a client can watch and comment on, no account needed">share with client</button>
             <button class="btn bad" id="delv" title="Delete this video (Delete key) — undo-able">${TRASH_SVG} delete ${esc(cur.variation)}</button></div></div>
         <div>
@@ -892,7 +899,9 @@ async function runPage(brand, run, vsel) {
       } catch (e) { toast(e.message, true); }
     };
     $("#delv").onclick = delVideo;
-    $("#sharefile").onclick = () => shareVideo(base + cur.file, `${brand}-${cur.variation}.mp4`, `${cap(brand)} · ${cur.variation.toUpperCase()}`);
+    if ($("#gdretry")) $("#gdretry").onclick = async () => { try { $("#gdretry").disabled = true; await api("/api/google/deliver", {method: "POST", body: {brand, run}});
+      toast("Sent to your Drive"); runPage(brand, run, cur.variation); } catch (e) { toast(e.message, true); $("#gdretry").disabled = false; } };
+    $("#sharefile").onclick = () => shareVideo(`/drivefile/${encodeURIComponent(brand)}/${encodeURIComponent(run)}/${encodeURIComponent(cur.file)}`, `${brand}-${cur.variation}.mp4`, `${cap(brand)} · ${cur.variation.toUpperCase()}`);
     $("#sharev").onclick = async () => {
       try {
         const r = await api("/api/share", {method: "POST", body: {brand, run, variation: cur.variation}});
@@ -1239,13 +1248,14 @@ async function account() {
         ${ME.local ? `<div class="small muted">This is the studio Mac itself, so no sign-in is needed here.</div>` : `<div class="row" style="gap:8px;flex-wrap:wrap">
           <button class="btn sm" id="chpw">change my password</button><button class="btn sm" id="outall">sign out everywhere</button>
           <button class="btn sm" id="out1">sign out</button></div>`}</div>
+      <div class="card cust-only" id="drivecard"><h2>Google Drive</h2><div class="small muted">checking…</div></div>
       <div class="card" id="notifcard"><h2>Notifications</h2><div class="small muted">checking…</div></div>
       <div class="card" id="installcard" hidden><h2>Install the app</h2><div class="small muted" id="installtxt"></div>
         <div class="row" style="margin-top:10px"><button class="btn sm gold" id="installbtn" hidden>Install</button></div></div>
       <div class="card"><h2>Theme</h2><div class="row" style="gap:8px">${["light", "dark", "system"].map(t => `<button class="btn sm" data-t="${t}">${t === "system" ? "auto" : t}</button>`).join("")}</div></div>
     </div>`;
   $$("[data-t]", main).forEach(x => x.onclick = () => applyTheme(x.dataset.t));
-  notifCard(); installCard();
+  notifCard(); installCard(); if (ME.role === "customer") driveCard();
   if ($("#out1")) $("#out1").onclick = async () => { await api("/api/logout", {method: "POST"}); location.href = "/login"; };
   if ($("#chpw")) $("#chpw").onclick = async () => {
     const old = prompt("Current password"); if (!old) return;
@@ -1257,6 +1267,96 @@ async function account() {
     if (!confirm("Sign out on every device, including this one?")) return;
     await api("/api/logout-all", {method: "POST"}); location.href = "/login"; };
 }
+// ───────────────────────────────────── a customer's Google Drive (footage in, finished videos out)
+let GD = null;
+const loadScript = src => new Promise((ok, no) => { if (document.querySelector(`script[src="${src}"]`)) return ok();
+  const s = document.createElement("script"); s.src = src; s.async = true; s.onload = ok; s.onerror = () => no(new Error("couldn't load Google's picker")); document.head.appendChild(s); });
+async function driveFootage(F, sync) {
+  const el = $("#gd"); if (!el) return;
+  try { GD = await api("/api/google"); } catch (e) { el.innerHTML = `<div class="small muted">${esc(e.message)}</div>`; return; }
+  const msg = HQ.get("drive");
+  if (msg) { toast(msg === "ok" ? "Google Drive connected" : msg === "cancelled" ? "Google Drive wasn't connected" : msg, msg !== "ok");
+    history.replaceState(null, "", "#/new"); }
+  if (!GD.ready) { el.innerHTML = `<div class="small muted">Footage uploads aren't open yet: check back soon.</div>`; return; }
+  if (!GD.connected) {
+    el.innerHTML = `<div class="check" style="display:block"><b>Connect your Google Drive</b>
+      <div class="small muted" style="margin:4px 0 12px">Your footage and finished videos live in your own Drive, in a folder called "studio".
+      studio can only see the files you choose for it, and nothing else in your Drive.</div>
+      <a class="btn gold" href="/api/google/connect">Connect Google Drive</a></div>`;
+    return;
+  }
+  const list = F.driveFiles || [];
+  el.innerHTML = `<div class="row" style="gap:8px;flex-wrap:wrap">
+      <button class="btn gold" id="gdpick">Choose from Google Drive</button>
+      <button class="btn" id="gdup">Upload from this device</button>
+      <input type="file" id="gdfile" multiple accept="video/*,image/*" hidden></div>
+    <div class="small faint" style="margin-top:8px">Saved to your Drive · ${esc(GD.email)}${GD.folder ? ` · <a href="${esc(GD.folder)}" target="_blank" rel="noopener">open folder ↗</a>` : ""}</div>
+    <div class="files" id="gdfiles" style="margin-top:10px">${list.map(f => `<span class="chip">${esc(f.name)}</span>`).join("")}</div>
+    <div class="small muted" id="gdprog"></div>`;
+  const add = async ids => {
+    const r = await api("/api/google/footage", {method: "POST", body: {ids, session: F.drive || null}});
+    F.drive = r.session; F.driveFiles = r.files;
+    $("#gdfiles").innerHTML = r.files.map(f => `<span class="chip">${esc(f.name)}</span>`).join(""); sync();
+  };
+  $("#gdpick").onclick = async () => {
+    try {
+      const [{token}] = await Promise.all([api("/api/google/token"), loadScript("https://apis.google.com/js/api.js")]);
+      await new Promise(ok => gapi.load("picker", ok));
+      const P = google.picker;
+      const view = new P.DocsView(P.ViewId.DOCS).setIncludeFolders(true).setSelectFolderEnabled(false)
+        .setMimeTypes("video/mp4,video/quicktime,video/x-m4v,video/webm,video/3gpp,image/jpeg,image/png,image/heic,image/heif");
+      new P.PickerBuilder().addView(view).enableFeature(P.Feature.MULTISELECT_ENABLED).setOAuthToken(token)
+        .setDeveloperKey(GD.picker.key).setAppId(GD.picker.app).setTitle("Choose your clips")
+        .setCallback(async d => { if (d.action === P.Action.PICKED) { try { await add(d.docs.map(x => x.id)); toast(`Added ${d.docs.length} clip${d.docs.length > 1 ? "s" : ""}`); } catch (e) { toast(e.message, true); } } })
+        .build().setVisible(true);
+    } catch (e) { toast(e.message, true); }
+  };
+  $("#gdup").onclick = () => $("#gdfile").click();
+  $("#gdfile").onchange = async e => {
+    const files = [...e.target.files]; e.target.value = "";
+    if (!files.length) return;
+    let tok, up;
+    try { ({token: tok, uploads: up} = await api("/api/google/token")); } catch (x) { return toast(x.message, true); }
+    const ids = [];
+    for (const [i, f] of files.entries()) {
+      try { ids.push(await toDrive(f, tok, up, p => $("#gdprog").textContent = `Uploading ${i + 1} of ${files.length} to your Drive · ${f.name} · ${Math.round(p * 100)}%`)); }
+      catch (x) { toast(`${f.name}: ${x.message}`, true); }
+    }
+    $("#gdprog").textContent = "";
+    if (ids.length) { try { await add(ids); toast(`Uploaded ${ids.length} to your Drive`); } catch (x) { toast(x.message, true); } }
+  };
+}
+async function toDrive(file, tok, parent, progress) {        // straight from this device into their Drive (resumable)
+  const init = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id", {method: "POST",
+    headers: {"Authorization": `Bearer ${tok}`, "Content-Type": "application/json; charset=UTF-8",
+              "X-Upload-Content-Type": file.type || "application/octet-stream"},
+    body: JSON.stringify({name: file.name, parents: [parent]})});
+  if (!init.ok) throw new Error(`Google Drive said ${init.status}`);
+  const loc = init.headers.get("Location");
+  if (!loc) throw new Error("Google Drive didn't accept the upload");
+  return new Promise((ok, no) => {
+    const x = new XMLHttpRequest(); x.open("PUT", loc);
+    x.upload.onprogress = e => e.lengthComputable && progress(e.loaded / e.total);
+    x.onload = () => x.status < 300 ? ok(JSON.parse(x.responseText).id) : no(new Error(`upload failed (${x.status})`));
+    x.onerror = () => no(new Error("upload failed: check your connection"));
+    x.send(file);
+  });
+}
+async function driveCard() {
+  const c = $("#drivecard"); if (!c) return;
+  let g; try { g = await api("/api/google"); } catch (e) { c.hidden = true; return; }
+  if (g.team || !g.ready) { c.hidden = true; return; }
+  c.innerHTML = `<h2>Google Drive</h2>${g.connected
+    ? `<div class="small muted">Connected: ${esc(g.email)}. Your footage and finished videos live in the "studio" folder there.</div>
+       <div class="row" style="margin-top:10px;gap:8px">${g.folder ? `<a class="btn sm" href="${esc(g.folder)}" target="_blank" rel="noopener">Open folder ↗</a>` : ""}
+       <button class="btn sm ghost" id="gdoff">Disconnect</button></div>`
+    : `<div class="small muted">Not connected. Your footage and videos are kept in your own Drive.</div>
+       <div class="row" style="margin-top:10px"><a class="btn sm gold" href="/api/google/connect">Connect Google Drive</a></div>`}`;
+  if ($("#gdoff")) $("#gdoff").onclick = async () => {
+    if (!confirm("Disconnect Google Drive? Your videos stay in your Drive. You'll need to connect again to make new ones.")) return;
+    await api("/api/google/disconnect", {method: "POST"}); toast("Disconnected"); driveCard(); };
+}
+
 // ───────────────────────────────────── installed app (PWA)
 const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const STANDALONE = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
@@ -1426,7 +1526,7 @@ async function watch(brand, run, vsel) {
       try {
         if (a === "pick") { const r = await api("/api/pick", {method: "POST", body: {brand: it.brand, run: it.run, variation: it.v, on: !it.picked}});
           it.picked = r.picked.includes(it.v); b.classList.toggle("on", it.picked); b.lastChild.textContent = it.picked ? "picked" : "pick"; }
-        if (a === "share") shareVideo(src(it), `${it.brand}-${it.v}.mp4`, `${cap(it.brand)} · ${it.v.toUpperCase()}`);
+        if (a === "share") shareVideo(`/drivefile/${P(it)}${encodeURIComponent(it.file)}`, `${it.brand}-${it.v}.mp4`, `${cap(it.brand)} · ${it.v.toUpperCase()}`);
         if (a === "final") { await api("/api/final", {method: "POST", body: {brand: it.brand, run: it.run, variations: [it.v]}});
           toast(`Final of ${it.v.toUpperCase()} queued: full quality`); b.remove(); }
         if (a === "open") location.hash = `#/run/${encodeURIComponent(it.brand)}/${encodeURIComponent(it.run)}/${encodeURIComponent(it.v)}`;

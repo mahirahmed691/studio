@@ -150,6 +150,18 @@ Sign-ups, payments, waivers and refused webhooks are written to `.studio/account
 Stripe's webhook messages are checked against their signature and timestamp, so nobody can mark themselves as paid.
 Secrets live in `studio.toml` (mode 600, never committed).
 
+### Customers' footage in their own Google Drive
+
+Customers connect their Google Drive and choose clips from it (or upload from their phone straight into it). Your
+Mac downloads the clips only while rendering, sends the finished videos back to a "studio" folder in their Drive,
+keeps just a light 720p copy for the app, and deletes the footage. studio asks Google only for `drive.file`, so it
+can see the files a customer picks and the ones it makes, nothing else, and Google doesn't need to review it.
+
+```bash
+./studio google setup      # walks through Google Cloud: Drive + Picker APIs, consent screen, OAuth client, API key
+./studio google            # status and how many customers are connected
+```
+
 ### Sharing with clients
 
 On any video, **share with client** copies a link (open the dashboard through your live link first, so the address

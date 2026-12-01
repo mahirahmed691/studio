@@ -171,3 +171,30 @@ def asset_ok(root, user, rel_parts):
         return False
     o = owners(root)
     return any(rel_parts[1].startswith(f"{b}-") for b, who in o.items() if who == user["name"])
+
+
+# ── footage chosen from a customer's Google Drive (ids only: the files stay in their Drive)
+def _drive_dir(root, name):
+    return os.path.join(home(root, name), "drive")
+
+
+def drive_session(root, name, sid):
+    if not SESSION.match(sid or ""):
+        return None
+    try:
+        return json.load(open(os.path.join(_drive_dir(root, name), f"{sid}.json")))
+    except (OSError, ValueError):
+        return None
+
+
+def save_drive_session(root, name, sid, files):
+    if not SESSION.match(sid or ""):
+        raise ValueError("bad footage session")
+    os.makedirs(_drive_dir(root, name), exist_ok=True)
+    cur = drive_session(root, name, sid) or {"files": [], "created": time.time()}
+    have = {f["id"] for f in cur["files"]}
+    cur["files"] += [f for f in files if f["id"] not in have]
+    with open(os.path.join(_drive_dir(root, name), f"{sid}.json"), "w") as f:
+        json.dump(cur, f)
+    return cur
+

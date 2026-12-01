@@ -726,6 +726,66 @@ def cmd_signup(args):
     return 0
 
 
+def cmd_google(args):
+    """Customers' own Google Drive: ./studio google [status|setup|off]."""
+    import getpass
+    from . import gdrive
+    from .storage import _write_setting
+    base = _base_url()
+    cfg = gdrive.settings(ROOT)
+    if args.action == "setup":
+        if not base:
+            die("Google needs your own address: ./studio tunnel setup studio.yourdomain.co.uk")
+        host = base.removeprefix("https://")
+        ui.banner("google", "Drive for customers")
+        from .llm import section
+        site = section(ROOT, "site")
+        ui.say("Your privacy page (Google links to it): " + base + "/privacy")
+        co = input(f"  company name on it [{site.get('company') or 'none'}]: ").strip() or site.get("company") or ""
+        ct = input(f"  contact email on it [{site.get('contact') or 'none'}]: ").strip() or site.get("contact") or ""
+        _write_setting(ROOT, "site", "company", co)
+        _write_setting(ROOT, "site", "contact", ct)
+        steps = [
+            "console.cloud.google.com → new project 'studio'",
+            "APIs & Services → Library → enable 'Google Drive API' and 'Google Picker API'",
+            "OAuth consent screen (Google Auth Platform): External · app name studio · your support email",
+            f"   Branding: home page {base} · privacy policy {base}/privacy · authorised domain {host.split('.', 1)[1]}",
+            "   Data access → add scope …/auth/drive.file (it's non-sensitive: no Google review needed)",
+            "   Audience → Publish app (In production)",
+            "Credentials → Create → OAuth client ID → Web application",
+            f"   Authorised JavaScript origins: {base}",
+            f"   Authorised redirect URIs: {base}/api/google/callback",
+            "Credentials → Create → API key → restrict it: Google Picker API only, websites " + base + "/*",
+            "Project number: the dashboard home page (IAM & Admin → Settings)"]
+        for st in steps:
+            ui.say("  " + st)
+        cid = input(f"  OAuth client ID [{cfg['client_id'][:24] + '…' if cfg['client_id'] else 'none'}]: ").strip() or cfg["client_id"]
+        sec = getpass.getpass("  OAuth client secret (hidden, Enter keeps the current one): ").strip() or cfg["client_secret"]
+        key = input(f"  API key (for the Picker) [{'set' if cfg['api_key'] else 'none'}]: ").strip() or cfg["api_key"]
+        app = input(f"  project number [{cfg['app_id'] or 'none'}]: ").strip() or cfg["app_id"]
+        if not cid.endswith(".apps.googleusercontent.com"):
+            die("that doesn't look like an OAuth client ID (it ends .apps.googleusercontent.com)")
+        for k, v in (("client_id", cid), ("client_secret", sec), ("api_key", key), ("app_id", app)):
+            _write_setting(ROOT, "google", k, v)
+        os.chmod(os.path.join(ROOT, "studio.toml"), 0o600)
+        info("saved in studio.toml. Restart the dashboard (./studio serve --tunnel --install); customers now connect "
+             "their Drive under New video")
+        return 0
+    if args.action == "off":
+        for k in ("client_id", "client_secret", "api_key", "app_id"):
+            _write_setting(ROOT, "google", k, "")
+        info("Google Drive off: customers can't choose new footage until it's set up again")
+        return 0
+    import glob
+    n = len(glob.glob(os.path.join(ROOT, ".studio", "google", "*.json")))
+    ui.banner("google", "ready" if gdrive.ready(cfg) else "not set up")
+    ui.step("client", (cfg["client_id"][:28] + "…") if cfg["client_id"] else "—   (./studio google setup)")
+    ui.step("picker", "API key ✓" if cfg["api_key"] else "—")
+    ui.step("callback", f"{base}/api/google/callback" if base else "—")
+    ui.step("customers", f"{n} connected their Drive")
+    return 0
+
+
 def cmd_billing(args):
     """The paywall: ./studio billing [status|setup|off]."""
     import getpass
@@ -1299,6 +1359,8 @@ def main(argv=None):
     sg = sub.add_parser("signup", help="public sign-up (customers): status | setup | on | off | test <email>")
     sg.add_argument("action", nargs="?", choices=["status", "setup", "on", "off", "test"], default="status")
     sg.add_argument("email", nargs="?")
+    go = sub.add_parser("google", help="customers' own Google Drive for footage and videos: status | setup | off")
+    go.add_argument("action", nargs="?", choices=["status", "setup", "off"], default="status")
     bl = sub.add_parser("billing", help="the paywall (Stripe): status | setup | off")
     bl.add_argument("action", nargs="?", choices=["status", "setup", "off"], default="status")
     bl.add_argument("--price", help="with setup: monthly price to create, e.g. 9.99")
@@ -1369,6 +1431,6 @@ def main(argv=None):
         return {"render": cmd_render, "scripts": cmd_scripts, "watch": cmd_watch, "update": cmd_update, "serve": cmd_serve, "analyze": cmd_analyze, "review": cmd_review,
                 "brands": cmd_brands, "doctor": cmd_doctor, "fonts": cmd_fonts, "looks": cmd_looks,
                 "init": cmd_init, "extras": cmd_extras, "users": cmd_users,
-                "storage": cmd_storage, "tunnel": cmd_tunnel, "signup": cmd_signup, "billing": cmd_billing}[args.cmd](args)
+                "storage": cmd_storage, "tunnel": cmd_tunnel, "signup": cmd_signup, "billing": cmd_billing, "google": cmd_google}[args.cmd](args)
     except KeyboardInterrupt:
         ui.error("stopped"); return 130

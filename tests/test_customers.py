@@ -98,7 +98,7 @@ class Customers(LanDashboard):
             self.assertEqual(self.post("cara", path, body)[0], 403, path)
         c, r, _, _ = self.post("cara", "/api/render", {"brand": "cara-cakes", "clips": os.path.expanduser("~")})
         self.assertEqual(c, 400)
-        self.assertIn("upload", r["error"])                               # no folder paths, uploads only
+        self.assertIn("Google Drive", r["error"])                         # no folder paths: footage from their Drive
         c, r, _, _ = self.post("cara", "/api/brands/cara-cakes", {"values": {"LOGO": "/Users/mahir/secret.png"}})
         self.assertEqual(c, 400)
         c, r, _, _ = self.post("cara", "/api/brands/cara-cakes", {"values": {"LOGO": "assets/honey-logo.png"}})
@@ -127,14 +127,12 @@ class Customers(LanDashboard):
                 brandscan.make_brand(self.root, "zz-test", url, public_only=True)
 
     def test_trial_then_paywall_then_paid_or_free(self):
-        up = self.root + "/.studio/customers/cara/uploads/2026 · abcdefabcdef"
-        os.makedirs(up)
-        open(os.path.join(up, "a.mp4"), "wb").write(b"x")
+        workspace.save_drive_session(self.root, "cara", "abcdefabcdef", [{"id": "vid1abcdefghij", "name": "a.mp4", "size": 1}])
         server.Handler.studio.jobs._next = lambda: None
-        body = {"brand": "cara-cakes", "upload": "abcdefabcdef", "count": 9}
+        body = {"brand": "cara-cakes", "drive": "abcdefabcdef", "count": 9}
         c, j, _, _ = self.post("cara", "/api/render", body)
         self.assertEqual(c, 200)
-        self.assertEqual(j["argv"][4], "3")                               # capped at 3 videos
+        self.assertEqual(server.Handler.studio.jobs.get(j["id"])["argv"][4], "3")   # capped at 3 videos
         self.assertTrue(j["meta"]["customer"])
         c, r, _, _ = self.post("cara", "/api/render", body)
         self.assertEqual(c, 400)                                          # one job at a time
@@ -191,25 +189,14 @@ class Customers(LanDashboard):
         c.close()
         return r.status, data, None, None
 
-    def test_customer_uploads_stay_in_their_own_folder(self):
-        _, s, _, _ = self.post("cara", "/api/upload/new")
+    def test_customers_cant_upload_to_this_mac(self):
+        self.assertEqual(self.post("cara", "/api/upload/new")[0], 403)
         import http.client
         c = http.client.HTTPConnection("127.0.0.1", self.httpd.server_address[1], timeout=10)
-        c.request("PUT", f"/api/upload/{s['session']}/clip.mp4", body=b"abc",
+        c.request("PUT", "/api/upload/abcdefabcdef/clip.mp4", body=b"abc",
                   headers={"X-Studio": "1", "Host": "127.0.0.1", "Cookie": self.ck["cara"], "Content-Length": "3"})
         r = c.getresponse(); r.read(); c.close()
-        self.assertEqual(r.status, 200)
-        self.assertTrue(any(s["session"] in n for n in os.listdir(workspace.uploads_dir(self.root, "cara"))))
-        _, up, _, _ = self.get("cara", "/api/uploads")
-        self.assertEqual(len(up["uploads"]), 1)
-        _, up, _, _ = self.get("mahir", "/api/uploads")
-        self.assertEqual(up["uploads"], [])                               # not mixed into yours
-        with mock.patch.object(workspace, "UPLOAD_GB", 0.000001):
-            c = http.client.HTTPConnection("127.0.0.1", self.httpd.server_address[1], timeout=10)
-            c.request("PUT", f"/api/upload/{s['session']}/big.mp4", body=b"x" * 2000,
-                      headers={"X-Studio": "1", "Host": "127.0.0.1", "Cookie": self.ck["cara"], "Content-Length": "2000"})
-            r = c.getresponse(); r.read(); c.close()
-            self.assertEqual(r.status, 400)
+        self.assertEqual(r.status, 403)
 
     def test_customers_cant_be_made_admin(self):
         c, r, _, _ = self.post("mahir", "/api/users/cara/admin", {"admin": True})
