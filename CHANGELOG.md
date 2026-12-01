@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.24.0
+
+- **Busy photos**: name the product ("black cap") and SAM 3 finds it on a cluttered table, then ISNet redraws its edges (SAM 3's own edges when the two disagree). Several matches: the likeliest by confidence, size and position, or the one you tapped. Without SAM 3 the most eye-catching thing is cut out, specks dropped, and a tap keeps just that part. Implausible cut-outs (nothing, or nearly the whole photo) leave the photo as a photo, with the reason. `./studio sam setup | status | test <photo> "<product>"`.
+- **Scenes page** in the app (owner only): upload a photo, name the product, check the cut-out (bright with a gold edge), tap to fix it, describe the place, make the scene; finished scenes play and download there.
+- `scene --product … --pick x,y`, `render --scene-product …`, `SCENE_PRODUCT` in brands (remembered in plans), and a product field in New video's Scenes section.
+
 ## 1.23.0
 
 - **Scenes**: a photo becomes a moving shot. The product or person is cut out and composited into a background scene, in layers: the plate, a slow camera push with depth of field, a contact shadow, the subject colour-matched (keeping its real colours) and pushed in faster than the background for parallax, then light wrap on its edges. The film look, grain, captions, music and sound go over everything as usual.

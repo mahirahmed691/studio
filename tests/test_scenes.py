@@ -132,7 +132,7 @@ class Compositor(unittest.TestCase):
         self.d = tempfile.mkdtemp()
 
     def test_png_alpha_cutout_is_trimmed(self):
-        cut = scenes.cutout(ROOT, product_png(os.path.join(self.d, "p.png")))
+        cut, _ = scenes.cutout(ROOT, product_png(os.path.join(self.d, "p.png")))
         self.assertEqual(cut.shape[2], 4)
         self.assertLess(cut.shape[1], 260)                     # trimmed to the bottle, not the 600px canvas
 
@@ -143,7 +143,7 @@ class Compositor(unittest.TestCase):
         self.assertEqual(generate.backdrop(self.d, "#8a5a3a", w=270, h=480, seconds=1.0, fps=12), p)   # cached
 
     def test_layers(self):
-        cut = scenes.cutout(ROOT, product_png(os.path.join(self.d, "p.png"), colour=(40, 40, 200)))
+        cut, _ = scenes.cutout(ROOT, product_png(os.path.join(self.d, "p.png"), colour=(40, 40, 200)))
         pl = plate(os.path.join(self.d, "plate.mp4"), colour="0x406080", d=1.0)          # shorter than the shot
         out = scenes.composite(cut, pl, os.path.join(self.d, "s.mp4"), 360, 640, 24, 2.0, dof=0.6)
         info = probe(out)

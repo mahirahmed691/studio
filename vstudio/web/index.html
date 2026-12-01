@@ -401,6 +401,7 @@ body:not(.customer) .cust-only{display:none!important}
   <nav class="nav" id="nav">
     <a href="#/" data-r="library" title="Library (L)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg><span class="lbl">Library</span></a>
     <a href="#/new" data-r="new" title="New video (N)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg><span class="lbl">New video</span></a>
+    <a href="#/scenes" data-r="scenes" class="team-only" title="Scenes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 16 5-5 4 4 3-3 6 6"/><circle cx="16" cy="9" r="1.5"/></svg><span class="lbl">Scenes</span></a>
     <a href="#/activity" data-r="activity" title="Activity (A)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span class="lbl">Activity</span><span class="count" id="jobcount" hidden></span></a>
     <a href="#/insights" data-r="insights" title="Results (R)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span class="lbl">Results</span></a>
     <div class="sep"></div>
@@ -431,6 +432,7 @@ body:not(.customer) .cust-only{display:none!important}
   <div class="acct"><div class="me" id="sme">·</div><div style="flex:1;min-width:0"><b id="sname">studio</b><div class="small muted" id="splan"></div></div></div>
   <a class="item" href="#/insights"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Results</a>
   <button class="item" id="minstall" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Install app<small>home screen, full screen</small></button>
+  <a class="item team-only" href="#/scenes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 16 5-5 4 4 3-3 6 6"/><circle cx="16" cy="9" r="1.5"/></svg>Scenes<small>a product photo → a moving scene</small></a>
   <a class="item" href="#/account"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Account &amp; plan</a>
   <a class="item team-only" href="#/system"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>System<small>accounts · storage · updates</small></a>
   <div class="themes" id="mthemes"><button class="btn sm" data-t="light">light</button><button class="btn sm" data-t="dark">dark</button><button class="btn sm" data-t="system">auto</button></div>
@@ -554,7 +556,90 @@ async function refresh() {
 function poll(fn, ms = 2000) { clearInterval(timer); timer = setInterval(fn, ms); }
 
 // ───────────────────────────────────── router
-const routes = {library, new: newVideo, activity, run: runPage, insights, brands, system, welcome, account, watch};
+// ───────────────────────────────────── scenes: a product photo → a moving scene
+async function scenesPage() {
+  if (ME.role === "customer") { location.hash = "#/"; return; }
+  const info = await api("/api/scenes");
+  const S = {upload: null, name: "", point: null, brand: "", product: "", place: "ground", backdrop: false, cut: null};
+  const genTxt = info.generator === "backdrop" ? "studio backdrop in the brand colour (./studio generate setup adds the video model)" : info.generator;
+  main.innerHTML = `<div class="top"><div><h1><span class="serif">Scenes</span></h1>
+      <div class="sub">Your product, cut out of a photo, in a moving scene · background: ${esc(genTxt)}</div></div></div>
+    <div class="grid">
+      <div class="card"><h2>1 · Photo</h2>
+        <div class="drop" id="sdrop" role="button" tabindex="0">Tap to choose a product photo, or drop it here</div>
+        <input type="file" id="spick" accept="image/*,.heic" hidden>
+        <div class="row" style="gap:10px;flex-wrap:wrap;margin-top:12px">
+          <label class="small muted">Brand <select id="sbrand"><option value="">none</option>${info.brands.map(b => `<option value="${esc(b.name)}">${esc(b.name)}</option>`).join("")}</select></label>
+          <label class="small muted" style="flex:1;min-width:200px">What's the product? <input id="sprod" placeholder="e.g. black cap, chocolate cake" maxlength="60" style="width:100%"></label>
+          <button class="btn sm" id="sfind" disabled>Find it</button></div>
+        <div class="small faint" style="margin-top:6px">${info.sam3 ? "Naming it finds it even in a busy photo (SAM 3)." : "Without SAM 3 (./studio sam setup) it takes the most eye-catching thing; a tap still picks the right part."}</div>
+        <div id="scut" style="margin-top:14px"></div></div>
+      <div class="card"><h2>2 · Scene</h2>
+        <label class="small muted">The place <input id="sprompt" placeholder="e.g. rainy neon street at night (empty = the AI picks)" maxlength="200" style="width:100%"></label>
+        <div class="row" style="gap:14px;flex-wrap:wrap;margin-top:12px">
+          <div><div class="small muted">Product</div><div class="seg" id="splace"><button data-v="ground" class="on">on the floor</button><button data-v="float">floating</button></div></div>
+          <label class="switch small" style="align-self:end"><input type="checkbox" id="sback"><i></i>Studio backdrop (quick, no video model)</label></div>
+        <div class="row" style="margin-top:16px"><button class="btn gold" id="smake" disabled>Make scene ▸</button>
+          <span class="small faint">${info.generator === "backdrop" ? "about a minute" : "a few minutes on an 8 GB Mac"}</span></div></div>
+    </div>
+    <h2 style="margin-top:24px">Made</h2>
+    <div class="grid" id="slist">${info.scenes.length ? info.scenes.map(sc => `<div class="card"><video src="${esc(sc.url)}" controls playsinline preload="metadata" style="width:100%;border-radius:10px;background:#000;max-height:420px"></video>
+        <div class="small muted" style="margin-top:8px">${esc(sc.photo)}${sc.product ? " · " + esc(sc.product) : ""} · ${esc(sc.generator)}${sc.cut ? " · cut by " + esc(sc.cut) : ""}</div>
+        ${sc.prompt ? `<div class="small faint" title="${esc(sc.prompt)}">${esc(sc.prompt.slice(0, 110))}${sc.prompt.length > 110 ? "…" : ""}</div>` : ""}
+        <div class="row" style="margin-top:8px"><a class="btn sm" href="${esc(sc.url)}" download>download</a><span class="small faint">${esc(sc.created)}</span></div></div>`).join("")
+      : `<div class="small muted">Nothing yet. Scenes you make show here; drop them into a clips folder (or New video) to use them in an edit.</div>`}</div>`;
+  const ready = () => { $("#sfind").disabled = !S.name; $("#smake").disabled = !(S.cut && S.cut.ok); };
+  const showCut = r => {
+    S.cut = r; ready();
+    const el = $("#scut");
+    if (!r.ok) { el.innerHTML = `<div class="small" style="color:var(--bad,#e5484d)">${esc(r.error)}</div><div class="small faint">Tap the product on the photo, or name it above.</div>`; return; }
+    el.innerHTML = `<div style="position:relative;display:inline-block;max-width:100%"><img id="scutimg" src="${esc(r.preview)}" alt="cut-out" style="max-width:100%;max-height:460px;border-radius:10px;cursor:crosshair;display:block">
+        ${S.point ? `<span style="position:absolute;left:${S.point[0] * 100}%;top:${S.point[1] * 100}%;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;border:2px solid #ffd60a;box-shadow:0 0 0 2px #000"></span>` : ""}</div>
+      <div class="small muted" style="margin-top:6px">Bright = what goes in the scene (cut by ${esc(r.by)}${r.note ? " · " + esc(r.note) : ""}). Wrong thing? <b>Tap the product.</b>${S.point ? ` <a href="#" id="sclear">undo tap</a>` : ""}</div>`;
+    $("#scutimg").onclick = e => { const b = e.target.getBoundingClientRect(); S.point = [+((e.clientX - b.left) / b.width).toFixed(4), +((e.clientY - b.top) / b.height).toFixed(4)]; find(); };
+    const c = $("#sclear"); if (c) c.onclick = e => { e.preventDefault(); S.point = null; find(); };
+  };
+  const find = async () => {
+    if (!S.name) return;
+    $("#scut").innerHTML = `<div class="small muted">Finding the product…${info.sam3 ? " (SAM 3 loads for a few seconds the first time)" : ""}</div>`;
+    S.product = $("#sprod").value.trim();
+    try { showCut(await api("/api/scene/cut", {method: "POST", body: {upload: S.upload, name: S.name, product: S.product, point: S.point}})); }
+    catch (e) { showCut({ok: false, error: e.message}); }
+  };
+  const send = async f => {
+    if (!f) return;
+    const drop = $("#sdrop");
+    try {
+      S.upload = (await api("/api/upload/new", {method: "POST"})).session;
+      drop.textContent = `Uploading ${f.name}…`;
+      await api(`/api/upload/${S.upload}/${encodeURIComponent(f.name)}`, {method: "PUT", body: f});
+      S.name = f.name.replace(/[^A-Za-z0-9._ -]+/g, "_").replace(/^[ .]+|[ .]+$/g, ""); S.point = null;
+      drop.textContent = `${f.name} · tap to choose another`;
+      find();
+    } catch (e) { toast(e.message, true); drop.textContent = "Tap to choose a product photo, or drop it here"; }
+  };
+  const drop = $("#sdrop");
+  ["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
+  ["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
+  drop.addEventListener("drop", e => send(e.dataTransfer.files[0]));
+  drop.onclick = () => $("#spick").click();
+  $("#spick").onchange = e => { send(e.target.files[0]); e.target.value = ""; };
+  $("#sbrand").onchange = e => { S.brand = e.target.value; const b = info.brands.find(x => x.name === S.brand);
+    if (b && b.product && !$("#sprod").value) { $("#sprod").value = b.product; if (S.name) find(); } };
+  $("#sfind").onclick = () => { S.point = null; find(); };
+  $("#sprod").onkeydown = e => { if (e.key === "Enter") { S.point = null; find(); } };
+  $$("#splace button").forEach(b => b.onclick = () => { S.place = b.dataset.v; $$("#splace button").forEach(x => x.classList.toggle("on", x === b)); });
+  $("#sback").onchange = e => S.backdrop = e.target.checked;
+  $("#smake").onclick = async () => {
+    try {
+      await api("/api/scene", {method: "POST", body: {upload: S.upload, name: S.name, product: $("#sprod").value.trim(), point: S.point,
+        prompt: $("#sprompt").value.trim(), brand: S.brand, place: S.place, backdrop: S.backdrop}});
+      toast("Scene queued: it shows here when it's done"); location.hash = "#/activity";
+    } catch (e) { toast(e.message, true); }
+  };
+}
+
+const routes = {library, new: newVideo, activity, run: runPage, insights, brands, system, welcome, account, watch, scenes: scenesPage};
 function sheet(open) { document.body.classList.toggle("sheet-open", open); }
 async function route() {
   clearInterval(timer); sheet(false); document.querySelector(".paywall")?.remove();
@@ -564,7 +649,7 @@ async function route() {
   const [r, ...rest] = (path || "library").split("/").map(decodeURIComponent);
   const here = r === "run" ? "library" : r;
   $$("#nav a").forEach(a => a.classList.toggle("on", a.dataset.r === here));
-  $$("#tabbar [data-r]").forEach(a => a.classList.toggle("on", a.dataset.r === here || (a.dataset.r === "more" && ["insights", "system", "account"].includes(here))));
+  $$("#tabbar [data-r]").forEach(a => a.classList.toggle("on", a.dataset.r === here || (a.dataset.r === "more" && ["insights", "system", "account", "scenes"].includes(here))));
   await refresh();
   const onlyExample = STATE.brands.filter(b => b !== "example").length === 0 && !STATE.runs.length;
   let seen = false; try { seen = sessionStorage.getItem("studio.welcomed") || localStorage.getItem("studio.welcome.done"); } catch (e) {}
@@ -726,6 +811,7 @@ function newVideo() {
           <div class="small faint" id="mnote" style="margin-top:6px"></div></div>
         ${ME.role !== "customer" ? `<div class="field"><label>Scenes <span class="faint small">· photos become moving shots: your product cut out, in a generated background</span></label>
           <label class="switch small"><input type="checkbox" data-sw="scenes"><i></i>Turn photos into scenes</label>
+          <input id="scenepr" placeholder="the product, e.g. black cap (finds it in busy photos)" style="margin-top:8px;width:100%" maxlength="60">
           <input id="scenep" placeholder="the place, e.g. rainy neon street at night (empty = AI picks)" style="margin-top:8px;width:100%" maxlength="200">
           <div class="small faint" style="margin-top:6px">A few minutes per photo on an 8 GB Mac. Without the video model (./studio generate setup) the background is a lit studio set in your brand colour.</div></div>` : ""}
         <div class="field"><label>Sound design</label><div class="opts">${opt("sfx", "", "Brand default", "")}${opt("sfx", "subtle", "Subtle", "big moments only")}${opt("sfx", "balanced", "Balanced", "")}${opt("sfx", "full", "Full", "everything")}${opt("sfx", "off", "Off", "")}</div></div>
@@ -814,7 +900,7 @@ function newVideo() {
     if (F.kind === "edit") store("studio.vibe", F.vibe);
     else if (!F.brand) return toast("Set up a brand first, or switch to Just an edit", true);
     if (F.msrc === "track" && !(ME.role === "customer" ? F.drive && F.musicName : F.track)) return toast("Choose your song first", true);
-    const body = {...F, scene_prompt: ($("#scenep") || {}).value || "", mode: F.kind, music: {source: F.msrc, track: F.track, start: F.mstart}, script: F.mode === "own" ? $("#script").value : "",
+    const body = {...F, scene_prompt: ($("#scenep") || {}).value || "", scene_product: ($("#scenepr") || {}).value || "", mode: F.kind, music: {source: F.msrc, track: F.track, start: F.mstart}, script: F.mode === "own" ? $("#script").value : "",
                   candidates: F.mode === "ai" && F.kind !== "edit" ? F.candidates : 0};
     if (F.mode === "own" && !body.script.trim()) return toast("Write a script, or let the AI write it", true);
     try { $("#go").disabled = true; if (F.clips) localStorage.setItem("studio.clips", F.clips);

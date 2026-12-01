@@ -228,11 +228,22 @@ Backgrounds come from, best first:
   other apps. Studio unloads Ollama first and checks free memory; if there isn't enough it says so and uses:
 - **a studio backdrop**: a lit set in the brand's `ACCENT` colour with a drifting key light. Needs nothing.
 
-Backgrounds and scenes are cached, so re-cuts and re-captions are instant. A PNG with a transparent background is
-used as it is; any other photo needs the subject model (`./install.sh --vfx`). Generated shots are marked
+Backgrounds and scenes are cached, so re-cuts and re-captions are instant.
+
+**Busy photos**: name the product ("black cap") and **SAM 3** finds it even on a cluttered table, then ISNet redraws
+its edges. `./studio sam setup` installs it (~1 GB, Meta's SAM License, which allows commercial use);
+`./studio sam test photo.jpg "black cap"` writes `photo-cut.jpg` showing what it found. Without it, the most
+eye-catching thing is cut out. If the cut-out is implausible (nothing, or nearly the whole photo) the photo stays a
+photo and says why. A PNG with a transparent background is used as it is; any other photo needs the subject model
+(`./install.sh --vfx`).
+
+**In the app: Scenes** (owner only, phone too): upload a photo, name the product, check what gets cut out (bright,
+with a gold edge) and **tap the product** if it picked the wrong thing, then describe the place and make it.
+Finished scenes play and download from the same page. `./studio scene photo.jpg --product "black cap" --pick 0.5,0.6`
+does the same from the terminal; `SCENE_PRODUCT` in a brand sets the product for every render. Generated shots are marked
 `"generated"` in the plan. Scenes are for the owner's renders (customers can't switch them on: the video model
 runs on this Mac). Brand settings: `SCENES=photos`, `SCENE_PROMPT`, `SCENE_PLATE`, `SCENE_SECONDS`,
-`SCENE_PLACE=ground|float`.
+`SCENE_PLACE=ground|float`, `SCENE_PRODUCT`.
 
 ## Just an edit (no brand)
 

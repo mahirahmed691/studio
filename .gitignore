@@ -43,3 +43,4 @@ extras/*
 # local video model for scene backgrounds (./studio generate setup)
 .gen/
 .venv-gen/
+.venv-sam/

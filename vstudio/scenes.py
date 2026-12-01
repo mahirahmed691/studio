@@ -13,6 +13,7 @@ what finally glues the layers into one picture.
 SCENES=photos in a brand (or render --scenes) turns every photo in the clips folder into a scene shot.
 SCENE_PROMPT describes the place ('rainy neon street at night'); empty = the AI picks one for the brand.
 SCENE_PLATE uses a background clip of your own instead of generating one.
+SCENE_PRODUCT names the product to cut out ("black cap") for busy photos (SAM 3, productcut.py).
 """
 import json
 import os
@@ -24,32 +25,21 @@ VERSION = 1
 
 
 # ───────────────────────────────────────────────────────── the subject
-def cutout(root, photo, model=""):
-    """Photo → RGBA cut-out (uint8), trimmed to the subject. A PNG with real transparency is used as it is."""
-    import cv2
+def cutout(root, photo, product="", point=None, cache=None, log=None):
+    """Photo → RGBA cut-out (uint8) trimmed to the product, and how it was found (productcut.py).
+    product: what to cut out ("black cap"; SAM 3 when installed). point: (x, y) fractions of a tap on it."""
     import numpy as np
-    img = cv2.imread(photo, cv2.IMREAD_UNCHANGED)
-    if img is None:
-        raise StudioError(f"can't read {os.path.basename(photo)}")
-    if img.ndim == 2:
-        img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
-    if img.shape[2] == 4 and int(img[..., 3].min()) < 250:
-        rgb, a = cv2.cvtColor(img[..., :3], cv2.COLOR_BGR2RGB), img[..., 3].astype(np.float32) / 255.0
-    else:
-        from . import subject
-        name = model or subject.pick_model(root)
-        if not name:
-            raise StudioError("scenes need the subject model: ./install.sh --vfx")
-        rgb = cv2.cvtColor(img[..., :3], cv2.COLOR_BGR2RGB)
-        a = subject.Segmenter(root, name)(rgb)
-    a = refine(a)
+    from . import productcut
+    rgb, a, info = productcut.matte(root, photo, product, point, cache, log)
+    if info["by"] != "png":
+        a = refine(a)
     ys, xs = np.where(a > 0.06)
-    if len(ys) < 0.01 * a.size:
+    if len(ys) < 0.004 * a.size:
         raise StudioError(f"no clear subject in {os.path.basename(photo)}")
     pad = 4
     y0, y1 = max(0, ys.min() - pad), min(a.shape[0], ys.max() + pad + 1)
     x0, x1 = max(0, xs.min() - pad), min(a.shape[1], xs.max() + pad + 1)
-    return np.dstack([rgb[y0:y1, x0:x1], (a[y0:y1, x0:x1] * 255).astype(np.uint8)])
+    return np.dstack([rgb[y0:y1, x0:x1], (a[y0:y1, x0:x1] * 255).astype(np.uint8)]), info
 
 
 def refine(a):
@@ -193,7 +183,7 @@ def composite(cut, plate, out, W=1080, H=1920, fps=30, seconds=5.0, place="groun
 
 # ───────────────────────────────────────────────────────── whole scenes
 def make(root, photo, cache, log, brand=None, prompt="", plate="", seconds=5.0, W=1080, H=1920, fps=30,
-         place="", llm=None, say=None, generator=""):
+         place="", llm=None, say=None, generator="", product=None, point=None):
     """A photo → a layered scene clip (cached). Returns {"path", "plate", "generator", "prompt"}."""
     from . import generate
     accent = getattr(brand, "ACCENT", "") if brand else ""
@@ -208,13 +198,20 @@ def make(root, photo, cache, log, brand=None, prompt="", plate="", seconds=5.0, 
         if not plate_file:
             plate_file = generate.backdrop(cache, accent, seconds=seconds, fps=24, log=log)
             gen = "backdrop"
-    out = os.path.join(cache, "scenes", hkey(file_key(photo), file_key(plate_file), W, H, fps, round(seconds, 2), place, VERSION) + ".mp4")
+    if product is None:
+        product = getattr(brand, "SCENE_PRODUCT", "") if brand else ""
+    pt = [round(float(v), 4) for v in point] if point else None
+    out = os.path.join(cache, "scenes", hkey(file_key(photo), file_key(plate_file), W, H, fps, round(seconds, 2), place,
+                                             product.strip().lower(), pt, VERSION) + ".mp4")
+    meta = out[:-4] + ".json"
     if not os.path.exists(out):
         os.makedirs(os.path.dirname(out), exist_ok=True)
-        cut = cutout(root, photo)
+        cut, info = cutout(root, photo, product, pt, cache, log)
         composite(cut, plate_file, out, W, H, fps, seconds, place, log=log)
-        json.dump({"photo": os.path.basename(photo), "generator": gen, "prompt": full or prompt}, open(out[:-4] + ".json", "w"))
-    return {"path": out, "plate": plate_file, "generator": gen, "prompt": full or prompt}
+        json.dump({"photo": os.path.basename(photo), "generator": gen, "prompt": full or prompt, "product": product,
+                   "cut": info.get("by", "")}, open(meta, "w"))
+    cut_by = (json.load(open(meta)) if os.path.exists(meta) else {}).get("cut", "")
+    return {"path": out, "plate": plate_file, "generator": gen, "prompt": full or prompt, "cut": cut_by}
 
 
 def apply(clips, brand, root, cache, log, llm=None, W=1080, H=1920, say=None):

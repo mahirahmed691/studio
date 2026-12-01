@@ -77,6 +77,8 @@ def _brand(name, args=None):
             ov["SCENES"] = "photos"
         if isinstance(getattr(args, "scene_prompt", None), str) and args.scene_prompt:
             ov["SCENE_PROMPT"] = args.scene_prompt
+        if isinstance(getattr(args, "scene_product", None), str) and args.scene_product:
+            ov["SCENE_PRODUCT"] = args.scene_product
         if isinstance(getattr(args, "scene_plate", None), str) and args.scene_plate:
             ov["SCENES"] = "photos"
             ov["SCENE_PLATE"] = os.path.abspath(os.path.expanduser(args.scene_plate))
@@ -955,22 +957,19 @@ def cmd_google(args):
 
 
 def cmd_scene(args):
-    from . import generate, scenes, subject
-    photo = os.path.abspath(os.path.expanduser(args.photo))
-    if not os.path.isfile(photo):
-        die(f"no such photo: {args.photo}")
-    if photo.lower().endswith((".heic", ".heif")):          # iPhone photos: OpenCV can't read HEIC
-        conv = os.path.join(ROOT, ".cache", "heic", os.path.splitext(os.path.basename(photo))[0] + ".jpg")
-        os.makedirs(os.path.dirname(conv), exist_ok=True)
-        if shutil.which("sips"):
-            run(["sips", "-s", "format", "jpeg", photo, "--out", conv], Log(conv + ".log"), "sips")
-        else:
-            ffmpeg(["-y", "-i", photo, conv], Log(conv + ".log"))
-        photo = conv
-    if not subject.ready(ROOT) and not photo.lower().endswith(".png"):
-        die("scenes need the subject model: ./install.sh --vfx (or use a PNG with a transparent background)")
-    brand = _brand(args.brand) if args.brand else None
+    from . import generate, productcut, scenes
     src = os.path.abspath(os.path.expanduser(args.photo))
+    if not os.path.isfile(src):
+        die(f"no such photo: {args.photo}")
+    brand = _brand(args.brand) if args.brand else None
+    product = args.product if args.product is not None else (brand.SCENE_PRODUCT if brand else "")
+    point = None
+    if args.pick:
+        try:
+            point = tuple(float(v) for v in args.pick.split(","))
+            assert len(point) == 2 and all(0 <= v <= 1 for v in point)
+        except (ValueError, AssertionError):
+            die("--pick x,y: where the product is, as fractions of the photo (0.5,0.6 = middle, a bit low)")
     out = os.path.abspath(os.path.expanduser(args.out)) if args.out else os.path.splitext(src)[0] + "-scene.mp4"
     tmp = os.path.join(ROOT, ".cache", "logs"); os.makedirs(tmp, exist_ok=True)
     log = Log(os.path.join(tmp, "scene.log"))
@@ -978,15 +977,47 @@ def cmd_scene(args):
     if not args.plate and not gen:
         name, why = generate.pick(ROOT)
         ui.step("background", name + (f"  ({why})" if why and name == "backdrop" else ""))
+    if product:
+        ui.step("product", f"{product!r} · " + ("SAM 3" if productcut.sam_ready(ROOT) else "SAM 3 not installed: the most eye-catching thing (./studio sam setup)"))
     t0 = time.time()
-    with ui.status("making the scene… (a generated background takes a few minutes on an 8 GB Mac)"):
-        r = scenes.make(ROOT, photo, os.path.join(ROOT, ".cache"), log, brand, args.prompt,
-                        os.path.abspath(os.path.expanduser(args.plate)) if args.plate else "", args.seconds,
-                        fps=brand.FPS if brand else 30, place=args.place, llm=brain(), say=ui.warn, generator=gen)
+    try:
+        with ui.status("making the scene… (a generated background takes a few minutes on an 8 GB Mac)"):
+            r = scenes.make(ROOT, src, os.path.join(ROOT, ".cache"), log, brand, args.prompt,
+                            os.path.abspath(os.path.expanduser(args.plate)) if args.plate else "", args.seconds,
+                            fps=brand.FPS if brand else 30, place=args.place, llm=brain(), say=ui.warn, generator=gen,
+                            product=product, point=point)
+    except StudioError as e:
+        die(str(e))
+    os.makedirs(os.path.dirname(out), exist_ok=True)
     shutil.copyfile(r["path"], out)
+    json.dump({"photo": os.path.basename(src), "prompt": r["prompt"], "product": product, "generator": r["generator"],
+               "cut": r.get("cut", ""), "brand": brand.name if brand else "", "created": time.strftime("%Y-%m-%d %H:%M")},
+              open(os.path.splitext(out)[0] + ".json", "w"))
     if r["prompt"]:
         ui.step("prompt", r["prompt"][:140])
-    ui.step("scene", f"{os.path.relpath(out)}  ·  background: {r['generator']}  ·  {time.time() - t0:.0f}s")
+    ui.step("scene", f"{os.path.relpath(out)}  ·  background: {r['generator']}  ·  cut: {r.get('cut') or '?'}  ·  {time.time() - t0:.0f}s")
+
+
+def cmd_sam(args):
+    from . import productcut
+    if args.action == "setup":
+        os.execv("/bin/bash", ["/bin/bash", os.path.join(ROOT, "setup-sam.sh")])
+    if args.action == "test":
+        if not args.photo:
+            die("usage: ./studio sam test <photo> <what to find>")
+        try:
+            rgb, a, info = productcut.matte(ROOT, os.path.abspath(os.path.expanduser(args.photo)), args.product or "",
+                                            None, os.path.join(ROOT, ".cache"), Log(os.path.join(ROOT, ".cache", "sam-test.log")))
+        except StudioError as e:
+            die(str(e))
+        out = os.path.splitext(os.path.abspath(os.path.expanduser(args.photo)))[0] + "-cut.jpg"
+        productcut.preview(rgb, a, out)
+        ui.step("cut", f"{os.path.relpath(out)} · by {info['by']}" + (f" · {info['note']}" if info.get("note") else ""))
+        return
+    st = productcut.status(ROOT)
+    ui.step("SAM 3", "installed: name the product and it's found even in busy photos" if st["sam3"]
+            else "not installed: ./studio sam setup (~1 GB)")
+    ui.step("ISNet", "installed (edges, and the fallback)" if st["isnet"] else "not installed: ./install.sh --vfx")
 
 
 def cmd_generate(args):
@@ -1547,6 +1578,12 @@ def cmd_doctor(args):
     else:
         ui.say(f"  [{ui.DIM}]· subject layer off — ./install.sh --vfx adds it (ISNet, ~180 MB)[/]",
                "  · subject layer off — ./install.sh --vfx adds it (ISNet, ~180 MB)")
+    from . import productcut as _pc
+    if _pc.sam_ready(ROOT):
+        check("product finder: SAM 3 (cuts the named product out of busy photos)", True)
+    else:
+        ui.say(f"  [{ui.DIM}]· product finder: SAM 3 not installed — ./studio sam setup (~1 GB) for busy photos[/]",
+               "  · product finder: SAM 3 not installed — ./studio sam setup (~1 GB) for busy photos")
     from . import generate as _gen
     gs = _gen.status(ROOT)
     if gs["generator"] != "backdrop":
@@ -1660,6 +1697,7 @@ def main(argv=None):
     r.add_argument("--scenes", action="store_true", help="turn every photo into a moving scene: the product cut out, in a generated background")
     r.add_argument("--scene-prompt", metavar="TEXT", help="the place for scenes, e.g. 'rainy neon street at night' (default: the AI picks)")
     r.add_argument("--scene-plate", metavar="CLIP", help="use this background clip for scenes instead of generating one")
+    r.add_argument("--scene-product", metavar="TEXT", help="what to cut out of busy photos, e.g. 'black cap' (SAM 3)")
     r.add_argument("--plan", action="store_true", help="make editable shot plans (plan-v*.json) and stop")
     r.add_argument("--use-plan", help="render from a plan-v*.json file or a folder of them")
     r.add_argument("--no-vision", action="store_true", help="skip clip descriptions / script matching")
@@ -1689,7 +1727,13 @@ def main(argv=None):
     sc.add_argument("--brand", help="brand for the colour and the AI's sense of the product")
     sc.add_argument("--place", choices=["ground", "float"], default="", help="stand it on the floor (default) or float it")
     sc.add_argument("--seconds", type=float, default=5.0)
+    sc.add_argument("--product", default=None, help="what to cut out in a busy photo, e.g. 'black cap' (SAM 3)")
+    sc.add_argument("--pick", metavar="X,Y", help="where the product is, as fractions of the photo (a tap)")
     sc.add_argument("-o", "--out", help="output .mp4 (default: next to the photo)")
+    sm = sub.add_parser("sam", help="SAM 3, the model that finds a named product in busy photos: status | setup | test <photo> <what>")
+    sm.add_argument("action", nargs="?", choices=["status", "setup", "test"], default="status")
+    sm.add_argument("photo", nargs="?")
+    sm.add_argument("product", nargs="?")
     gn = sub.add_parser("generate", help="the local video model for scene backgrounds: status | setup | test \"prompt\"")
     gn.add_argument("action", nargs="?", choices=["status", "setup", "test"], default="status")
     gn.add_argument("prompt", nargs="?", default="")
@@ -1773,6 +1817,6 @@ def main(argv=None):
                 "brands": cmd_brands, "doctor": cmd_doctor, "fonts": cmd_fonts, "looks": cmd_looks,
                 "init": cmd_init, "extras": cmd_extras, "users": cmd_users,
                 "storage": cmd_storage, "tunnel": cmd_tunnel, "signup": cmd_signup, "billing": cmd_billing, "google": cmd_google, "ai": cmd_ai,
-                "scene": cmd_scene, "generate": cmd_generate}[args.cmd](args)
+                "scene": cmd_scene, "generate": cmd_generate, "sam": cmd_sam}[args.cmd](args)
     except KeyboardInterrupt:
         ui.error("stopped"); return 130
