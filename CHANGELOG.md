@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.16.1
+
+- No more "MallocStackLogging: can't turn off malloc stack logging" lines on macOS: studio doesn't pass that stray debug setting on to ffmpeg, renders or cloudflared.
+
 ## 1.16.0
 
 - **Just an edit:** New video now asks **Brand ad** or **Just an edit**. An edit needs no brand: each account gets its own "My edits" space automatically (customers each their own, private). It keeps captions, music, the look, effects and sound design, and drops the logo, call to action, intro and end card.
