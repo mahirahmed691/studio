@@ -1,30 +1,150 @@
+<div align="center">
+
 # studio
 
-Brand videos from a folder of clips: footage scoring, shots matched to the script, Kokoro voice,
-word-synced captions, cinematic finish, logo intro and end card. Everything runs locally: no uploads, no
-credits, no subscription. Made for small brands that post short-form video every week.
+**Scroll-stopping brand videos from a folder of clips. On your own Mac.**
 
-**Quick start** (macOS on Apple Silicon; 8 GB is enough):
+Drop in your footage and product photos. Studio writes the script, picks the shots, cuts to the beat,
+captions every word, scores it with music, and learns which edits you actually keep.
+
+![version](https://img.shields.io/badge/version-1.27-f5c400?style=flat-square)
+![tests](https://img.shields.io/badge/tests-275%20passing-2ea44f?style=flat-square)
+![platform](https://img.shields.io/badge/macOS-Apple%20Silicon%20·%208%20GB%20is%20enough-111?style=flat-square)
+![licence](https://img.shields.io/badge/licence-MIT-111?style=flat-square)
+
+![The studio library](docs/images/library.jpg)
+
+</div>
+
+## Why studio
+
+- **Your footage, made into ads.** Point it at a folder of phone clips and product photos. Out come finished
+  9:16 videos (plus 4:5, 1:1 and 16:9 if you want them) with voiceover, word-synced captions, music and a call to action.
+- **An editor with taste.** Gemini watches every clip and cuts two versions; studio's own judge scores them on
+  the opener, the energy arc, shot quality and variety, and **learns from what you pick, finalise, delete and post**,
+  per brand.
+- **Your product, in any scene.** Cut a product out of any photo, even a busy one (name it: "black cap"),
+  and drop it into a lit, moving scene with real shadows, reflections and matched light.
+- **Looks expensive.** Film grades, halation, light leaks, depth-of-field camera moves, AI slow-mo, speed ramps,
+  eight caption looks (including words *behind* the subject), and sound design mastered to −14 LUFS.
+- **Private and free to run.** Everything renders on your Mac. No credits, no watermark, no subscription. Gemini's
+  free tier is optional; customers' footage stays local unless you say otherwise.
+- **Runs your little studio.** A dashboard you can open on your phone, an installable app, sign-ups with
+  Stripe billing, customers' footage in their own Google Drive, backups and self-cleaning storage.
+
+## A quick tour
+
+### 1 · Point it at your clips
+
+Pick a brand, add footage, choose a feel. Everything else (look, effects, music, scenes, sound) waits under
+**More options**, and your favourite set-ups become one-tap **presets**.
+
+![New video](docs/images/new.jpg)
+
+### 2 · Your product, in any scene
+
+Studio cuts the product out of a photo (SAM 3 finds it by name, even on a cluttered table; tap it if it picks
+the wrong thing), then builds a scene around it: lit from the scene's side, a real shadow from its own shape,
+a reflection on glossy floors, and the same grain as the background. Backgrounds come from a prompt (FastMetal,
+locally) or a studio set in your brand colour.
+
+<p align="center"><img src="docs/images/scene.jpg" width="560" alt="A product photo becomes a lit, moving scene"></p>
+
+![Scenes](docs/images/scenes.jpg)
+
+### 3 · Review, pick, make final
+
+Every render gives you a few variations side by side. Pick the one you'd post, tweak a shot or the captions, and
+**make final** at full quality: same script, voice and shots, nothing re-decided.
+
+![A run](docs/images/run.jpg)
+
+### 4 · On your phone
+
+Install it like an app. Swipe through new videos full-screen, pick, share straight to TikTok or Instagram, get a
+notification when a render's done.
+
+![Studio on a phone](docs/images/phone.jpg)
+
+### 5 · It learns what works
+
+Log how each post did. Studio shows which hooks, angles and styles win, and its editor leans toward the kinds
+of edit you keep and your audience rewards.
+
+![Results and what studio has learned](docs/images/results.jpg)
+
+## How it works
+
+```
+clips + photos ─▶ scan & score (sharpness · shake · exposure · motion · duplicates)
+               ─▶ Gemini watches each clip: what's in it, its best moment, any problems
+               ─▶ photos → scenes (cut out · relit · shadow · reflection · grain)
+script ────────▶ voice (Kokoro) ─▶ shots matched to each line, cut in the pauses, snapped to the beat
+               ─▶ edit tournament: studio's cut vs Gemini's story + energy cuts, judged on quality, opener,
+                  energy arc, variety and the brand's learned taste; a weak opener is swapped for a stronger moment
+               ─▶ finish: grade · captions picked for the content · music lifting at the peak · CTA · −14 LUFS
+               ─▶ Gemini reviews the cut and suggests swaps; studio keeps only the ones that score higher
+               ─▶ every format · review page · your phone
+```
+
+## Setup guide
+
+You need a Mac with Apple Silicon (an 8 GB M1 Air is fine) and about 10 GB free.
+
+**1. Install** (about 10 minutes):
 
 ```bash
 git clone https://github.com/mahirahmed691/studio.git ~/studio && cd ~/studio
-./install.sh --voice                          # ffmpeg, Ollama, Python env, Kokoro voice
-ollama pull qwen2.5:7b && ollama pull qwen3-vl:4b-instruct
-./studio init my-brand --from-site yourshop.co.uk   # logo, colours, products, voice: read from your site
-./studio render my-brand ~/Desktop/clips -n 1 --draft
-./studio serve                                # the dashboard
+./install.sh --voice --vfx                    # ffmpeg, Ollama, Python, the Kokoro voice, cut-out + depth models
+ollama pull qwen2.5:7b                        # the local script writer (Apache 2.0)
 ```
 
-```
-clips ─▶ scan + score (sharpness · shake · exposure · duplicates)
-      ─▶ describe each clip (local vision model, cached)
-script ─▶ voice (Kokoro, line timings) ─▶ shot plan: cut in the pauses, right clip on each line
-      ─▶ edit (frame-accurate shots, hard cuts, push-ins, hero slow-mo)
-      ─▶ finish (grade · captions · logo · intro/outro · ducked music · −14 LUFS)
-      ─▶ review.html (variations side by side) + manifest.json
+**2. Give it eyes** (free, two minutes): get a key at [aistudio.google.com](https://aistudio.google.com) (no card), then
+
+```bash
+./studio ai setup
 ```
 
-## Install
+**3. Make your first brand.** Studio reads your logo, colours, products and tone from your site:
+
+```bash
+./studio init my-brand --from-site yourshop.co.uk
+```
+
+**4. Make your first video:**
+
+```bash
+./studio render my-brand ~/Desktop/clips -n 2 --draft      # two quick variations to choose from
+```
+
+**5. Open the dashboard,** on this Mac or your phone on the same Wi-Fi:
+
+```bash
+./studio serve
+```
+
+**6. Add the optional pieces** you want. One list shows what each adds, its size, and whether it fits:
+
+```bash
+./studio setup                # then e.g.  ./studio setup sam    (find products in busy photos)
+```
+
+**7. Put it online** (optional): your own address with sign-in, always on:
+
+```bash
+./studio tunnel setup studio.yourdomain.co.uk
+./studio serve --tunnel --install
+```
+
+**8. Back it up:** `./studio backup ~/Google\ Drive/My\ Drive/studio-backups` (then daily, automatically).
+
+`./studio doctor` checks everything at any time. Stuck? It says what to fix.
+
+---
+
+# Reference
+
+## Install details
 
 ```bash
 git clone https://github.com/mahirahmed691/studio.git ~/studio && cd ~/studio
@@ -50,6 +170,18 @@ With `--from`, it copies your brand files and assets, links the Kokoro voice (no
 
 Your brand files (`brands/*.env`) are in git, so changes to them are versioned too. Commit them when you're happy with them.
 Media in `brands/assets/` stays local and is git-ignored.
+
+## Taste: how the editor learns
+
+Every video records what kind of edit it is (pace, opener, motion, energy arc, slow-mo, variety, on-script,
+photos, which cut won). Picking (★), making final, deleting, and the results you log are votes; a small per-brand
+model, borrowing from your other brands while one is new, nudges the judge toward what you keep, by at most one
+point in ten, so it chooses between good cuts but never rescues a bad one. On Auto, captions switch to the look you
+clearly keep for that brand. **Results → What studio has learned** shows it in plain words;
+`./studio taste [brand]` too, and `--reset` forgets a brand's taste.
+
+The judge also rewards a scroll-stopping opener (short and moving) and energy that builds to a peak, and swaps a
+weak first shot for the strongest moving moment in your footage when the whole cut scores clearly higher.
 
 ## Dashboard
 
@@ -308,7 +440,7 @@ To post from your phone, set `POST_DIR="~/Library/CloudStorage/GoogleDrive-…/M
 - **Footage:** each clip is sampled at 6 fps. Sharpness, exposure (crushed/blown) and shake give a score per moment.
   Duplicates (the same shot filmed twice) and the weakest 15% (`DROP_WEAKEST`) are set aside; heroes never are.
   Every shot uses the best-scoring stretch of its clip.
-- **Matching:** a vision model (`VISION_MODEL`, default `qwen2.5vl:7b`) describes each clip once. The script LLM then
+- **Matching:** Gemini (or, locally, `VISION_MODEL`, default `qwen3-vl:4b-instruct`) describes each clip once. The script LLM then
   ranks clips per voiceover line, so "watch this pour" gets the pour. Without the model, clips go in quality order.
 - **Cuts:** in the pauses between lines; lines longer than `MAX_SHOT` are cut on a word; then each cut snaps onto
   the music's beat if one is within `BEAT_TOLERANCE` (0.22 s). Only files named `hero-…` are heroes: they open the video.

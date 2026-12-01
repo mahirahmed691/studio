@@ -132,6 +132,24 @@ def _behind_plan(main, brand, ctx, dur):
     return {"matte": matte, "enable": subject.enable_expr(wins), "windows": wins} if wins else None
 
 
+def cta_y(brand, ctx, box_h):
+    """Where the call-to-action box goes (top, as a fraction of the height): 62% down unless the captions live
+    there, then the nearest clear spot inside the platform-safe middle of the frame. They show at the same time."""
+    spots = (0.62, 0.40, 0.30, 0.70)
+    if brand.CAPTION_MODE == "off":
+        return spots[0]
+    try:
+        cy = _caption_y(brand, ctx)
+    except Exception:                                        # noqa: BLE001
+        return spots[0]
+    half = 0.075 * max(0.6, float(brand.CAPTION_SCALE or 1.0)) + 0.02
+    lo, hi = cy - half, cy + half
+    for top in spots:
+        if top + box_h < lo or top > hi:
+            return top
+    return spots[1] if cy > 0.5 else spots[0]
+
+
 def make_cta_png(brand, ctx, path):
     from PIL import Image, ImageDraw, ImageFont
     W, H = ctx.W, ctx.H
@@ -145,7 +163,8 @@ def make_cta_png(brand, ctx, path):
         f = ImageFont.load_default()
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(img)
     l, t, r, b = d.textbbox((0, 0), brand.CTA_TEXT, font=f); tw, th = r - l, b - t
-    pad = size // 2; x = (W - tw) // 2; y = int(H * 0.62)
+    pad = size // 2; x = (W - tw) // 2
+    y = int(H * cta_y(brand, ctx, (th + 2 * pad) / H))
     d.rounded_rectangle((x - pad, y - pad, x + tw + pad, y + th + pad), radius=pad, fill=(0, 0, 0, 150))
     d.text((x - l, y - t), brand.CTA_TEXT, font=f, fill=(255, 255, 255, 255))
     img.save(path)

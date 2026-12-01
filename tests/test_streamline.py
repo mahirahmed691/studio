@@ -74,6 +74,23 @@ class Setup(unittest.TestCase):
         self.assertEqual(mlenv.python_for(r, "fastvideo"), "")
 
 
+class CallToAction(unittest.TestCase):
+    def test_never_on_top_of_the_captions(self):
+        from vstudio import caplooks, finish
+        from vstudio.cli import Ctx
+        from vstudio.config import load_brand
+        d = tempfile.mkdtemp(); os.makedirs(os.path.join(d, "brands"))
+        open(os.path.join(d, "brands", "t.env"), "w").write('SUBJECT="x"\n')
+        b = load_brand(d, "t")
+        ctx = Ctx(ROOT, os.path.join(d, "out"), draft=False)
+        for look in caplooks.LOOKS:
+            caplooks.apply(b, look)
+            cy = finish._caption_y(b, ctx)
+            top = finish.cta_y(b, ctx, 0.06)
+            half = 0.075 * max(0.6, float(b.CAPTION_SCALE)) + 0.02
+            self.assertTrue(top + 0.06 < cy - half or top > cy + half, (look, cy, top))
+
+
 class Backup(unittest.TestCase):
     def test_backup_keeps_settings_not_media_and_restores_safely(self):
         import zipfile

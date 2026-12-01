@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.27.1
+
+- Fixed: the call-to-action box sat at a fixed 62% down the frame, right on top of the captions for most caption looks; it now goes to the nearest clear spot inside the safe middle of the frame.
+- README rewritten for people meeting studio for the first time: what it does, a screenshot tour (desktop and phone), the photo → scene before/after, how it works, and an eight-step setup guide; the reference follows.
+
 ## 1.27.0
 
 - **The editor learns your taste**, per brand: every video now records what kind of edit it is (pace, opener, motion, energy arc, slow-mo, variety, on-script, photos, which cut won). Picking (★), making final, deleting, and the results you log (views and engagement against the brand's typical post) are votes; a small per-brand model, blended with your other brands while one is new, nudges the judge toward what you keep, by at most 1 point of 10, so it steers between good cuts but never rescues a bad one. Captions on Auto switch to the look you clearly keep. Votes survive the Trash emptying. See it on **Results → What studio has learned** or `./studio taste [brand] [--reset]`.
