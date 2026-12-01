@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.14.2
+
+- Watch fills the whole phone screen (edge to edge, like Reels/TikTok) instead of letterboxing 9:16 on taller screens; wider screens still fit the whole frame. No more strip of page under Safari's toolbar.
+
 ## 1.14.1
 
 - **Watch is much faster:** it plays light 720p copies (about 2 Mbps, made in the background with the Mac's hardware encoder after each render, and for older videos the first time they're watched) instead of the 1080p finals, which were more than a home connection uploads. Share and Download still send the full-quality original.

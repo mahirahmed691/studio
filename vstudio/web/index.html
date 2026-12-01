@@ -263,11 +263,14 @@ pre.log{border-left:2px solid #ffd60a}
 /* phones: an app bar on top, a tab bar at the bottom (with a raised New button), a "more" sheet; full-width pages */
 [hidden]{display:none!important}
 /* swipe-through review: full-screen 9:16, one video per swipe */
-body.watching{overflow:hidden}body.watching .appbar,body.watching .tabbar{display:none!important}
+body.watching{overflow:hidden;background:#000}html:has(body.watching){background:#000}
+body.watching .appbar,body.watching .tabbar{display:none!important}
 .feed{position:fixed;inset:0;z-index:85;background:#000;overflow-y:scroll;scroll-snap-type:y mandatory;overscroll-behavior:contain;scrollbar-width:none}
 .feed::-webkit-scrollbar{display:none}
-.slide{position:relative;height:100vh;height:100dvh;scroll-snap-align:start;scroll-snap-stop:always;display:grid;place-items:center;overflow:hidden}
+.slide{position:relative;height:100%;scroll-snap-align:start;scroll-snap-stop:always;display:grid;place-items:center;overflow:hidden}
 .slide video{width:100%;height:100%;max-width:calc(100dvh * 9 / 16);object-fit:contain;background:#000}
+/* phones (screens taller than 9:16): fill the screen edge to edge, like Reels/TikTok */
+@media(max-aspect-ratio:10/16){.slide video{max-width:none;object-fit:cover}}
 .slide .playmark{position:absolute;width:74px;height:74px;border-radius:50%;background:#0007;display:none;place-items:center;pointer-events:none}
 .slide.paused .playmark{display:grid}.slide .playmark:after{content:"";margin-left:6px;border-left:24px solid #fff;border-top:15px solid transparent;border-bottom:15px solid transparent}
 .slide .cap{position:absolute;left:16px;right:84px;bottom:calc(30px + env(safe-area-inset-bottom));color:#fff;text-shadow:0 1px 4px #000d;font-size:13px;pointer-events:none}
@@ -283,7 +286,7 @@ body.watching{overflow:hidden}body.watching .appbar,body.watching .tabbar{displa
 .feedtop{position:fixed;top:0;left:0;right:0;z-index:86;display:flex;align-items:center;gap:10px;padding:calc(10px + env(safe-area-inset-top)) 12px 10px;pointer-events:none;background:linear-gradient(#0009,transparent)}
 .feedtop button{all:unset;pointer-events:auto;width:40px;height:40px;border-radius:50%;background:#0000008c;color:#fff;display:grid;place-items:center;cursor:pointer}
 .feedtop svg{width:20px;height:20px}.feedtop .count{color:#fff;font:600 12px var(--mono);margin-left:auto;margin-right:auto;text-shadow:0 1px 3px #000}
-.feed .end{height:40dvh;display:grid;place-items:center;color:#888;scroll-snap-align:end;font-size:13px;text-align:center;padding:20px}
+.feed .end{height:40%;display:grid;place-items:center;color:#888;scroll-snap-align:end;font-size:13px;text-align:center;padding:20px}
 .tip{display:flex;gap:12px;align-items:flex-start;border:1px solid var(--line2);border-left:3px solid #ffd60a;background:var(--panel);padding:12px 14px;margin-bottom:16px;font-size:12.5px}
 .tip b{display:block;margin-bottom:2px}.tip button.x{all:unset;margin-left:auto;cursor:pointer;color:var(--faint);padding:0 4px}
 .appbar,.tabbar,.sheet,.scrim{display:none}
