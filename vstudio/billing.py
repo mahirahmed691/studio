@@ -223,8 +223,14 @@ def log(root, line):
 def setup(root, secret, base, amount=None, price_id=None, currency="gbp", say=print):
     """Check the key, make (or use) the monthly price, make the webhook, save it all. Returns the settings."""
     from .storage import _write_setting
+    secret = (secret or "").strip().strip("'\"")
     if not secret.startswith(("sk_test_", "sk_live_", "rk_test_", "rk_live_")):
-        raise BillingError("that isn't a Stripe secret key (they start sk_test_ or sk_live_)")
+        if not secret:
+            raise BillingError("nothing was pasted (the prompt stays blank while you paste: paste, then press Enter)")
+        if secret.startswith("pk_"):
+            raise BillingError("that's the publishable key (pk_…): you need the Secret key below it (sk_test_…), "
+                               "click Reveal test key first")
+        raise BillingError(f"that isn't a Stripe secret key: it starts {secret[:4]!r}…, they start sk_test_ or sk_live_")
     acct = api(secret, "GET", "/account")
     say(f"Stripe account: {acct.get('settings', {}).get('dashboard', {}).get('display_name') or acct.get('id')} "
         f"({'LIVE' if 'live' in secret[:8] else 'test mode'})")

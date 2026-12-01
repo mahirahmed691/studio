@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.13.2
+
+- `./studio billing setup` says what was wrong with a pasted key (nothing pasted, the publishable key, or something else) and ignores stray spaces and quotes.
+
 ## 1.13.1
 
 - `./studio signup test` says which step failed (connecting, encryption, signing in, sending) and what to try, and refuses early when no email password is saved.
