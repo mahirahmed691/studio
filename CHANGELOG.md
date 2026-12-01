@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.21.0
+
+- **Free music library** (Music → Free library, `MUSIC_SOURCE=library`): real tracks from Openverse (Jamendo, Freesound, Wikimedia Commons), no key needed. Only licences that allow ads without binding your video: CC0, CC BY and public domain (CC BY-SA and non-commercial are left out). Picked for the mood (warm/bright/dark, energetic for hype edits), long enough for the video, downloaded once and cached, then played from its best section and cut on its beats.
+- **Fallback chain for Original score**: Lyria → the free library → studio's music bed, each step saying why it moved on, so a video never ends up without music because of a quota or plan limit.
+- CC BY tracks' credit (title, artist, licence) is added to the TikTok/Instagram captions automatically; the run page shows the track (hover for the credit).
+
 ## 1.20.0
 
 - **Real music** (New video → Music, or `MUSIC_SOURCE` in a brand): **Auto** (as before), **Original score**, **My track** or **None**.

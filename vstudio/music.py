@@ -6,6 +6,9 @@ MUSIC_SOURCE (brand setting, or the New video choice):
     score   an original track for this video: Gemini writes a brief from the cut (genre, instruments, BPM, where it
             builds and peaks) and Google's Lyria composes it to length. Uses your Gemini key; Google may charge
             per generated song (see their pricing). Falls back to the bed if it can't.
+    library a real track from the free Openverse library (Jamendo, Freesound, Wikimedia Commons), only licences that
+            allow commercial use without passing a licence on to your video (CC0, CC BY, public domain); CC BY
+            credits go into the post caption. Also the fallback when an original score can't be made.
     none    no music at all
 
 The cuts then land on that track's beats, whichever it is. Only use songs you have the rights to: Instagram and
@@ -189,3 +192,92 @@ def tracks(root, owner="team"):
     d = library(root, owner)
     return sorted(({"name": f, "seconds": round(duration(os.path.join(d, f)), 1)} for f in os.listdir(d)
                    if os.path.splitext(f)[1].lower() in AUDIO), key=lambda x: x["name"].lower())
+
+
+# ── the free library (Openverse: no key needed)
+OPENVERSE = "https://api.openverse.org/v1/audio/"
+SAFE_LICENCES = "cc0,by,pdm"          # CC BY-SA/NC are left out: SA would bind your video, NC forbids ads
+MOOD_WORDS = {"warm": ["acoustic", "warm acoustic guitar", "soft piano"], "bright": ["upbeat", "happy pop", "uplifting"],
+              "dark": ["cinematic", "ambient dark", "dramatic"]}
+
+
+def _openverse(params, timeout=20):
+    import urllib.parse
+    req = urllib.request.Request(OPENVERSE + "?" + urllib.parse.urlencode(params),
+                                 headers={"User-Agent": "studio (brand video tool; openverse audio search)"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        raise MusicError(f"the free music library said {e.code}" + (" (busy: try again in a minute)" if e.code == 429 else "")) from None
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        raise MusicError(f"couldn't reach the free music library: {getattr(e, 'reason', e)}") from None
+
+
+def _seconds(r):
+    d = r.get("duration_seconds") or r.get("duration") or 0
+    try:
+        d = float(d)
+    except (TypeError, ValueError):
+        return 0.0
+    return d / 1000.0 if d > 3600 else d                  # the API gives milliseconds
+
+
+def library_terms(brand):
+    words = list(MOOD_WORDS.get(brand.MUSIC_MOOD, MOOD_WORDS["warm"]))
+    if brand.VOICE_STYLE == "edit" and brand.values.get("GRADE") == "punch":
+        words = ["energetic electronic", "upbeat dance"] + words
+    return words
+
+
+def credit(r):
+    lic = (r.get("license") or "").lower()
+    if lic in ("cc0", "pdm"):
+        return ""
+    who = (r.get("creator") or "").strip() or "unknown artist"
+    ver = r.get("license_version") or ""
+    return f"Music: \"{(r.get('title') or 'untitled').strip()}\" by {who} ({'CC BY ' + ver if lic == 'by' else lic.upper()})"
+
+
+def find(brand, seconds, cache_dir, seed=0, terms=None, say=None):
+    """A real track from the free library, at least as long as the video, downloaded and cached.
+    Returns (path, info). Raises MusicError."""
+    import random
+    seen = []
+    for q in (terms or library_terms(brand)):
+        d = _openverse({"q": q, "category": "music", "license": SAFE_LICENCES, "length": "short,medium",
+                        "filter_dead": "true", "mature": "false", "page_size": 20})
+        res = [r for r in d.get("results", []) if r.get("url") and _seconds(r) >= seconds + 2
+               and (r.get("license") or "").lower() in ("cc0", "by", "pdm")]
+        seen += res
+        if len(seen) >= 3:
+            break
+    if not seen:
+        raise MusicError("the free library had nothing long enough for this mood")
+    pick = random.Random(seed).choice(seen[:6])
+    ext = os.path.splitext(pick["url"].split("?")[0])[1].lower()
+    ext = ext if ext in AUDIO else ".mp3"
+    os.makedirs(os.path.join(cache_dir, "openverse"), exist_ok=True)
+    out = os.path.join(cache_dir, "openverse", re.sub(r"[^\w-]", "", str(pick.get("id") or "track"))[:40] + ext)
+    if not os.path.exists(out):
+        if say:
+            say(f"downloading \"{pick.get('title', 'a track')}\" from the free library")
+        req = urllib.request.Request(pick["url"], headers={"User-Agent": "studio (brand video tool)"})
+        try:
+            with urllib.request.urlopen(req, timeout=90) as r, open(out + ".part", "wb") as f:
+                left = 80 * 1024 * 1024
+                while left > 0:
+                    chunk = r.read(min(1 << 20, left))
+                    if not chunk:
+                        break
+                    f.write(chunk)
+                    left -= len(chunk)
+            os.replace(out + ".part", out)
+        except (urllib.error.URLError, OSError) as e:
+            raise MusicError(f"couldn't download the library track: {getattr(e, 'reason', e)}") from None
+    info = {"title": pick.get("title"), "creator": pick.get("creator"), "license": pick.get("license"),
+            "license_version": pick.get("license_version"), "license_url": pick.get("license_url"),
+            "source": pick.get("source") or pick.get("provider"), "page": pick.get("foreign_landing_url") or pick.get("openverse_url"),
+            "credit": credit(pick)}
+    return out, info
+

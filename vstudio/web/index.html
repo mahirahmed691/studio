@@ -721,7 +721,7 @@ function newVideo() {
         <div class="field"><label>Look <span class="faint small">· grade, glow, lens and light together</span></label><div class="opts">${opt("look", "", "Brand default", "")}${opt("look", "golden", "Golden", "warm, glowing, amber flare")}${opt("look", "clean-luxe", "Clean luxe", "crisp, restrained")}${opt("look", "noir", "Noir", "black & white, hard light")}${opt("look", "film", "Film", "grain, lens character")}</div></div>
         <div class="field"><label>Cinematic effects <span class="faint small">· depth camera moves, focus pulls, relight, lens, transitions</span></label><div class="opts">${opt("vfx", "", "Brand default", "")}${opt("vfx", "auto", "Auto", "when the depth model is installed")}${opt("vfx", "on", "On", "always")}${opt("vfx", "off", "Off", "plain edit")}</div></div>
         <div class="field" id="musicf"><label>Music</label>
-          <div class="opts">${opt("msrc", "auto", "Auto", "your brand's track, or a studio bed")}${opt("msrc", "score", "Original score", "composed for this video")}${opt("msrc", "track", "My track", "a song you have the rights to")}${opt("msrc", "none", "None", "")}</div>
+          <div class="opts">${opt("msrc", "auto", "Auto", "your brand's track, or a studio bed")}${opt("msrc", "score", "Original score", "composed for this video")}${opt("msrc", "library", "Free library", "real tracks, OK for ads")}${opt("msrc", "track", "My track", "a song you have the rights to")}${opt("msrc", "none", "None", "")}</div>
           <div id="mtrack" hidden style="margin-top:10px"></div>
           <div class="small faint" id="mnote" style="margin-top:6px"></div></div>
         <div class="field"><label>Sound design</label><div class="opts">${opt("sfx", "", "Brand default", "")}${opt("sfx", "subtle", "Subtle", "big moments only")}${opt("sfx", "balanced", "Balanced", "")}${opt("sfx", "full", "Full", "everything")}${opt("sfx", "off", "Off", "")}</div></div>
@@ -743,6 +743,7 @@ function newVideo() {
     $("#mtrack").hidden = F.msrc !== "track";
     $("#mnote").textContent = {score: "Gemini writes a brief from your cut and Google's Lyria composes it to length (may cost a few pence per song on your Google plan).",
       track: "Studio plays its best section, starting on a beat, and cuts to it. Instagram and TikTok mute songs they recognise as copyrighted.",
+      library: "A real track from the free Openverse library (Jamendo, Freesound, Wikimedia), only licences that allow ads. If the artist asks for credit, it's added to your post caption.",
       none: "Just the voice and sound design.", auto: ""}[F.msrc] || "";
     $$("#fmts .opt").forEach(o => o.classList.toggle("on", F.formats.includes(o.dataset.f)));
     const parts = ["./studio render", ed ? `(my edits · ${F.vibe})` : F.brand, F.drive ? "(from Google Drive)" : F.upload ? "(uploaded clips)" : (F.clips || "<clips>"), "-n", F.count];
@@ -931,6 +932,8 @@ async function runPage(brand, run, vsel) {
           <div class="row">${cur.title ? `<span class="chip">title: ${esc(cur.title)}</span>` : ""}${(cur.labels || []).map(l => `<span class="chip">${esc(l)}</span>`).join("")}
             ${cur.duration ? `<span class="chip">${cur.duration.toFixed(1)}s</span>` : ""}
             ${cur.edit ? `<span class="chip ${/gemini/.test(cur.edit.chosen) ? "gold" : ""}" title="${esc(cur.edit.board.map(b => `${b.cut} ${b.score.toFixed(1)}`).join(" · "))}">cut: ${esc(cur.edit.chosen)}</span>` : ""}
+            ${cur.music && cur.music.source === "library" ? `<span class="chip" title="${esc(cur.music.credit || "no credit needed")}">♪ ${esc(cur.music.title || "library track")}${cur.music.credit ? " · credit in caption" : ""}</span>`
+              : cur.music && cur.music.source === "score" ? `<span class="chip gold" title="${esc(cur.music.brief || "")}">♪ original score</span>` : ""}
             ${cur.critic && cur.critic.score ? `<span class="chip" title="${esc((cur.critic.notes || []).join(" · "))}">Gemini ${cur.critic.score.toFixed(0)}/10 · hook ${(cur.critic.hook || 0).toFixed(0)}/10</span>` : ""}${cur.arabic ? `<span class="chip">عربي</span>` : ""}</div>
           <div class="tabs">${[["script", "Script"], ["captions", "Captions"], ["compare", "Before / after"], ["comments", `Comments${(m.open_comments || {})[cur.variation] ? ` · ${m.open_comments[cur.variation]}` : ""}`], ["post", "Post"], ["shots", "Shots"], ["results", "Results"], ["tournament", "Hook tournament"]].filter(([k]) => (k !== "tournament" || m.tournament) && (k !== "post" || cur.pack))
             .map(([k, t]) => `<button data-t="${k}" class="${tab === k ? "on" : ""}">${t}</button>`).join("")}</div>

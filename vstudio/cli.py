@@ -298,17 +298,31 @@ def cmd_render(args):
                 src = brand.MUSIC_SOURCE
                 if src == "none":
                     music = ""                                   # no music at all (and no bed)
-                elif src == "score":
-                    foot = "; ".join(sorted({c.description for c in clips if c.description}))[:500]
-                    try:
-                        with ui.status(f"v{v} · composing an original score…"):
-                            music, mbrief, mby = musiclib.score(ROOT, brand, [l["text"] for l in lines], foot, need,
-                                                                os.path.join(ROOT, ".cache"), ctx.log)
-                        rec["music"] = {"source": "score", "brief": mbrief, "by": mby}
-                        ui.step(f"v{v} music", f"original score ({mby} brief) · {mbrief[:80]}…")
-                    except musiclib.MusicError as e:
-                        warn(f"v{v} original score unavailable ({e}) — using the music bed")
-                        music = ""
+                elif src in ("score", "library"):
+                    music = ""
+                    if src == "score":
+                        foot = "; ".join(sorted({c.description for c in clips if c.description}))[:500]
+                        try:
+                            with ui.status(f"v{v} · composing an original score…"):
+                                music, mbrief, mby = musiclib.score(ROOT, brand, [l["text"] for l in lines], foot, need,
+                                                                    os.path.join(ROOT, ".cache"), ctx.log)
+                            rec["music"] = {"source": "score", "brief": mbrief, "by": mby}
+                            ui.step(f"v{v} music", f"original score ({mby} brief) · {mbrief[:80]}…")
+                        except musiclib.MusicError as e:
+                            warn(f"v{v} original score unavailable ({e}) — trying the free music library")
+                    if not music:                                # the free library: real tracks, safe licences
+                        try:
+                            with ui.status(f"v{v} · finding a track in the free music library…"):
+                                raw, minfo = musiclib.find(brand, need, os.path.join(ROOT, ".cache"), seed=v)
+                                music, t0 = musiclib.fit(raw, need, os.path.join(ROOT, ".cache"))
+                            rec["music"] = {"source": "library", "start": t0, **minfo}
+                            ui.step(f"v{v} music", f"\"{minfo['title']}\" by {minfo['creator']} · {(minfo['license'] or '').upper()}"
+                                    + (f" · credit goes in the caption" if minfo["credit"] else "")
+                                    + (f" · from {int(t0 // 60)}:{int(t0 % 60):02d}" if t0 else ""))
+                            ctx.log.write(f"library track: {json.dumps(minfo)}")
+                        except musiclib.MusicError as e:
+                            warn(f"v{v} free music library unavailable ({e}) — using the music bed")
+                            music = ""
                 elif music and brand.MUSIC_START == "auto":
                     try:
                         music, t0 = musiclib.fit(music, need, os.path.join(ROOT, ".cache"))

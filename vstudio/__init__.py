@@ -1,2 +1,2 @@
 """studio — brand video pipeline (clips → voice → shot-matched edit → captions → finish)."""
-__version__ = "1.20.0"
+__version__ = "1.21.0"

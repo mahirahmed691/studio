@@ -896,14 +896,14 @@ class Studio:
             if req.get(key) in ok:
                 argv += [flag, req[key]]
         mus = req.get("music") if isinstance(req.get("music"), dict) else {}
-        msrc = mus.get("source") if mus.get("source") in ("auto", "track", "score", "none") else None
+        msrc = mus.get("source") if mus.get("source") in ("auto", "track", "score", "library", "none") else None
         if msrc == "score":
             from . import gemini
             if cust and not gemini.settings(self.root)["customers"]:
                 raise ValueError("original scores aren't available on your account yet: pick your own track or Auto")
             argv += ["--set", "MUSIC_SOURCE=score"]
-        elif msrc == "none":
-            argv += ["--set", "MUSIC_SOURCE=none"]
+        elif msrc in ("none", "library"):
+            argv += ["--set", f"MUSIC_SOURCE={msrc}"]
         elif msrc == "track":
             if cust:
                 sess = workspace.drive_session(self.root, u["name"], req.get("drive") or "") or {}

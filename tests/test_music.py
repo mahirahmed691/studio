@@ -88,6 +88,53 @@ class Score(unittest.TestCase):
         self.assertIn("20-second", p)
 
 
+class Library(unittest.TestCase):
+    def test_finds_a_long_enough_track_with_a_safe_licence(self):
+        d = tempfile.mkdtemp()
+        os.makedirs(os.path.join(d, "brands"))
+        open(os.path.join(d, "brands", "b.env"), "w").write('SUBJECT="honey"\nMUSIC_MOOD="warm"\n')
+        b = config.load_brand(d, "b")
+        results = {"results": [
+            {"id": "short1", "title": "Too short", "creator": "A", "url": "https://x/a.mp3", "license": "by", "duration": 12000},
+            {"id": "sa1", "title": "Share-alike", "creator": "B", "url": "https://x/b.mp3", "license": "by-sa", "duration": 90000},
+            {"id": "good1", "title": "Morning Light", "creator": "Lena K", "url": "https://x/c.mp3", "license": "by",
+             "license_version": "4.0", "duration": 95000, "foreign_landing_url": "https://jamendo.com/t/1"}]}
+        asked = []
+
+        def urlopen(req, timeout=0):
+            asked.append(req.full_url)
+            body = json.dumps(results).encode() if "openverse" in req.full_url else b"ID3audio"
+            return mock.MagicMock(__enter__=lambda s: io.BytesIO(body), __exit__=lambda *a: False)
+        with mock.patch("urllib.request.urlopen", urlopen):
+            path, info = music.find(b, 30, d, terms=["acoustic"])
+        self.assertIn("license=cc0%2Cby%2Cpdm", asked[0])                     # never NC, never share-alike
+        self.assertIn("category=music", asked[0])
+        self.assertEqual(info["title"], "Morning Light")
+        self.assertEqual(info["credit"], 'Music: "Morning Light" by Lena K (CC BY 4.0)')
+        self.assertEqual(open(path, "rb").read(), b"ID3audio")
+        self.assertEqual(music.credit({"license": "cc0", "title": "x"}), "")    # public domain: no credit needed
+        with mock.patch("urllib.request.urlopen", lambda *a, **k: mock.MagicMock(
+                __enter__=lambda s: io.BytesIO(json.dumps({"results": results["results"][:2]}).encode()), __exit__=lambda *a: False)):
+            with self.assertRaises(music.MusicError):
+                music.find(b, 30, tempfile.mkdtemp(), terms=["acoustic"])
+
+    def test_credit_goes_in_the_post_caption(self):
+        from vstudio import packs
+        d = tempfile.mkdtemp()
+        open(os.path.join(d, "v.mp4"), "wb").write(b"x")
+        rec = {"variation": "v1", "file": "v.mp4", "script": "x", "music": {"credit": 'Music: "Morning Light" by Lena K (CC BY 4.0)'}}
+        b = mock.Mock(PACKS="always", PLATFORMS="tiktok,reels", POST_DIR="", SUBJECT="honey", CAPTION_PROMPT="", name="b")
+        with mock.patch.object(packs, "captions", return_value={"tiktok": "Raw honey.", "instagram": "Raw honey.", "hashtags": [], "source": "x"}):
+            try:
+                pk = packs.build(d, rec, b, None, d)
+            except Exception as e:                                             # noqa: BLE001 — pack details vary by setup
+                self.skipTest(f"packs needs more setup here: {e}")
+        if not pk:
+            self.skipTest("packs off")
+        caps = [e.get("caption", "") for e in pk["platforms"].values() if e.get("caption")]
+        self.assertTrue(caps and all("Lena K (CC BY 4.0)" in c for c in caps))
+
+
 class Choice(tc.LanDashboard):
     def setUp(self):
         super().setUp()

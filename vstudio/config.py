@@ -80,7 +80,7 @@ CHOICES = {
     "CAPTION_STYLE": {"", "outline", "shadow", "glow", "box"},
     "TITLE_MODE": {"auto", "fixed", "off"},
     "MUSIC_MOOD": {"warm", "bright", "dark"},
-    "MUSIC_SOURCE": {"auto", "track", "score", "none"},
+    "MUSIC_SOURCE": {"auto", "track", "score", "library", "none"},
     "MUSIC_START": {"auto", "start"},
     "SFX": {"off", "subtle", "balanced", "full"},
     "CAPTION_LANG": {"en", "en+ar", "ar"},

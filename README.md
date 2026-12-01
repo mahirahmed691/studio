@@ -185,7 +185,9 @@ customers' renders stay on the local model unless you run `./studio ai customers
 
 On New video choose **Auto**, **Original score** (Gemini briefs it from your cut, Google's Lyria composes it to the
 exact length; may cost a little per song on your Google plan), **My track** (a song you have the rights to:
-studio plays its best section and cuts on its beats) or **None**. Instagram and TikTok mute copyrighted songs they
+studio plays its best section and cuts on its beats), **Free library** (real tracks from Openverse that are
+licensed for ads; credits go into your post caption when the artist asks for one) or **None**. If an original
+score can't be made, studio falls back to the free library, then to its own music bed. Instagram and TikTok mute copyrighted songs they
 recognise, so add chart music inside the app when you post.
 
 ## Captions
