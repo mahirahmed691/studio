@@ -163,3 +163,27 @@ class ScriptModelFallback(unittest.TestCase):
         self.assertEqual(o.resolve(), "qwen2.5:14b")                 # the biggest installed sibling writes best
         o = llm.Ollama(tempfile.mkdtemp()); o.model = o.wanted = "qwen2.5:7b"; o._tags = ["llama3:8b"]
         self.assertEqual(o.resolve(), "qwen2.5:7b")                  # never swaps to a different model family
+
+
+class TerminalPictures(unittest.TestCase):
+    def test_thumbnails_from_photos_and_video_frames(self):
+        from vstudio import ui
+        d = tempfile.mkdtemp()
+        from PIL import Image
+        Image.new("RGB", (90, 160), (200, 120, 30)).save(os.path.join(d, "p.jpg"))
+        rgb = ui.frame_rgb(os.path.join(d, "p.jpg"), None, 8, 7)
+        self.assertEqual(rgb.shape, (14, 8, 3))
+        self.assertTrue(abs(int(rgb[7, 4, 0]) - 200) < 8)
+        if FFMPEG:
+            v = os.path.join(d, "v.mp4")
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=0x1e78c8:s=180x320:d=1:r=12",
+                            "-pix_fmt", "yuv420p", v], check=True)
+            self.assertEqual(ui.frame_rgb(v, 0.5, 8, 7).shape, (14, 8, 3))
+        self.assertIsNone(ui.frame_rgb(os.path.join(d, "missing.mp4"), 0.5))
+
+    def test_plain_mode_draws_nothing(self):
+        from vstudio import ui
+        with mock.patch.object(ui, "con", None):
+            self.assertFalse(ui.result_card("/x/cover.jpg", "v1", []))
+            ui.filmstrip([("/x/a.mp4", None, "a")])            # no error, no output
+            self.assertEqual(ui.swatch("#ffaa00"), "")

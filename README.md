@@ -495,6 +495,10 @@ To post from your phone, set `POST_DIR="~/Library/CloudStorage/GoogleDrive-…/M
 ./studio review my-brand                                        # every run, side by side
 ```
 
+In a colour terminal, a render shows what it's working with as it goes: thumbnails of your footage, each video's cut
+as a filmstrip, and a card for every finished video with its cover, length, hook score and a clickable file link.
+`STUDIO_PICTURES=0` keeps the text but drops the pictures; `STUDIO_PLAIN=1` (or piping to a file) gives plain text.
+
 | Command | |
 |---|---|
 | `render <brand> <clips>` | `-n` variations · `-t` script file/folder · `-v` your voiceover · `-c` caption mode · `--draft` 540p preview · `--hq` slower, finer encode · `--plan` editable shot plans only · `--use-plan` render a plan · `--no-vision` · `--no-intro` `--no-outro` |

@@ -142,6 +142,7 @@ def prepare_clips(folder, brand, log, stage, use_vision, llm):
         usable, dropped = A.rank(clips, brand.DROP_WEAKEST)
     heroes = sum(1 for c in usable if c.hero)
     ui.step("footage", f"{len(usable)} used · {heroes} hero · {len(dropped)} set aside · {len(skipped)} skipped")
+    ui.filmstrip([(c.path, None, ("★ " if c.hero else "") + os.path.splitext(c.name)[0]) for c in usable])
     if dropped:
         log.write("set aside: " + ", ".join(f"{c.name} (q={c.quality:.2f})" for c in dropped))
     from . import gemini
@@ -229,6 +230,10 @@ def cmd_render(args):
     ui.banner(f"render · {brand.name}", f"{args.count} variation(s)" + (" · draft 540p" if args.draft else "")
               + (" · plan only" if args.plan else "") + (" · from plan" if args.use_plan else ""))
     ui.step("output", os.path.relpath(out_dir, ROOT))
+    if ui.FANCY:                                            # the brand at a glance: its colour, grade and look
+        ui.say(f"  [{ui.DIM}]{'brand':<10}[/] {ui.swatch(brand.ACCENT)} [bold]{ui.e(brand.name)}[/]"
+               f"   [{ui.DIM}]grade {ui.e(brand.GRADE or 'none')}[/]  [{ui.DIM}]look {ui.e(brand.LOOK or 'none')}[/]"
+               f"  [{ui.DIM}]captions {ui.e(brand.CAPTION_LOOK or brand.CAPTION_MODE)}[/]")
     if not args.plan:
         from . import estimate
         per, n_hist, same_brand = estimate.per_video(os.path.join(ROOT, "output"), brand.name, bool(args.draft))
@@ -503,6 +508,9 @@ def cmd_render(args):
                 gone = llm.unload()                       # small Mac: give the picture work the AI's memory
                 if gone:
                     ctx.log.write(f"memory: unloaded {', '.join(gone)} before the edit ({ram_gb():.0f} GB Mac)")
+            ui.filmstrip([(sh.clip.path, sh.src_in + min(0.6, max(0.0, (sh.end - sh.start) / 2)),
+                           f"{sh.start:.1f}s" + (" slo" if sh.slow < 1 else "")) for sh in shots if sh.clip],
+                         title=f"v{v} · the cut")
             with ctx.log.stage("edit"):
                 with ui.progress(f"v{v} · rendering shots", len(shots)) as advance:
                     files = edit.render_shots(shots, brand, ctx, lambda m: advance(f"v{v} · {m}"), gfx)
@@ -649,6 +657,19 @@ def cmd_render(args):
     review.brand_index(os.path.dirname(out_dir), brand.name)
     shutil.rmtree(ctx.stage, ignore_errors=True)
 
+    carded = 0
+    for r in ok:                                          # each finished video: its cover beside what it is
+        cap = (r.get("captions") or {}).get("look", "")
+        hs = r.get("hook_score")
+        d = r.get("director") or {}
+        facts = [("length", f"{r['duration']:.1f}s" + (" · draft 540p" if args.draft else "")),
+                 *([("hook", f"{ui.meter(hs / 10)} {hs:.1f}")] if isinstance(hs, (int, float)) else []),
+                 *([("angle", ui.e(r["angle"]))] if r.get("angle") and r.get("angle") != "from plan" else []),
+                 *([("captions", ui.e(caplooks.LOOKS.get(cap, {}).get("label", cap)))] if cap else []),
+                 *([("formats", " · ".join(f["fmt"] for f in r["formats"]))] if len(r.get("formats") or []) > 1 else []),
+                 ("director", f"{len(d.get('fixes', []))} fix(es)" if d else "–")]
+        carded += ui.result_card(os.path.join(out_dir, r.get("cover") or ""), f"{r['variation']} · {(r.get('script') or '').splitlines()[0][:48] if r.get('script') else brand.name}",
+                       facts, link=os.path.join(out_dir, r["file"]), accent=f"#{brand.ACCENT.lstrip('#')}" if len(brand.ACCENT.lstrip('#')) == 6 else ui.GOLD)
     rows = []
     for r in results:
         if r.get("file"):
@@ -657,9 +678,12 @@ def cmd_render(args):
                          ui.e(r.get("title") or "–"), f"{len(d.get('fixes', []))} fix" if d else "–", ui.e(r["file"])])
         else:
             rows.append([r["variation"], f"[{ui.BAD}]✗[/]" if ui.FANCY else "FAILED", "–", "–", "–", ui.e(r.get("error", ""))])
-    ui.table([("", "left", "bold"), ("", "left", None), ("length", "right", None), ("title card", "left", None),
-              ("director", "left", ui.DIM), ("file", "left", ui.DIM)], rows,
-             title=f"{len(ok)} of {len(results)} ready in {manifest['elapsed_seconds']}s")
+    done = f"{len(ok)} of {len(results)} ready in {manifest['elapsed_seconds']}s"
+    if carded and carded == len(results):                 # every video already has its card: the table would repeat it
+        ui.say(f"[bold {ui.OK}]✓ {done}[/]", f"✓ {done}")
+    else:
+        ui.table([("", "left", "bold"), ("", "left", None), ("length", "right", None), ("title card", "left", None),
+                  ("director", "left", ui.DIM), ("file", "left", ui.DIM)], rows, title=done)
     ui.step("review", page)
     from . import gemini
     if isinstance(llm, gemini.Brain):

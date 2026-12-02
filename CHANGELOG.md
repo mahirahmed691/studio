@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.30.0
+
+- **Renders show their pictures in the terminal.** In a colour terminal a render now draws, from half-block characters: a strip of the footage it's using (★ marks heroes), each video's cut as a filmstrip with timings (and "slo" on slow-mo shots) before its shots render, and a card for every finished video: its cover beside the length, hook score bar, angle, caption look, formats, director fixes and a clickable link to the file. The brand line shows its accent colour, grade, look and captions. When every video has a card, the summary table becomes one "✓ N of N ready" line.
+- `STUDIO_PICTURES=0` keeps the coloured text without the pictures; plain mode (pipes, logs, CI, `STUDIO_PLAIN=1`) is unchanged.
+- Recording the terminal (`STUDIO_RECORD=out.svg`) now captures full colour.
+
 ## 1.29.0
 
 - **Softer, lens-like depth of field.** The old blur switched on abruptly: anything slightly off the subject's depth went almost fully blurred, with a hard 3-pixel seam that read as a halo. Now a zone around the subject stays fully sharp, blur grows smoothly with distance (smoothstep), the seam is feathered at a width that scales with the frame, and the two blur levels overlap instead of stepping. It's also kinder when the depth model misjudges a flat label.
