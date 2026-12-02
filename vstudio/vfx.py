@@ -17,7 +17,7 @@ import tempfile
 
 from .util import TAGS, TO_YUV, hkey, to_rgb, venc
 
-VERSION = 2
+VERSION = 3
 MODEL_NAME = "depth-anything-v2-small.onnx"
 MODEL_URL = "https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/main/onnx/model.onnx"
 RIFE_DIR = os.path.join("tools", "bin", "rife-ncnn-vulkan")
@@ -287,17 +287,25 @@ class Shot:
         return mx.astype(np.float32), my.astype(np.float32)
 
     def _dof(self, img, d, focus):
+        """Lens-like depth of field. DOF = how strong the background blur gets; DOF_FALLOFF = how quickly it arrives
+        (0 gentle, long roll-off like a wide lens · 1 abrupt, macro-like). A band around the subject's depth stays
+        fully sharp, blur then grows smoothly with distance, and the sharp/soft seam is feathered at a width that
+        scales with the frame, so there's no halo around the subject."""
         import cv2
         import numpy as np
         b = self.b
+        amt, fall = float(b.DOF), min(1.0, max(0.0, float(b.DOF_FALLOFF)))
         hs = cv2.resize(img, (self.w // 2, self.h // 2), interpolation=cv2.INTER_AREA)
-        s = max(1.0, self.w * 0.0045 * b.DOF)
+        s = max(0.8, self.w * 0.0038 * amt)                     # half-res sigma: ~2.5 px at 1080 wide, DOF 0.6
         l1 = cv2.resize(cv2.GaussianBlur(hs, (0, 0), s), (self.w, self.h), interpolation=cv2.INTER_LINEAR)
-        l2 = cv2.resize(cv2.GaussianBlur(hs, (0, 0), s * 2.6), (self.w, self.h), interpolation=cv2.INTER_LINEAR)
-        coc = np.clip(np.abs(d - focus) * 2.2, 0, 1)
-        coc = cv2.GaussianBlur(coc, (0, 0), 3)[..., None]          # soft edges between sharp and blurred
-        a = np.clip(coc * 2, 0, 1)
-        c2 = np.clip(coc * 2 - 1, 0, 1)
+        l2 = cv2.resize(cv2.GaussianBlur(hs, (0, 0), s * 2.2), (self.w, self.h), interpolation=cv2.INTER_LINEAR)
+        band = 0.04 + 0.06 * (1 - fall)                         # in-focus zone around the subject's depth
+        span = 0.22 + 0.58 * (1 - fall)                         # depth distance over which blur reaches full
+        x = np.clip((np.abs(d - focus) - band) / span, 0, 1)
+        coc = x * x * (3 - 2 * x)                               # smoothstep: no sudden onset
+        coc = cv2.GaussianBlur(coc, (0, 0), max(3.0, self.w * 0.006))[..., None]   # feathered seam, ~6 px at 1080
+        a = np.clip(coc * 1.6, 0, 1)                            # sharp → light blur
+        c2 = np.clip(coc * 1.6 - 0.6, 0, 1)                     # light → full blur, overlapping (no step)
         return img * (1 - a) + (l1 * (1 - c2) + l2 * c2) * a
 
     def _fringe(self, img):
@@ -393,7 +401,7 @@ def choose_transitions(shots, brand, gfx=None):
 
 # ───────────────────────────────────────────────────────── apply to a rendered shot
 def settings_key(brand, depth_src):
-    return [VERSION, depth_src, brand.VFX, brand.CAMERA_3D, brand.DOF, brand.RACK_FOCUS, brand.RELIGHT, brand.LENS,
+    return [VERSION, depth_src, brand.VFX, brand.CAMERA_3D, brand.DOF, brand.DOF_FALLOFF, brand.RACK_FOCUS, brand.RELIGHT, brand.LENS,
             brand.FLARE, brand.ACCENT]
 
 

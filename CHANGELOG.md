@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.29.0
+
+- **Softer, lens-like depth of field.** The old blur switched on abruptly: anything slightly off the subject's depth went almost fully blurred, with a hard 3-pixel seam that read as a halo. Now a zone around the subject stays fully sharp, blur grows smoothly with distance (smoothstep), the seam is feathered at a width that scales with the frame, and the two blur levels overlap instead of stepping. It's also kinder when the depth model misjudges a flat label.
+- New setting **`DOF_FALLOFF`** (0 gentle, long roll-off · 0.3 default · 1 abrupt, macro-like) alongside `DOF` (strength), in Brands → Effects or `--set DOF_FALLOFF=0.1` for one render. README: "Tuning the blur".
+- Cached effect shots are redone once with the new blur (effects cache version 3).
+
 ## 1.28.6
 
 - The script model falls back to another installed size of the same model when the configured one is missing (say you swap `qwen2.5:7b` for `qwen2.5:3b` to save disk): renders keep working, with a one-line warning, and `doctor` and System show which model is really in use. It never switches to a different model family.

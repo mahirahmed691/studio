@@ -460,8 +460,20 @@ With the depth model installed, every shot gets:
 Up to three cuts become whip pans or zoom-throughs, and slow-mo uses RIFE's AI in-between frames.
 
 Tune it in `brands/<name>.env` or Brands → Effects in the dashboard:
-`CAMERA_3D` `DOF` `RACK_FOCUS` `RELIGHT` `LENS` `FLARE` `TRANSITIONS` `TRANSITION_MAX` `INTERPOLATE`, or pick a `LOOK`.
+`CAMERA_3D` `DOF` `DOF_FALLOFF` `RACK_FOCUS` `RELIGHT` `LENS` `FLARE` `TRANSITIONS` `TRANSITION_MAX` `INTERPOLATE`, or pick a `LOOK`.
 Use `--vfx off` for a plain edit.
+
+**Tuning the blur.** Depth of field has two dials:
+
+| Setting | What it does | Range |
+| --- | --- | --- |
+| `DOF` | How blurred the background gets | `0` off · `0.35` subtle · `0.6` default · `0.9` strong |
+| `DOF_FALLOFF` | How quickly the blur arrives behind the subject | `0` gentle, long roll-off · `0.3` default · `1` abrupt, macro-like |
+
+If labels or edges on the product look soft, lower `DOF_FALLOFF` first: a wider zone around the subject stays sharp,
+so a depth model that misjudges a flat label won't blur it. Try one render without changing the brand:
+`./studio render my-brand ~/clips --set DOF=0.4 --set DOF_FALLOFF=0.1`. The whip-pan smear between shots is separate:
+`TRANSITIONS=off` (or `TRANSITION_MAX=1`) calms it.
 
 ### The look
 

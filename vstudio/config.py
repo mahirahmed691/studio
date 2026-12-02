@@ -50,7 +50,7 @@ DEFAULTS = {
     "CAPTION_LANG": "en", "ARABIC_FONT": "", "ARABIC_GLOSSARY": "",
     "FORMATS": "9:16", "SAFE_ZONES": 1, "CROP_FOCUS": 0.5,
     # vfx: depth camera, depth of field, relight, lens, transitions, AI slow-mo
-    "VFX": "auto", "LOOK": "none", "CAMERA_3D": 1.0, "DOF": 0.6, "RACK_FOCUS": 1, "RELIGHT": 0.5, "LENS": 0.5,
+    "VFX": "auto", "LOOK": "none", "CAMERA_3D": 1.0, "DOF": 0.6, "DOF_FALLOFF": 0.3, "RACK_FOCUS": 1, "RELIGHT": 0.5, "LENS": 0.5,
     "FLARE": 0.4, "TRANSITIONS": "auto", "TRANSITION_MAX": 3, "INTERPOLATE": "auto",
     # edit: match cuts
     "MATCH_CUTS": 1, "MATCH_SHIFT": 1.5,
