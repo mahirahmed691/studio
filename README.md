@@ -7,7 +7,7 @@
 Studio writes the script, picks the shots, cuts to the beat, drops your product into a lit scene,<br>
 captions every word, scores it with music, and learns which edits you actually keep. **All on your own Mac.**
 
-![version](https://img.shields.io/badge/version-1.34-f5c400?style=flat-square)
+![version](https://img.shields.io/badge/version-1.35-f5c400?style=flat-square)
 ![tests](https://img.shields.io/badge/tests-322%20passing-2ea44f?style=flat-square)
 ![platform](https://img.shields.io/badge/macOS-Apple%20Silicon%20·%208%20GB%20is%20enough-111?style=flat-square)
 ![cost](https://img.shields.io/badge/running%20cost-£0-111?style=flat-square)

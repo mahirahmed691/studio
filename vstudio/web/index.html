@@ -535,6 +535,146 @@ body:not(.customer) .cust-only{display:none!important}
 .odot.down{background:var(--bad);animation:pulse 1.4s infinite}.owd{margin-left:10px}.ops b.bad{color:var(--bad)}
 .orel{margin-top:10px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}.orel>div{flex-basis:100%}
 .oerr{font:11.5px var(--mono);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* ═════════════ design system v2 · "refined terminal" ═════════════
+   A sans UI with a terminal accent: monospace only where it means something (titles, numbers, code, labels),
+   one neutral scale per theme, one spacing and radius scale, calm components, yellow for action and focus. */
+:root{
+  --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter","Segoe UI",system-ui,sans-serif;
+  --bg:#09090b;--panel:#111113;--panel2:#17171a;--panel3:#1e1e22;--line:#232327;--line2:#2d2d32;--line3:#45454d;
+  --ink:#ededf0;--mute:#a1a1aa;--faint:#76767f;--accent:#ffd60a;--accent-ink:#0a0a0a;--accent-soft:#ffd60a1f;
+  --ok:#3ddc84;--bad:#ff6b5f;--warn:#ffb020;--side-bg:#0b0b0d;--tint:#ffd60a12;--tint-line:#ffd60a55;
+  --r:12px;--r-sm:8px;--r-xs:6px;--sh-1:0 1px 2px #0006;--sh-2:0 8px 24px -8px #000a;--ring:0 0 0 3px #ffd60a40;
+  --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;--ease:cubic-bezier(.2,.8,.2,1)}
+[data-theme=light]{
+  --bg:#fafaf9;--panel:#ffffff;--panel2:#f5f5f4;--panel3:#eeeeec;--line:#e7e5e4;--line2:#d6d3d1;--line3:#a8a29e;
+  --ink:#0c0a09;--mute:#57534e;--faint:#78716c;--accent:#ffd60a;--accent-ink:#0a0a0a;--accent-soft:#ffd60a33;
+  --ok:#15803d;--bad:#dc2626;--warn:#b45309;--side-bg:#f5f5f4;--tint:#fffbe0;--tint-line:#e6c200;
+  --sh-1:0 1px 2px #0c0a090d;--sh-2:0 10px 30px -12px #0c0a0933;--ring:0 0 0 3px #ffd60a80}
+
+/* type: sans for reading, mono for the terminal accents */
+body,button,input,select,textarea{font-family:var(--sans)}
+body{font-size:14px;line-height:1.55;letter-spacing:0;
+  background-image:radial-gradient(color-mix(in srgb,var(--ink) 4%,transparent) 1px,transparent 1px);background-size:24px 24px}
+code,.kbd,pre.log,.mono,.hmeta,.stat b,.chip,.oerr,.sect>h3,h2,.brandmark b,.nav a .count,.bpick span{font-family:var(--mono)}
+h1{font:700 26px/1.2 var(--mono);letter-spacing:-.8px}
+.top{align-items:center;margin-bottom:var(--s5)}
+.sub{font-size:13.5px;color:var(--mute);margin-top:6px}.sub:before{content:none}
+h2{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:1.4px;color:var(--mute);margin:0 0 var(--s3);display:flex;align-items:center;gap:8px}
+h2:before{content:"";width:6px;height:6px;background:var(--accent);border-radius:1px;flex:none}
+.sect>h3{font-size:11px;font-weight:600;letter-spacing:1.4px;color:var(--mute);display:flex;align-items:center;gap:8px}
+.sect>h3:before{content:"";width:6px;height:6px;background:var(--accent);border-radius:1px;opacity:1}
+[data-theme=light] .sect>h3{color:var(--mute)}
+.small{font-size:12.5px}.muted{color:var(--mute)}.faint{color:var(--faint)}
+a{color:var(--ink);text-decoration:underline;text-decoration-color:var(--accent);text-decoration-thickness:2px;text-underline-offset:3px}
+a:hover{text-decoration-color:var(--ink)}
+.btn,.run,.vtab,.nav a,.hthumb,a.btn{text-decoration:none!important}
+::selection{background:var(--accent);color:#000}
+
+/* shell */
+.side{background:var(--side-bg);padding:20px 12px}
+.brandmark{padding:0 8px 20px}.brandmark i{width:28px;height:28px;border-radius:7px}
+.brandmark b{font-size:15px;letter-spacing:-.4px}.brandmark small{font:11px var(--mono);color:var(--faint)}
+.nav a{font:500 13.5px/1 var(--sans);text-transform:none;padding:9px 10px;border-radius:var(--r-sm);color:var(--mute);border-left:0;position:relative;transition:background .15s,color .15s}
+.nav a:hover{background:var(--panel2);color:var(--ink)}
+.nav a.on{background:var(--panel3);color:var(--ink)}
+.nav a.on:before{content:"";position:absolute;left:-12px;top:8px;bottom:8px;width:3px;border-radius:0 3px 3px 0;background:var(--accent)}
+.nav a.on .lbl:before{content:none}
+.nav a svg{width:17px;height:17px;opacity:.9}
+.nav a .count{border-radius:10px;font-size:10.5px;padding:1px 7px}
+.side .foot{font:11.5px var(--sans)}
+.icon,.themes,.collapse-btn{border-radius:var(--r-sm)}.themes button{border-radius:6px}
+main{padding:32px 40px 96px;max-width:1480px}
+body.collapsed main{max-width:1640px}
+
+/* buttons */
+.btn{font:500 13.5px/1 var(--sans);text-transform:none;letter-spacing:0;height:34px;padding:0 14px;border-radius:var(--r-sm);
+  background:var(--panel2);border:1px solid var(--line2);color:var(--ink);gap:7px;transition:background .15s,border-color .15s,box-shadow .15s,transform .08s}
+.btn:hover{border-color:var(--line3);background:var(--panel3);color:var(--ink)}
+.btn:focus-visible,.in:focus-visible,.search:focus-visible,select:focus-visible,.opt:focus-visible,a:focus-visible{outline:none;box-shadow:var(--ring)}
+.btn.gold,[data-theme=light] .btn.gold{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+.btn.gold:before{content:none}
+.btn.gold:hover{background:#ffe03d;border-color:#ffe03d;box-shadow:0 4px 14px -4px #ffd60a99}
+.btn.ghost{background:transparent;border-color:transparent;color:var(--mute)}.btn.ghost:hover{background:var(--panel2);color:var(--ink)}
+.btn.sm{height:28px;padding:0 10px;font-size:12.5px;border-radius:7px}
+.btn.bad{color:var(--bad)}.btn.bad:hover{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 10%,transparent)}
+.btn:active{transform:translateY(1px)}
+
+/* surfaces */
+.card,.sect,.job,.stat,.hist,.empty,.live,.check,pre.log{border-radius:var(--r)}
+.card,.sect{background:var(--panel);border:1px solid var(--line);box-shadow:var(--sh-1)}
+.sect{padding:20px 22px}
+.empty{border:1px dashed var(--line2);background:color-mix(in srgb,var(--panel) 60%,transparent)}
+.empty>b:first-child{font:600 15px var(--sans)}.empty>b:first-child:before{content:none}
+
+/* chips & badges: small mono pills, no brackets */
+.chip{font-size:11px;font-weight:500;text-transform:none;border-radius:20px;padding:2px 8px;gap:4px}
+.chip:before,.chip:after{content:none}
+.chip.gold,[data-theme=light] .chip.gold{background:var(--accent-soft);border-color:var(--tint-line);color:var(--ink)}
+
+/* form controls */
+.in,.search,select.search,td input,td select{border-radius:var(--r-sm);font:14px var(--sans);background:var(--panel);border:1px solid var(--line2)}
+.f .in:not(textarea){height:38px}textarea.in{line-height:1.5}
+.in:hover,.search:hover{border-color:var(--line3)}
+.in:focus,.search:focus{border-color:var(--accent);box-shadow:var(--ring)}
+.f label{font-size:12.5px;font-weight:500;color:var(--ink)}.f label code{font-size:10.5px;color:var(--faint)}
+.seg{border-radius:var(--r-sm);padding:3px;background:var(--panel2);border-color:var(--line)}
+.seg button{border-radius:6px;font:500 13px var(--sans);padding:5px 12px;color:var(--mute)}
+.seg button.on{background:var(--panel);color:var(--ink);box-shadow:var(--sh-1),inset 0 0 0 1px var(--line2)}
+[data-theme=dark] .seg button.on{background:var(--panel3)}
+.opt{border-radius:var(--r);transition:border-color .15s,background .15s,transform .08s}
+.opt:hover{border-color:var(--line3)}
+.opt.on,.vtab.on,.fmt.on{border-color:var(--accent);background:var(--tint);box-shadow:inset 0 0 0 1px var(--accent)}
+[data-theme=light] .opt.on,[data-theme=light] .vtab.on,[data-theme=light] .fmt.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.opt b{font-family:var(--sans);font-weight:600}
+.tabs button{text-transform:none;font:500 13.5px var(--sans)}
+.bpick{border-radius:var(--r-sm);height:34px}.bpick select{font:500 13.5px var(--sans)}
+.bpick span{font-size:10px}
+
+/* stats */
+.stats{gap:12px}
+.stat{border-top:1px solid var(--line);padding:16px 18px;position:relative;overflow:hidden;background:var(--panel)}
+.stat:after{content:"";position:absolute;left:0;top:0;height:2px;width:36px;background:var(--accent)}
+.stat b{font-size:26px;font-weight:600;letter-spacing:-1px}
+.stat span{font:500 12px var(--sans);text-transform:none;letter-spacing:0;color:var(--mute)}
+
+/* library cards */
+.gallery{gap:16px}
+.run{border-radius:var(--r);border:1px solid var(--line);background:var(--panel);overflow:hidden;transition:transform .2s var(--ease),box-shadow .2s var(--ease),border-color .2s}
+.run:hover{transform:translateY(-3px);box-shadow:var(--sh-2);border-color:var(--line3)}
+.run.sel{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+.run .cov{border-radius:0}
+.run .cov .first{display:none}
+.run .meta{padding:10px 12px 12px;display:block}
+.run .meta .hook{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font:500 13px/1.35 var(--sans);color:var(--ink);margin-bottom:6px}
+.run .meta b{font:500 11.5px var(--mono);color:var(--mute);text-transform:none}.run .meta span{font:11.5px var(--mono);color:var(--faint)}
+.run .meta .row2{display:flex;justify-content:space-between;gap:8px}
+.form{max-width:1120px}
+.switch i{width:34px;height:20px;border-radius:20px;background:var(--line2);transition:background .2s}
+.switch i:after{width:14px;height:14px;border-radius:50%;top:3px;left:3px;background:#fff;box-shadow:0 1px 2px #0004;transition:left .2s var(--ease)}
+.switch input:checked+i{background:var(--accent)}.switch input:checked+i:after{left:17px;background:#0a0a0a}
+.btn:disabled,.btn.gold:disabled{background:var(--panel2);border-color:var(--line);color:var(--faint);opacity:1;box-shadow:none;cursor:default}
+
+/* progress */
+.bar{height:6px;border-radius:6px}.bar i{border-radius:6px}
+.toast{border-radius:var(--r);border-left:0;box-shadow:var(--sh-2),inset 3px 0 0 var(--accent)}
+
+/* page enter */
+main.enter>*{animation:enter .28s var(--ease) both}
+main.enter>*:nth-child(2){animation-delay:.03s}main.enter>*:nth-child(3){animation-delay:.06s}main.enter>*:nth-child(4){animation-delay:.09s}
+@keyframes enter{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){main.enter>*{animation:none}.run,.run:hover{transform:none}}
+.tabbar a,.tabbar button,.tabbar span{font-family:var(--sans)!important;letter-spacing:0}
+
+/* phones */
+@media(max-width:680px){
+  main{padding:18px 14px 110px}
+  h1{font-size:22px}.sub{font-size:13px}
+  .btn{height:42px;font-size:14.5px;padding:0 16px}.btn.sm{height:34px;font-size:13px}
+  .card,.sect{padding:16px 14px}
+  .run .meta{padding:8px 10px 10px}.run .meta .hook{font-size:12.5px}
+  .stat:after{width:24px}
+}
 </style>
 </head>
 <body>
@@ -578,7 +718,7 @@ body:not(.customer) .cust-only{display:none!important}
   <a class="item team-only" href="#/scenes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 16 5-5 4 4 3-3 6 6"/><circle cx="16" cy="9" r="1.5"/></svg>Scenes<small>a product photo → a moving scene</small></a>
   <a class="item" href="#/account"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Account &amp; plan</a>
   <a class="item team-only" href="#/system"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>System<small>accounts · storage · updates</small></a>
-  <div class="themes" id="mthemes"><button class="btn sm" data-t="light">light</button><button class="btn sm" data-t="dark">dark</button><button class="btn sm" data-t="system">auto</button></div>
+  <div class="themes" id="mthemes"><button class="btn sm" data-t="light">Light</button><button class="btn sm" data-t="dark">Dark</button><button class="btn sm" data-t="system">Auto</button></div>
   <button class="item" id="msignout" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>Sign out</button>
   <div class="small faint" style="margin-top:12px" id="sver"></div>
 </div>
@@ -741,7 +881,7 @@ async function scenesPage() {
     <div class="grid" id="slist">${info.scenes.length ? info.scenes.map(sc => `<div class="card"><video src="${esc(sc.url)}" controls playsinline preload="metadata" style="width:100%;border-radius:10px;background:#000;max-height:420px"></video>
         <div class="small muted" style="margin-top:8px">${esc(sc.photo)}${sc.product ? " · " + esc(sc.product) : ""} · ${esc(sc.generator)}${sc.cut ? " · cut by " + esc(sc.cut) : ""}</div>
         ${sc.prompt ? `<div class="small faint" title="${esc(sc.prompt)}">${esc(sc.prompt.slice(0, 110))}${sc.prompt.length > 110 ? "…" : ""}</div>` : ""}
-        <div class="row" style="margin-top:8px"><button class="btn sm gold" data-use="${esc(sc.file)}">Use in a video</button><a class="btn sm" href="${esc(sc.url)}" download>download</a><span class="small faint">${esc(sc.created)}</span></div></div>`).join("")
+        <div class="row" style="margin-top:8px"><button class="btn sm gold" data-use="${esc(sc.file)}">Use in a video</button><a class="btn sm" href="${esc(sc.url)}" download>Download</a><span class="small faint">${esc(sc.created)}</span></div></div>`).join("")
       : `<div class="small muted">Nothing yet. Finished scenes show here, each with a <b>Use in a video</b> button.</div>`}</div>`;
   $$("[data-use]").forEach(b => b.onclick = async () => {
     try { const r = await api(`/api/scenes/${encodeURIComponent(b.dataset.use)}/use`, {method: "POST"});
@@ -815,6 +955,8 @@ async function route() {
   if (onlyExample && !seen && (r === "library" || (ME.role === "customer" && r === "brands" && !HQ.get("drive"))) && !location.hash.includes("library")) {
     try { sessionStorage.setItem("studio.welcomed", "1"); } catch (e) {}
     location.hash = "#/welcome"; return; }
+  main.classList.remove("enter"); void main.offsetWidth; main.classList.add("enter");   // a soft entrance, once per navigation
+  clearTimeout(route._t); route._t = setTimeout(() => main.classList.remove("enter"), 900);
   (routes[r] || library)(...rest);
   window.scrollTo(0, 0);
 }
@@ -852,13 +994,13 @@ function library() {
       <input class="search" id="q" placeholder="Search hooks…" value="${esc(filters.q)}">
       <label class="switch small muted"><input type="checkbox" id="dr" ${filters.drafts ? "checked" : ""}><i></i>Drafts</label>
       <select class="search" id="sort" style="min-width:0;width:auto">${[["new", "newest"], ["old", "oldest"], ["hook", "best hook"], ["picked", "picked first"]]
-        .map(([k, t]) => `<option value="${k}" ${filters.sort === k ? "selected" : ""}>sort: ${t}</option>`).join("")}</select>
+        .map(([k, t]) => `<option value="${k}" ${filters.sort === k ? "selected" : ""}>Sort: ${t}</option>`).join("")}</select>
       <span style="flex:1"></span>
-      <button class="btn sm ${selecting ? "gold" : ""}" id="selmode">${selecting ? "done" : "select"}</button>
+      <button class="btn sm ${selecting ? "gold" : ""}" id="selmode">${selecting ? "Done" : "Select"}</button>
     </div>
     <div class="live" id="selbar" style="cursor:default;${selecting ? "" : "display:none"}"><b id="selcount">0 selected</b>
       <span class="small muted">click videos to select · <span class="kbd">esc</span> to stop</span><span style="flex:1"></span>
-      <button class="btn sm" id="selall">select all shown</button><button class="btn sm bad" id="seldel">${TRASH_SVG} delete</button></div>
+      <button class="btn sm" id="selall">Select all shown</button><button class="btn sm bad" id="seldel">${TRASH_SVG} delete</button></div>
     <div id="gal"></div>`;
   const draw = () => {
     const q = filters.q.toLowerCase();
@@ -878,7 +1020,7 @@ function library() {
             ${r.best_hook ? `<span class="chip gold">hook ${r.best_hook.toFixed(1)}</span>` : ""}${r.formats.length > 1 ? `<span class="chip blue">${r.formats.length} formats</span>` : ""}
             ${r.lang && r.lang !== "en" ? `<span class="chip">عربي</span>` : ""}${r.legacy ? `<span class="chip">older</span>` : ""}</div>
           <div class="first">${esc(r.first)}</div></div>
-        <div class="meta"><b>${esc(bname(r.brand))}</b><span>${r.ok}/${r.variations} · ${esc(ago(r.time))}</span></div></div>`).join("")}</div>`
+        <div class="meta"><div class="hook">${esc(r.first || "Untitled")}</div><div class="row2"><b>${esc(bname(r.brand))}</b><span>${r.ok}/${r.variations} · ${esc(ago(r.time))}</span></div></div></div>`).join("")}</div>`
       : `<div class="empty"><b>${runs.length ? "Nothing matches" : "No videos found"}</b>${runs.length ? "Try another brand or search, or switch Drafts on."
           : STATE.customer ? `Your videos will show up here. <a href="#/new">Make your first one ▸</a>` : `Looking in:<br>${(STATE.libraries || []).map(l => `<span class="kbd">${esc(l)}</span>`).join("<br>")}<br><br>
              Videos made before the move live in your old folder — show them with<br><span class="kbd">./studio serve --library ~/MoneyPrinterTurbo/output</span>
@@ -1230,8 +1372,8 @@ function histRow(j) {
     <div class="hact">${href ? `<a class="btn sm" href="${href}">Open</a>` : ""}
       ${ok && runId && draft ? `<button class="btn sm gold" onclick="makeFinal('${esc(j.brand)}','${esc(runId)}')">Make final</button>` : ""}
       ${!ok ? `<button class="btn sm ${failed ? "gold" : ""}" onclick="retryJob('${j.id}')">Retry</button>` : ""}
-      <button class="btn sm ghost" onclick="showLog('${j.id}')" title="Show the log">log</button>
-      ${ME.role !== "customer" && j.started ? `<a class="btn sm ghost" href="/api/jobs/${j.id}/trace" title="Where the time went: open in ui.perfetto.dev">trace</a>` : ""}</div>
+      <button class="btn sm ghost" onclick="showLog('${j.id}')" title="Show the log">Log</button>
+      ${ME.role !== "customer" && j.started ? `<a class="btn sm ghost" href="/api/jobs/${j.id}/trace" title="Where the time went: open in ui.perfetto.dev">Trace</a>` : ""}</div>
     <pre class="log" id="log-${j.id}" hidden></pre></div>`;
 }
 function histView(past) {
@@ -1240,7 +1382,7 @@ function histView(past) {
   const shown = list.slice(0, HIST.shown);
   let day = "", out = "";
   shown.forEach(j => { const d = dayOf(j.ended || j.created); if (d !== day) { day = d; out += `<div class="hday"><span>${d}</span></div>`; } out += histRow(j); });
-  return `<div class="hhead"><h2>History</h2><div class="seg sm">${[["all", "all"], ["done", "✓ done"], ["failed", "✖ failed"]].map(([k, t]) =>
+  return `<div class="hhead"><h2>History</h2><div class="seg sm">${[["all", "All"], ["done", "✓ Done"], ["failed", "✖ Failed"]].map(([k, t]) =>
       `<button data-hf="${k}" class="${HIST.filter === k ? "on" : ""}">${t} <small>${n[k]}</small></button>`).join("")}</div></div>
     ${shown.length ? `<div class="hist">${out}</div>${list.length > shown.length ? `<button class="btn ghost hmore" id="hmore">show ${Math.min(12, list.length - shown.length)} more <small>· ${list.length - shown.length} left</small></button>` : ""}`
       : `<div class="empty"><b>${past.length ? "Nothing here" : "No renders yet"}</b>${past.length ? "Try another filter." : "Your finished and failed renders will show up here."}</div>`}`;
@@ -1322,7 +1464,7 @@ async function runPage(brand, run, vsel) {
         <h1><span class="serif">${esc(bname(brand))}</span> <span class="muted" style="font-size:18px">· ${esc(runDate(run))}</span></h1>
         <div class="sub">${vs.length} video${vs.length > 1 ? "s" : ""}${m.draft ? " · draft" : ""}${m.elapsed_seconds ? " · made in " + dur(m.elapsed_seconds) : ""}</div></div>
         <div class="row">${m.review ? `<a class="btn" href="${base}review.html" target="_blank">Review page ↗</a>` : ""}<a class="btn" href="#/watch/${encodeURIComponent(brand)}/${encodeURIComponent(run)}/${encodeURIComponent(cur.variation)}">▶ Watch</a><button class="btn team-only" id="openf">Show in Finder</button>
-          <button class="btn bad" id="delrun" title="Move the whole run to the trash">${TRASH_SVG} delete run</button></div></div>
+          <button class="btn bad" id="delrun" title="Move the whole run to the trash">${TRASH_SVG} Delete run</button></div></div>
       ${m.drive ? `<div class="plan">${m.drive.pending ? `<span><b>Sending to your Google Drive…</b> <span class="muted">full quality lands in your "studio" folder</span></span>
           <button class="btn sm" id="gdretry">Try again</button>` : `<span><b>In your Google Drive</b> <span class="muted">full quality · this app keeps a lighter copy to watch</span></span>
           ${m.drive.folder ? `<a class="btn sm" href="${esc(m.drive.folder)}" target="_blank" rel="noopener">Open folder ↗</a>` : ""}`}</div>` : ""}
@@ -1340,7 +1482,7 @@ async function runPage(brand, run, vsel) {
             <button class="btn" id="sharefile" title="Send to Instagram, TikTok, WhatsApp, Photos…">↗ Share</button>
             ${m.drive && m.drive.files && m.drive.files[cur.file] ? `<a class="btn" href="${esc(m.drive.files[cur.file])}" target="_blank" rel="noopener">Open in Drive ↗</a>`
               : `<a class="btn" href="${base + esc(cur.file)}" download>⤓ Download</a>`}
-            <button class="btn" id="sharev" title="A link a client can watch and comment on, no account needed">share with client</button>
+            <button class="btn" id="sharev" title="A link a client can watch and comment on, no account needed">Share with client</button>
             <button class="btn bad" id="delv" title="Delete this video (Delete key) — undo-able">${TRASH_SVG} delete ${esc(cur.variation)}</button></div></div>
         <div>
           <div class="row">${cur.title ? `<span class="chip">title: ${esc(cur.title)}</span>` : ""}${(cur.labels || []).map(l => `<span class="chip">${esc(l)}</span>`).join("")}
@@ -1435,7 +1577,7 @@ async function runPage(brand, run, vsel) {
       P.innerHTML = `
         <div class="card"><div class="row" style="gap:8px"><span class="small muted">Comment at</span><span class="chip gold" id="cat">0:00</span></div>
           <textarea class="in" id="ctext" rows="2" placeholder="Note for this moment (pause the video where it applies)" style="margin-top:8px"></textarea>
-          <div class="row" style="margin-top:8px"><button class="btn sm gold" id="cadd">add comment</button>
+          <div class="row" style="margin-top:8px"><button class="btn sm gold" id="cadd">Add comment</button>
             <span class="small faint">${shares.length ? `${shares.length} client link${shares.length > 1 ? "s" : ""} active` : "no client links yet: use “share with client”"}</span></div></div>
         ${cs.length ? cs.slice().sort((a, b) => a.t - b.t).map(c => `<div class="check" style="margin-top:8px;${c.resolved ? "opacity:.5" : ""}">
             <button class="btn sm" data-seek="${c.t}" title="Jump to this moment">${fmtT(c.t)}</button>
@@ -1445,7 +1587,7 @@ async function runPage(brand, run, vsel) {
           : `<div class="empty" style="margin-top:10px"><b>No comments yet</b>Share this video with a client and their notes land here, pinned to the moment.</div>`}
         ${shares.length ? `<div class="small muted" style="margin-top:16px">Client links for ${esc(cur.variation.toUpperCase())}</div>` + shares.map(x => `<div class="row small" style="margin-top:6px;gap:8px">
             <span style="flex:1">made by ${esc(x.by)} · ${esc(ago(x.created))} · expires ${esc(new Date(x.expires * 1000).toLocaleDateString())}</span>
-            <button class="btn sm ghost bad" data-unshare="${esc(x.id)}">turn off</button></div>`).join("") : ""}`;
+            <button class="btn sm ghost bad" data-unshare="${esc(x.id)}">Turn off</button></div>`).join("") : ""}`;
       const vid = $("#vid");
       const tick = () => { const c = $("#cat"); if (c && document.activeElement !== $("#ctext")) c.textContent = fmtT(vid.currentTime || 0); };
       vid.ontimeupdate = tick; tick();
@@ -1587,7 +1729,7 @@ function welcome() {
           <div class="hint">Shopify, WooCommerce, Squarespace, Wix, any site. No website? Leave it blank.</div></div>
         <div class="field"><label>Brand name</label><input class="in" id="w-name" placeholder="e.g. Hive &amp; Crumb"></div>
         <div class="field"><label>What do you sell? <span class="faint">(optional with a website)</span></label><input class="in" id="w-subject" placeholder="e.g. raw wildflower honey"></div>
-        <div class="row"><button class="btn gold" id="w-go">set up my brand</button><button class="btn ghost" id="w-skip">skip for now</button></div>
+        <div class="row"><button class="btn gold" id="w-go">Set up my brand</button><button class="btn ghost" id="w-skip">Skip for now</button></div>
         <div id="w-out"></div></div>
     </div>`;
   $("#w-site").oninput = e => { if (!$("#w-name").dataset.touched) { const h = e.target.value.replace(/^https?:\/\//, "").replace(/^www\./, "").split(/[./]/)[0]; $("#w-name").value = h; } };
@@ -1616,8 +1758,8 @@ function welcome() {
           ${(r.facts || []).length ? `<div class="small faint" style="margin-top:12px">what scripts may say (taken from your site):</div>
             ${r.facts.map(f => `<div class="small">✓ ${esc(f)}</div>`).join("")}` : site ? `<div class="small faint" style="margin-top:12px">No claims set yet: add true facts in Brands → Story so scripts can mention them.</div>` : ""}
           ${(r.notes || []).filter(n => /dropped|isn't running|couldn't/.test(n)).map(n => `<div class="small faint" style="margin-top:6px">· ${esc(n)}</div>`).join("")}
-          <div class="row" style="margin-top:16px;gap:8px;flex-wrap:wrap"><button class="btn gold" id="w-next">looks right · add footage →</button>
-            <a class="btn" href="#/brands/${encodeURIComponent(r.brand)}">fine-tune it</a></div></div>`;
+          <div class="row" style="margin-top:16px;gap:8px;flex-wrap:wrap"><button class="btn gold" id="w-next">Looks right · add footage →</button>
+            <a class="btn" href="#/brands/${encodeURIComponent(r.brand)}">Fine-tune it</a></div></div>`;
       $("#w-next").onclick = () => { try { sessionStorage.setItem("studio.guide.brand", r.brand); } catch (e) {} location.hash = "#/new"; };
     } catch (e) { clearInterval(tick); out.innerHTML = ""; toast(e.message, true); }
     finally { go.disabled = false; }
@@ -1648,7 +1790,7 @@ async function brands(name) {
   main.innerHTML = `
     <div class="top"><div><h1><span class="serif">Brands</span></h1><div class="sub">Settings are saved to <span class="kbd">brands/${esc(name)}.env</span> — still hand-editable, and versioned in git.</div></div>
       ${brandPick("bs", STATE.brands.filter(b => !isEdit(b) || b === name), name)}
-      <a class="btn sm" href="#/welcome" title="Set up a new brand from its website">+ new brand</a></div>
+      <a class="btn sm" href="#/welcome" title="Set up a new brand from its website">+ New brand</a></div>
     ${B.error ? `<div class="card" style="border-color:var(--bad-line);color:var(--bad);margin-bottom:14px">${esc(B.error)}</div>` : ""}
     ${B.warnings.length ? `<div class="card" style="margin-bottom:14px">${B.warnings.map(w => `<div class="small" style="color:var(--warn)">⚠ ${esc(w)}</div>`).join("")}</div>` : ""}
     <div class="row" style="margin-bottom:16px;position:sticky;top:0;z-index:5;background:var(--bg);padding:10px 0">
@@ -1700,7 +1842,7 @@ function releaseRow(o) {
   const r = o.release || {}, lv = r.live || {}, c = r.canary;
   return `<div class="small orel"><b>Release</b> <span class="chip ok">live v${esc(lv.version || "?")}</span> <span class="faint">${esc(String(lv.sha || "").slice(0, 8))}</span>
     ${c ? `<span class="chip gold">canary v${esc(c.version)}${c.percent ? ` · ${c.percent}%` : ""}</span>
-      ${o.staging ? `<span class="faint">you're on it</span> <a class="btn sm ghost" href="/canary?on=0">back to stable</a>` : `<a class="btn sm" href="/canary?on=1">try the canary</a>`}`
+      ${o.staging ? `<span class="faint">you're on it</span> <a class="btn sm ghost" href="/canary?on=0">Back to stable</a>` : `<a class="btn sm" href="/canary?on=1">Try the canary</a>`}`
       : `<span class="faint">· no canary · ship with <code>./studio deploy</code></span>`}
     ${(r.history || []).length ? `<div class="faint" style="margin-top:6px">${r.history.slice(-3).reverse().map(h =>
       `${h.result === "live" ? "✓" : h.result === "rollback" ? "↩" : "✖"} v${esc(h.version || "?")} ${esc(h.result)} ${ago(h.at)}`).join(" · ")}</div>` : ""}</div>`;
@@ -1762,9 +1904,9 @@ async function storageCard() {
     <div class="small faint" style="margin-top:4px;word-break:break-word" title="${esc(st.uploads)}">${esc(friendlyPath(st.uploads))}</div>
     ${st.detected.map(d => `<div class="check" style="margin-top:8px"><div style="flex:1;min-width:0"><b>${esc(d.provider)}</b>${d.account ? ` <span class="faint small">${esc(d.account)}</span>` : ""}
         <div class="small faint" style="word-break:break-word" title="${esc(d.path)}">${esc(friendlyPath(d.path))}</div></div>
-        ${st.configured === d.path ? `<span class="chip gold">in use</span>` : canSet ? `<button class="btn sm" data-use="${esc(d.path)}">use this</button>` : ""}</div>`).join("")
+        ${st.configured === d.path ? `<span class="chip gold">in use</span>` : canSet ? `<button class="btn sm" data-use="${esc(d.path)}">Use this</button>` : ""}</div>`).join("")
       || `<div class="small muted" style="margin-top:8px">No cloud folders found on this Mac. Install Google Drive, Dropbox or OneDrive for Mac, or turn on iCloud Drive, then reload.</div>`}
-    ${canSet && st.configured ? `<div class="row" style="margin-top:10px"><button class="btn sm ghost" id="localup">keep uploads on this Mac instead</button></div>` : ""}
+    ${canSet && st.configured ? `<div class="row" style="margin-top:10px"><button class="btn sm ghost" id="localup">Keep uploads on this Mac instead</button></div>` : ""}
     <div class="small faint" style="margin-top:10px">Tip: in the cloud app, make the studio-uploads folder available offline, so renders never wait for a download.</div>`;
   const set = async path => { try { await api("/api/storage", {method: "POST", body: {path}}); toast(path ? "Uploads now go to the cloud" : "Uploads stay on this Mac"); storageCard(); }
     catch (e) { toast(e.message, true); } };
@@ -1782,13 +1924,13 @@ async function account() {
           : `Your first ${b.trial} renders are free${b.label ? `, then it's ${esc(b.label)}` : ""}. Your videos stay in your library either way.`}</div></div>` : ""}
       <div class="card"><h2>Sign-in</h2>
         ${ME.local ? `<div class="small muted">This is the studio Mac itself, so no sign-in is needed here.</div>` : `<div class="row" style="gap:8px;flex-wrap:wrap">
-          <button class="btn sm" id="chpw">change my password</button><button class="btn sm" id="outall">sign out everywhere</button>
-          <button class="btn sm" id="out1">sign out</button></div>`}</div>
+          <button class="btn sm" id="chpw">Change my password</button><button class="btn sm" id="outall">Sign out everywhere</button>
+          <button class="btn sm" id="out1">Sign out</button></div>`}</div>
       <div class="card cust-only" id="drivecard"><h2>Google Drive</h2><div class="small muted">checking…</div></div>
       <div class="card" id="notifcard"><h2>Notifications</h2><div class="small muted">checking…</div></div>
       <div class="card" id="installcard" hidden><h2>Install the app</h2><div class="small muted" id="installtxt"></div>
         <div class="row" style="margin-top:10px"><button class="btn sm gold" id="installbtn" hidden>Install</button></div></div>
-      <div class="card"><h2>Theme</h2><div class="row" style="gap:8px">${["light", "dark", "system"].map(t => `<button class="btn sm" data-t="${t}">${t === "system" ? "auto" : t}</button>`).join("")}</div></div>
+      <div class="card"><h2>Theme</h2><div class="row" style="gap:8px">${["light", "dark", "system"].map(t => `<button class="btn sm" data-t="${t}">${t === "system" ? "Auto" : t[0].toUpperCase() + t.slice(1)}</button>`).join("")}</div></div>
     </div>`;
   $$("[data-t]", main).forEach(x => x.onclick = () => applyTheme(x.dataset.t));
   notifCard(); installCard(); if (ME.role === "customer") driveCard();
@@ -2240,32 +2382,32 @@ async function accountsCard() {
         ${u.role === "customer" ? `<span class="chip ${u.free || ["active", "trialing"].includes(u.plan) ? "ok" : ""}">${u.free ? "free" : esc(u.plan || "trial")}</span>` : ""}
         <div class="small faint">${u.email ? esc(u.email) + " · " : ""}${u.role === "customer" ? `${u.renders} render${u.renders === 1 ? "" : "s"} · ` : ""}last sign-in ${u.last_login ? esc(ago(u.last_login)) : "never"}</div></div>
         ${u.role === "customer" ? `<label class="switch small muted" title="No paywall for this customer"><input type="checkbox" data-free="${esc(u.name)}" ${u.free ? "checked" : ""}><i></i>free</label>` : ""}
-        <button class="btn sm" data-reset="${esc(u.name)}">new password</button>
+        <button class="btn sm" data-reset="${esc(u.name)}">New password</button>
         ${u.name !== ME.user ? `<button class="btn sm ghost bad" data-del="${esc(u.name)}" title="Remove account">✕</button>` : ""}</div>`).join("") : ""}
     ${ME.admin ? `<div class="check" style="margin-top:14px;display:block"><b>invite someone</b>
         <div class="small faint">They get a one-time link and choose their own username and password. Works once, for 48 hours.</div>
         <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">
           <input class="in" id="inote" placeholder="who it's for (optional)" style="flex:1;min-width:140px">
           <label class="switch small muted"><input type="checkbox" id="iadmin"><i></i>admin</label>
-          <button class="btn sm gold" id="mkinvite">create invite link</button></div>
+          <button class="btn sm gold" id="mkinvite">Create invite link</button></div>
         <div id="invout"></div>
         ${invites.map(i => `<div class="row small" style="margin-top:8px;gap:8px"><span class="chip">${i.admin ? "admin" : "member"}</span>
           <span style="flex:1">${esc(i.note || "invite")} · by ${esc(i.by)} · expires ${esc(new Date(i.expires * 1000).toLocaleString([], {weekday: "short", hour: "2-digit", minute: "2-digit"}))}</span>
-          <button class="btn sm ghost bad" data-revoke="${esc(i.id)}">revoke</button></div>`).join("")}</div>
+          <button class="btn sm ghost bad" data-revoke="${esc(i.id)}">Revoke</button></div>`).join("")}</div>
       <div class="small faint" style="margin-top:14px">or add an account directly:</div>
       <div class="row" style="margin-top:8px;flex-wrap:wrap;gap:8px">
         <input class="in" id="nu" placeholder="username" autocapitalize="none" style="flex:1;min-width:120px">
         <input class="in" id="np" type="password" placeholder="password (10+ characters)" autocomplete="new-password" style="flex:2;min-width:160px">
         <label class="switch small muted"><input type="checkbox" id="na"><i></i>admin</label>
-        <button class="btn sm gold" id="adduser">add account</button></div>` : ""}
+        <button class="btn sm gold" id="adduser">Add account</button></div>` : ""}
     ${ME.local ? "" : `<div class="row" style="margin-top:14px;gap:8px;flex-wrap:wrap">
-        <button class="btn sm" id="chpw">change my password</button><button class="btn sm" id="outall">sign out everywhere</button></div>`}`;
+        <button class="btn sm" id="chpw">Change my password</button><button class="btn sm" id="outall">Sign out everywhere</button></div>`}`;
   if ($("#mkinvite")) $("#mkinvite").onclick = async () => {
     try {
       const r = await api("/api/invites", {method: "POST", body: {admin: $("#iadmin").checked, note: $("#inote").value}});
       const link = location.origin + r.path;
       $("#invout").innerHTML = `<div class="row" style="margin-top:10px;gap:8px"><input class="in" id="invlink" readonly value="${esc(link)}" style="flex:1;font-size:12px">
-        <button class="btn sm" id="cpinv">copy</button></div>
+        <button class="btn sm" id="cpinv">Copy</button></div>
         <div class="small faint" style="margin-top:6px">Send it to them directly. It's shown once, works once, and expires in 48 h.${location.hostname === "127.0.0.1" || location.hostname === "localhost"
           ? " ⚠ This is a this-Mac-only address: open the dashboard through your live link or LAN address to make an invite that works for them." : ""}</div>`;
       $("#cpinv").onclick = () => { $("#invlink").select(); navigator.clipboard?.writeText(link).then(() => toast("Invite link copied"), () => document.execCommand("copy")); };
@@ -2305,7 +2447,7 @@ async function extrasCard() {
   el.innerHTML = `<h2>Extras</h2>${x.packs.length ? x.packs.map(p => `<div class="check" style="margin-top:8px"><div style="flex:1">
       <b>${esc(p.name)}${p.version ? ` <span class="faint">v${esc(p.version)}</span>` : ""}</b>
       <div class="small faint">${[[p.looks, "look"], [p.kits, "kit"], [p.sfx, "sound"], [p.music, "track"], [p.luts, "LUT"]].filter(([n]) => n).map(([n, t]) => `${n} ${t}${n > 1 ? "s" : ""}`).join(" · ")}</div></div>
-      ${p.url ? `<a class="btn sm" href="${esc(p.url)}" target="_blank" rel="noopener">info ↗</a>` : ""}</div>`).join("")
+      ${p.url ? `<a class="btn sm" href="${esc(p.url)}" target="_blank" rel="noopener">Info ↗</a>` : ""}</div>`).join("")
     + (x.looks.length ? `<div class="small muted" style="margin-top:10px">Looks: ${x.looks.map(l => `<span class="kbd">${esc(l)}</span>`).join(" ")} (pick one under Brands → Look → Grade)</div>` : "")
     : `<div class="small muted">No packs yet. Packs add film looks, brand kits, sound effects and music.<br>Install one with <span class="kbd">./studio extras install pack.zip</span></div>`}`;
 }
@@ -2338,7 +2480,7 @@ async function trashCard() {
     <div class="small muted">${t.items.length ? `${t.items.length} item${t.items.length > 1 ? "s" : ""} · ${gb(t.bytes)} · emptied automatically after ${t.keep_days} days` : "Empty. Deleted videos land here first, so a delete can always be undone."}</div>
     ${t.items.slice(0, 12).map(i => `<div class="check" style="margin-top:8px"><div style="flex:1;min-width:0"><b>${esc(i.brand)} · ${esc(runDate(i.run))}${i.kind === "variation" ? " · " + esc(i.variation) : i.kind === "run" ? " · whole run" : ""}</b>${i.why ? `<div class="small faint">${esc(i.why)}</div>` : ""}
       <div class="small faint">${gb(i.bytes || 0)} · deleted ${esc(ago(i.trashed))}</div></div>
-      <button class="btn sm" data-restore="${esc(i.id)}">restore</button><button class="btn sm ghost bad" data-purge="${esc(i.id)}" title="Delete for good">✕</button></div>`).join("")}
+      <button class="btn sm" data-restore="${esc(i.id)}">Restore</button><button class="btn sm ghost bad" data-purge="${esc(i.id)}" title="Delete for good">✕</button></div>`).join("")}
     ${t.items.length > 12 ? `<div class="small faint" style="margin-top:8px">…and ${t.items.length - 12} more</div>` : ""}
     ${t.items.length ? `<div class="row" style="margin-top:12px"><button class="btn sm bad" id="emptytrash">${TRASH_SVG} empty trash (${gb(t.bytes)})</button></div>` : ""}`;
   $$("[data-restore]", el).forEach(b => b.onclick = async () => { try { await api(`/api/trash/${b.dataset.restore}/restore`, {method: "POST"}); toast("Restored"); trashCard(); } catch (e) { toast(e.message, true); } });

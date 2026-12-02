@@ -14,40 +14,53 @@
 <title>studio · sign in</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='4' fill='%23ffd60a'/><path d='M8 10l6 6-6 6M16 22h9' stroke='%23000' stroke-width='3' fill='none'/></svg>">
 <style>
-:root{--bg:#0a0a0a;--panel:#101010;--line:#2f2f2f;--ink:#ecece6;--mute:#8c8c86;--y:#ffd60a;--bad:#ff5f56;
-  --mono:"JetBrains Mono","SF Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+:root{--bg:#09090b;--panel:#111113;--panel2:#17171a;--line:#2d2d32;--ink:#ededf0;--mute:#a1a1aa;--faint:#76767f;--y:#ffd60a;--bad:#ff6b5f;
+  --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter","Segoe UI",system-ui,sans-serif;
+  --mono:"JetBrains Mono","SF Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color-scheme:dark}
+@media(prefers-color-scheme:light){:root{--bg:#fafaf9;--panel:#fff;--panel2:#f5f5f4;--line:#d6d3d1;--ink:#0c0a09;--mute:#57534e;--faint:#78716c;--bad:#dc2626;color-scheme:light}}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
-body{background:var(--bg);color:var(--ink);font:13px/1.6 var(--mono);display:grid;place-items:center;padding:20px;
-  background-image:radial-gradient(#ecece612 1px,transparent 1px);background-size:22px 22px}
-.box{width:100%;max-width:380px;background:var(--panel);border:1px solid var(--line);border-top:2px solid var(--y);border-radius:4px;padding:28px}
-.mark{display:flex;align-items:center;gap:10px;margin-bottom:22px}
-.mark i{width:30px;height:30px;background:var(--y);border-radius:3px;display:grid;place-items:center;color:#000;font:700 13px var(--mono);font-style:normal}
-.mark b{font-size:16px}.mark b:after{content:"~";color:var(--y);margin-left:2px}
-h1{font-size:20px;margin:0 0 4px;letter-spacing:-.4px}h1:before{content:"> ";color:var(--y)}
-h1:after{content:"";display:inline-block;width:.55em;height:1em;background:var(--y);margin-left:6px;vertical-align:-2px;animation:b 1.1s steps(1) infinite}
+body{background:var(--bg);color:var(--ink);font:14px/1.55 var(--sans);display:grid;place-items:center;padding:24px;-webkit-font-smoothing:antialiased;
+  background-image:radial-gradient(color-mix(in srgb,var(--ink) 5%,transparent) 1px,transparent 1px);background-size:24px 24px}
+.box{width:100%;max-width:400px;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:32px 30px;
+  box-shadow:0 1px 2px #0000000d,0 24px 60px -24px #00000059;position:relative;overflow:hidden}
+.box:before{content:"";position:absolute;inset:0 0 auto;height:3px;background:var(--y)}
+.mark{display:flex;align-items:center;gap:10px;margin-bottom:26px}
+.mark i{width:30px;height:30px;background:var(--y);border-radius:8px;display:grid;place-items:center;color:#000;font:700 12px var(--mono);font-style:normal;letter-spacing:-1px}
+.mark b{font:600 16px var(--mono);letter-spacing:-.4px}.mark b:after{content:"~";color:var(--y);margin-left:2px}
+h1{font:700 22px/1.25 var(--mono);margin:0 0 6px;letter-spacing:-.6px}
+h1 .pr{color:#000;background:var(--y);padding:0 5px;border-radius:4px;margin-right:8px}
+#title{display:inline-block}#title::first-letter{text-transform:uppercase}
+h1:after{content:"";display:inline-block;width:.5em;height:1em;background:var(--y);margin-left:6px;vertical-align:-3px;animation:b 1.1s steps(1) infinite}
 @keyframes b{50%{opacity:0}}@media(prefers-reduced-motion:reduce){h1:after{animation:none}}
-p{color:var(--mute);margin:0 0 20px;font-size:12px}p:before{content:"// "}
-label{display:block;font-size:11px;text-transform:uppercase;letter-spacing:1.2px;color:var(--mute);margin:14px 0 6px}
-input{width:100%;background:#050505;border:1px solid var(--line);border-radius:3px;color:var(--ink);font:14px var(--mono);padding:11px 12px;outline:none}
-input:focus{border-color:var(--y);box-shadow:0 0 0 2px #ffd60a26}
-button{margin-top:22px;width:100%;background:var(--y);border:0;border-radius:3px;color:#000;font:700 13px var(--mono);padding:12px;cursor:pointer;text-transform:lowercase}
-button:before{content:"$ ";opacity:.55}button:hover{background:#ffe14d}button:disabled{opacity:.5;cursor:wait}
-.err{display:none;margin-top:16px;border-left:3px solid var(--bad);background:#1f0b0a;padding:9px 12px;color:#ffb4ae;font-size:12px}
-.hint{margin-top:18px;color:#5a5a55;font-size:11px}
-.links{margin-top:18px;display:flex;justify-content:space-between;gap:12px;font-size:12px}
-.links a{color:var(--y);text-decoration:none}.links a:hover{text-decoration:underline}
-.ok{margin-top:16px;border-left:3px solid var(--y);background:#1a1702;padding:9px 12px;color:#f3e6a1;font-size:12px}
-#code{letter-spacing:8px;font-size:22px;text-align:center}
+p{color:var(--mute);margin:0 0 22px;font-size:14px}
+#sub::first-letter,label::first-letter,#go::first-letter,#hint::first-letter,.err::first-letter,.ok::first-letter,.links a::first-letter{text-transform:uppercase}
+label{display:block;font-size:13px;font-weight:500;color:var(--ink);margin:16px 0 6px}
+input{width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:9px;color:var(--ink);font:15px var(--sans);padding:11px 13px;outline:none;transition:border-color .15s,box-shadow .15s}
+input:hover{border-color:var(--faint)}
+input:focus{border-color:var(--y);box-shadow:0 0 0 3px #ffd60a40}
+button{margin-top:24px;width:100%;height:44px;background:var(--y);border:0;border-radius:10px;color:#0a0a0a;font:600 15px var(--sans);cursor:pointer;display:block;
+  transition:background .15s,box-shadow .15s,transform .08s}
+button:hover{background:#ffe03d;box-shadow:0 6px 18px -6px #ffd60aaa}button:active{transform:translateY(1px)}
+button:focus-visible{outline:none;box-shadow:0 0 0 3px #ffd60a66}
+button:disabled{opacity:.55;cursor:wait;box-shadow:none}
+.err{display:none;margin-top:16px;border-radius:9px;background:color-mix(in srgb,var(--bad) 12%,transparent);border:1px solid color-mix(in srgb,var(--bad) 35%,transparent);
+  padding:10px 12px;color:var(--bad);font-size:13px}
+.ok{margin-top:16px;border-radius:9px;background:#ffd60a1f;border:1px solid #ffd60a66;padding:10px 12px;font-size:13px}
+.hint{margin-top:20px;color:var(--faint);font:12px/1.5 var(--mono)}
+.links{margin-top:20px;display:flex;justify-content:space-between;gap:12px;font-size:13px}
+.links a{display:inline-block;color:var(--ink);text-decoration:underline;text-decoration-color:var(--y);text-decoration-thickness:2px;text-underline-offset:3px}
+.links a:hover{text-decoration-color:var(--ink)}
+#code{letter-spacing:10px;font:600 24px var(--mono);text-align:center}
 .cf-turnstile{margin-top:18px;min-height:65px}
-.price{margin:-8px 0 18px;color:var(--ink);font-size:12px}.price b{color:var(--y)}
-@media(max-width:420px){body{place-items:start center;padding:16px 12px}.box{padding:22px 18px}input{font-size:16px}}
+.price{margin:-10px 0 20px;font-size:13px}.price b{background:#ffd60a33;padding:1px 6px;border-radius:5px}
+@media(max-width:440px){body{place-items:start center;padding:20px 14px}.box{padding:26px 20px;border-radius:14px}input{font-size:16px}}
 </style>
 </head>
 <body>
 <form class="box" id="f" autocomplete="on" novalidate>
   <div class="mark"><i>&gt;_</i><b>studio</b></div>
-  <h1 id="title">sign in</h1>
+  <h1><span class="pr">&gt;</span><span id="title">sign in</span></h1>
   <p id="sub">your brand video studio</p>
   <div class="price" id="price" hidden></div>
   <div id="f-name"><label for="u" id="u-label">username or email</label>

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.35.0 — refined terminal
+
+A design-system pass across the dashboard, installed app and sign-in page, on desktop and phone, light and dark.
+- **Type:** a clean sans-serif for reading and controls; monospace kept for what it means something for: page titles (with the yellow prompt and cursor), numbers, code, small section labels and the dev footers. Body text up from 13 to 14 px.
+- **One token layer:** neutral scales per theme (zinc in dark, stone in light) with better contrast for secondary text, one spacing, radius and shadow scale, yellow for action and focus only.
+- **Calmer components:** sentence-case buttons at consistent heights (34 px, 42 px on phones) without the `$` and `[ ]` decoration; pill switches; segmented controls with a raised selected state; inputs with a yellow focus ring; section labels as a small yellow marker plus caps instead of `//` and `##`; neutral disabled buttons.
+- **Library cards:** the hook is the card's title (no more doubling the caption burned into the cover), with brand, count and time in a mono line below; a soft lift on hover.
+- **Shell:** sidebar in sentence case with a yellow edge on the current page; content up to 1480 px wide; a gentle entrance on each page change (off with reduced motion).
+- **Sign-in page:** rebuilt to match, with a light theme that follows the device.
+
 ## 1.34.1
 
 - Fixed: a `studio.toml` with a typo was read as empty, silently dropping every setting in it — including your named tunnel, so `serve --tunnel` fell back to a temporary link and your own address showed Cloudflare error 1033. Now `serve` and `doctor` say exactly which line is broken, and the always-on dashboard refuses to swap your address for a random link.
