@@ -11,3 +11,16 @@ extra = ["~/MoneyPrinterTurbo/output"]
 # auto (default): the Mac's hardware encoder for shots, effects and drafts, x264 for finals
 # hardware: hardware for finals too (fastest)   software: x264 for everything (slowest)
 encoder = "auto"
+
+[metrics]
+# /metrics always answers on this Mac. Set a token to scrape it from elsewhere (Authorization: Bearer <token>).
+# token = "a-long-random-string"
+
+[security]
+# Content Security Policy: "report" (default) enforces a safe core and logs the rest as "csp violation" in
+# .studio/logs/server.jsonl; switch to "enforce" once that log stays quiet. "off" sends only the core.
+# csp = "report"
+
+[deploy]
+# How `studio deploy` restarts the live dashboard. Default on a Mac: the launchd service (serve --install).
+# restart = "systemctl --user restart studio"

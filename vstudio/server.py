@@ -24,7 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from html import escape as html_escape
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from . import __version__, auth, billing, config, extras, results, share, signup, storage, trash, workspace
+from . import __version__, auth, billing, config, deploy, extras, obs, results, security, share, signup, storage, trash, workspace
 from .util import Log, StudioError, file_key, hkey
 
 MEDIA = {".mp4", ".mov", ".m4v", ".jpg", ".jpeg", ".png", ".heic", ".webp", ".gif"}
@@ -33,7 +33,7 @@ SAFE_NAME = re.compile(r"[^A-Za-z0-9._ -]+")
 def _build_id():
     """Changes whenever the dashboard code changes — tells an old running dashboard from this one."""
     import hashlib
-    h = hashlib.sha1()
+    h = hashlib.sha1(usedforsecurity=False)
     here = os.path.dirname(__file__)
     for f in ("server.py", os.path.join("web", "index.html")):
         try:
@@ -95,7 +95,7 @@ def _simple(name):
 def hkey_path(p):
     import hashlib
     st = os.stat(p)
-    return hashlib.sha1(f"{os.path.realpath(p)}|{st.st_size}|{int(st.st_mtime)}".encode()).hexdigest()[:16]
+    return hashlib.sha1(f"{os.path.realpath(p)}|{st.st_size}|{int(st.st_mtime)}".encode(), usedforsecurity=False).hexdigest()[:16]
 
 
 def library_roots(root, extra=()):
@@ -141,9 +141,16 @@ class Paywall(Exception):
 
 # ───────────────────────────────────────────────────────── jobs
 class Jobs:
-    """A single-worker render queue. One render at a time keeps the Mac responsive and ffmpeg fast."""
+    """A single-worker render queue. One render at a time keeps the Mac responsive and ffmpeg fast.
 
-    def __init__(self, root):
+    Reliability: a job interrupted by a crash or restart goes back in the queue (once); a render that writes nothing
+    for STALL_MIN minutes is stopped and retried (once); a render waits for memory before it starts and runs in a
+    lighter mode (no RIFE, no subject layer) when the Mac is short of it."""
+    MAX_ATTEMPTS = 2
+    STALL_MIN = float(os.environ.get("STUDIO_STALL_MIN", "20"))
+    MEM_WAIT_GB, MEM_LOW_GB, MEM_WAIT_S = 1.0, 2.0, 180
+
+    def __init__(self, root, worker=True):
         self.root = root
         self.dir = os.path.join(root, ".studio", "jobs")
         os.makedirs(self.dir, exist_ok=True)
@@ -152,6 +159,10 @@ class Jobs:
         self.proc = None
         self.on_done = None
         self.before = None                                    # before(job, log): e.g. fetch footage from Google Drive
+        self.log = obs.JsonLog(root, "staging" if not worker else "server")
+        self.thread = None
+        if not worker:                                        # staging: jobs it accepts are run by the live worker
+            return
         self._lockf = open(os.path.join(self.dir, ".worker.lock"), "w")
         try:                                              # exactly one render worker per install
             import fcntl
@@ -160,11 +171,17 @@ class Jobs:
             pass
         except OSError:
             raise RuntimeError("another studio dashboard is already running renders for this folder")
-        for j in self.all():                              # a restart interrupts whatever was running
+        for j in self.all():                              # a restart interrupts whatever was running: try it again, once
             if j["state"] == "running":
-                j.update(state="interrupted", ended=_now())
+                if j.get("attempt", 1) < self.MAX_ATTEMPTS:
+                    j.update(state="queued", attempt=j.get("attempt", 1) + 1, note="started again after a restart")
+                    obs.M.inc("studio_jobs_requeued_total", {"why": "restart"})
+                    self.log.write("warn", "job requeued", job=j["id"], why="restart", attempt=j["attempt"])
+                else:
+                    j.update(state="interrupted", ended=_now(), error="interrupted twice by a restart: start it again when ready")
                 self.save(j)
-        threading.Thread(target=self._worker, daemon=True).start()
+        self.thread = threading.Thread(target=self._worker, daemon=True, name="render-worker")
+        self.thread.start()
 
     def path(self, jid, name="job.json"):
         return os.path.join(self.dir, jid, name)
@@ -253,7 +270,10 @@ class Jobs:
         from . import gemini
         if (j.get("meta") or {}).get("customer") and not gemini.settings(self.root)["customers"]:
             env["STUDIO_AI"] = "local"                    # customers' footage stays off the free tier
-        j.update(state="running", started=_now())
+        mem = self._wait_for_memory(j)
+        if mem is not None and mem < self.MEM_LOW_GB:
+            env["STUDIO_LOWMEM"] = "1"                    # the render skips RIFE and the subject layer
+        j.update(state="running", started=_now(), mem_gb=round(mem, 2) if mem is not None else None)
         self.save(j)
         with open(self.path(jid, "output.log"), "w", encoding="utf-8") as out:
             if self.before:
@@ -274,7 +294,7 @@ class Jobs:
                 self.proc = subprocess.Popen([sys.executable, "-m", "vstudio", *j["argv"]], cwd=self.root, env=env,
                                              stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
                                              start_new_session=True)
-                code = self.proc.wait()
+                code = self._wait(jid, out)
             except OSError as e:
                 out.write(f"could not start: {e}\n")
                 code = -1
@@ -283,11 +303,24 @@ class Jobs:
         r = _read_json(res, {}) or {}
         j.update(ended=_now(), code=code, result=r)
         j["state"] = "cancelled" if j.get("cancel") else ("done" if code == 0 or r.get("ok") else "failed")
+        if j.get("stalled") and not j.get("cancel"):
+            j["error"] = f"stalled: no progress for {self.STALL_MIN:g} min, stopped"
+            if j.get("attempt", 1) < self.MAX_ATTEMPTS:           # one more go: renders resume from their caches
+                self.save(j)
+                self._observe(j)
+                retry = {k: v for k, v in j.items() if k in ("kind", "brand", "argv", "title", "meta")}
+                n = self.submit(retry["kind"], retry["brand"], retry["argv"], retry["title"], retry.get("meta"))
+                n.update(attempt=j.get("attempt", 1) + 1, note=f"retry of {jid} (it stalled)")
+                self.save(n)
+                obs.M.inc("studio_jobs_requeued_total", {"why": "stall"})
+                self.log.write("warn", "job requeued", job=jid, retry=n["id"], why="stall")
+                return
         if j["state"] == "failed":
             lines = [l.strip() for l in self.tail(jid, 40).splitlines() if l.strip()]
             key = [l for l in lines if l.startswith(("✖", "Traceback", "⚠")) or "Error" in l]
             j["error"] = (key or lines or [f"exit {code}"])[-1][:300]
         self.save(j)
+        self._observe(j)
         try:
             from .util import notify
             notify(f"studio · {j['brand']}", f"{j['title']} — {j['state']}")
@@ -297,6 +330,69 @@ class Jobs:
             try:
                 self.on_done(j)                                 # phone notifications
             except Exception:                                    # noqa: BLE001 — never take the queue down
+                pass
+
+    def _wait(self, jid, out):
+        """Wait for the render; stop it if neither its log nor its progress has moved for STALL_MIN minutes."""
+        watch = [self.path(jid, "output.log"), self.path(jid, "progress.jsonl")]
+        poll = max(0.2, min(10.0, self.STALL_MIN * 60 / 6))
+        while True:
+            try:
+                return self.proc.wait(timeout=poll)
+            except subprocess.TimeoutExpired:
+                pass
+            last = max([os.path.getmtime(p) for p in watch if os.path.exists(p)] or [time.time()])
+            if time.time() - last > self.STALL_MIN * 60:
+                j = self.get(jid) or {}
+                j["stalled"] = True
+                self.save(j)
+                out.write(f"\n✖ no progress for {self.STALL_MIN:g} min: stopping this render\n")
+                out.flush()
+                try:
+                    os.killpg(self.proc.pid, signal.SIGTERM)
+                    return self.proc.wait(timeout=20)
+                except (ProcessLookupError, PermissionError, subprocess.TimeoutExpired):
+                    try:
+                        os.killpg(self.proc.pid, signal.SIGKILL)
+                    except (ProcessLookupError, PermissionError):
+                        pass
+                    return self.proc.wait()
+
+    def _wait_for_memory(self, j):
+        """Hold a job back (up to MEM_WAIT_S) while the Mac has less than MEM_WAIT_GB to spare; returns what's free."""
+        mem = obs.mem_available_gb()
+        if mem is None or mem >= self.MEM_WAIT_GB:
+            return mem
+        self.log.write("warn", "waiting for memory", job=j["id"], free_gb=round(mem, 2))
+        end = time.time() + self.MEM_WAIT_S
+        while time.time() < end:
+            time.sleep(10)
+            mem = obs.mem_available_gb()
+            if mem is None or mem >= self.MEM_WAIT_GB:
+                break
+        return mem
+
+    def worker_alive(self):
+        return STAGING or bool(self.thread and self.thread.is_alive())
+
+    def events(self, jid):
+        out, p = [], self.path(jid, "progress.jsonl")
+        if os.path.exists(p):
+            with open(p, encoding="utf-8") as f:
+                for line in f:
+                    try:
+                        out.append(json.loads(line))
+                    except ValueError:
+                        pass
+        return out
+
+    def _observe(self, j):
+        """Metrics, a log line and trace.json (Chrome trace format) for a finished job."""
+        tr = obs.record_job(j, self.events(j["id"]), self.log)
+        if tr:
+            try:
+                _write_json(self.path(j["id"], "trace.json"), tr)
+            except OSError:
                 pass
 
     def tail(self, jid, n=60):
@@ -341,11 +437,13 @@ class Studio:
     def __init__(self, root, inbox=None, libraries=()):
         self.root = root
         self.inbox = os.path.abspath(os.path.expanduser(inbox or "~/Movies/studio-inbox"))
-        self.jobs = Jobs(root)
+        self.jobs = Jobs(root, worker=not STAGING)
         self.jobs.on_done = self._job_done
         self.jobs.before = self._job_before
         self.uploads = os.path.join(root, ".studio", "uploads")         # default; see storage.uploads_dir()
         self.libraries = library_roots(root, libraries)
+        if STAGING:                                            # housekeeping belongs to the live dashboard
+            return
         try:
             trash.purge(root, trash.KEEP_DAYS)                 # the trash empties itself after a month
         except OSError:
@@ -365,8 +463,16 @@ class Studio:
                 from . import backup
                 if backup.due(self.root):
                     backup.run(self.root)
+                rt = _read_json(os.path.join(self.root, ".studio", "restore-test.json"), {}) or {}
+                if backup.latest(self.root) and time.time() - float(rt.get("at") or 0) > 7 * 86400:
+                    res = backup.verify(self.root)               # weekly: prove the newest backup restores
+                    self.jobs.log.write("info" if res["ok"] else "error", "restore test", ok=res["ok"], detail=res["detail"])
+                    if not res["ok"]:
+                        from . import push
+                        admins = [n for n, u in auth.Auth(self.root).users().items() if u.get("admin")] + [LOCAL_OWNER["name"]]
+                        push.notify(self.root, admins, "⚠️ studio backup won't restore", "; ".join(res["detail"])[-150:], url="/#/system")
             except Exception:                                  # noqa: BLE001 — housekeeping never takes the dashboard down
-                pass
+                obs.M.inc("studio_errors_total", {"where": "maintenance"})
             time.sleep(24 * 3600)
 
     def _job_before(self, j, say):
@@ -647,7 +753,7 @@ class Studio:
             t = float(raw_plan.get("src_in") or 0) + (mid - sh["start"]) * float(raw_plan.get("slow") or 1)
             vf = f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}"
         import hashlib
-        key = hashlib.sha1(f"{os.path.realpath(src)}|{os.path.getmtime(src)}|{t:.3f}|{vf}".encode()).hexdigest()[:16]
+        key = hashlib.sha1(f"{os.path.realpath(src)}|{os.path.getmtime(src)}|{t:.3f}|{vf}".encode(), usedforsecurity=False).hexdigest()[:16]
         out = os.path.join(self.root, ".studio", "compare", key + ".jpg")
         if not os.path.exists(out):
             os.makedirs(os.path.dirname(out), exist_ok=True)
@@ -1168,7 +1274,33 @@ class Studio:
         cache = os.path.join(self.root, ".cache")
         sys_["cache_gb"] = round(sum(os.path.getsize(os.path.join(dp, f)) for dp, _, fs in os.walk(cache) for f in fs) / 1e9, 2) \
             if deep and os.path.isdir(cache) else None
+        sys_["ops"] = self.ops()
         return sys_
+
+    def ops(self):
+        """The live service at a glance: readiness, watchdog, traffic and errors, memory, backups."""
+        ok, checks = obs.readiness(self.root, self.jobs.worker_alive())
+        wd = _read_json(os.path.join(self.root, ".studio", "watchdog.json"), {}) or {}
+        reqs = errs = 0
+        for (name, labels), v in list(obs.M.counters.items()):
+            if name == "studio_http_requests_total":
+                reqs += v
+                if dict(labels).get("code", "").startswith("5"):
+                    errs += v
+        recent = [{"ts": r.get("ts"), "msg": r.get("error") or r.get("msg"), "rid": r.get("rid"), "route": r.get("route")}
+                  for r in self.jobs.log.tail(400) if r.get("level") == "error"][-5:]
+        bk = _read_json(os.path.join(self.root, ".studio", "backup.json"), {}) or {}
+        rt = _read_json(os.path.join(self.root, ".studio", "restore-test.json"), {}) or {}
+        mem = obs.mem_available_gb()
+        try:
+            rel = deploy.status(self.root)
+        except Exception:                                      # noqa: BLE001 — not a git clone, say
+            rel = {}
+        return {"release": rel, "staging": STAGING,
+                "ready": ok, "checks": checks, "uptime_s": int(time.time() - obs.START), "requests": int(reqs), "errors_5xx": int(errs),
+                "watchdog": {k: wd[k] for k in ("local", "public") if isinstance(wd.get(k), dict) and wd[k].get("last")}, "watchdog_checked": wd.get("checked"),
+                "recent_errors": recent, "memory_gb": round(mem, 2) if mem is not None else None,
+                "backup_last": bk.get("last"), "restore_test": rt, "log": self.jobs.log.path}
 
     def run_cli(self, *args, timeout=120):
         env = dict(os.environ, STUDIO_PLAIN="1", PYTHONPATH=self.root, STUDIO_ROOT=self.root)
@@ -1178,6 +1310,7 @@ class Studio:
 
 
 # ───────────────────────────────────────────────────────── http
+STAGING = os.environ.get("STUDIO_STAGING") == "1"           # a release candidate (studio deploy): serves, never renders or tidies
 LOOPBACK = ("127.0.0.1", "::1", "::ffff:127.0.0.1")
 LOCAL_OWNER = {"name": "this mac", "admin": True, "local": True}
 
@@ -1196,10 +1329,34 @@ class Handler(BaseHTTPRequestHandler):
     lan = False                  # bound beyond this Mac: any Host header, and a login on every request
     require_login = False        # also set by --login for a localhost-only dashboard
     auth = None                  # auth.Auth: accounts + sessions
+    csp = "report"               # security.csp_mode(): enforce · report · off
+    limiter = security.RateLimiter()
 
-    def log_message(self, fmt, *a):                           # quiet; errors still surface in responses
+    def log_message(self, fmt, *a):                           # quiet: requests go to .studio/logs/server.jsonl
         if os.environ.get("STUDIO_HTTP_LOG"):
             sys.stderr.write("%s %s\n" % (self.address_string(), fmt % a))
+
+    def send_response(self, code, message=None):
+        self._code, self._html = code, False
+        super().send_response(code, message)
+
+    def send_header(self, key, value):
+        if key.lower() == "content-type" and str(value).startswith("text/html"):
+            self._html = True
+        super().send_header(key, value)
+
+    def end_headers(self):                                    # every response: its request id + the security headers
+        if getattr(self, "_rid", None):
+            self.send_header("X-Request-Id", self._rid)
+        if getattr(self, "_set_channel", None):                 # sorted into canary/stable just now: stay there
+            self.send_header("Set-Cookie", self._set_channel)
+            self._set_channel = None
+        for k, v in self._security_headers():
+            self.send_header(k, v)
+        super().end_headers()
+
+    def _security_headers(self):
+        return security.headers(self.headers, self.csp, html=getattr(self, "_html", False))
 
     # helpers
     def _host_ok(self):
@@ -1237,7 +1394,7 @@ class Handler(BaseHTTPRequestHandler):
         return c[auth.COOKIE].value if auth.COOKIE in c else None
 
     def _cookie(self, token, max_age):
-        secure = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""
+        secure = "; Secure" if security.is_https(self.headers) else ""
         return {"Set-Cookie": f"{auth.COOKIE}={token}; HttpOnly; SameSite=Lax; Path=/; Max-Age={max_age}{secure}"}
 
     def _send(self, code, body=b"", ctype="application/json", headers=None):
@@ -1249,9 +1406,6 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype + ("; charset=utf-8" if ctype.startswith(("text/", "application/json")) else ""))
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("X-Frame-Options", "DENY")
-        self.send_header("Referrer-Policy", "same-origin")
         for k, v in (headers or {}).items():
             self.send_header(k, v)
         self.end_headers()
@@ -1286,7 +1440,76 @@ class Handler(BaseHTTPRequestHandler):
     def do_PUT(self):
         self._dispatch("PUT")
 
+    QUIET = ("/api/state", "/api/jobs/:id", "/jobframe/…", "/thumb/…", "/files/…", "/clip/…", "/preview/…")
+
     def _dispatch(self, method):
+        self._t0, self._code, self._rid, self.user = time.time(), None, obs.request_id(self.headers), None
+        u = urlparse(self.path)
+        parts = [unquote(p) for p in u.path.strip("/").split("/") if p]
+        route = obs.route_template(parts)
+        try:
+            if method == "GET" and self._ops(parts):
+                return
+            if parts == ["canary"] and method == "GET":
+                return self._canary_switch()
+            if not STAGING and self.studio and route not in ("/healthz", "/readyz", "/metrics"):
+                can = deploy.canary(self.studio.root)
+                if can:
+                    try:
+                        c = SimpleCookie(self.headers.get("Cookie") or "")
+                        mine = c[deploy.COOKIE].value if deploy.COOKIE in c else None
+                    except Exception:                          # noqa: BLE001
+                        mine = None
+                    ch, self._set_channel = deploy.channel_for(self.headers, mine, can)
+                    if ch == "canary":
+                        obs.M.inc("studio_canary_requests_total", {"method": method})
+                        if deploy.proxy(self, can["port"], method):
+                            return
+                        self._set_channel = None              # canary unreachable: this one is served by stable
+            self._dispatch_app(method)
+        finally:
+            dt, code = time.time() - self._t0, self._code or 0
+            obs.M.inc("studio_http_requests_total", {"method": method, "route": route, "code": str(code)})
+            obs.M.observe("studio_http_request_duration_seconds", dt, {"route": route})
+            if route not in ("/healthz", "/readyz", "/metrics") and (code >= 400 or method != "GET" or route not in self.QUIET):
+                who = (getattr(self, "user", None) or {}).get("name")
+                self.studio and self.studio.jobs.log.write(
+                    "error" if code >= 500 else "warn" if code >= 400 else "info", "request", rid=self._rid, method=method,
+                    route=route, code=code, ms=round(dt * 1000, 1), user=who, ip=self._ip())
+
+    def _canary_switch(self):
+        """/canary?on=1 puts an admin's browser on the release candidate; /canary?on=0 back on stable."""
+        u = (self.auth.session(self._token()) if self.auth else None) or (LOCAL_OWNER if self._local() else None)
+        if not u or not u.get("admin"):
+            return self._err(403, "only an admin can try the canary")
+        on = (parse_qs(urlparse(self.path).query).get("on") or ["1"])[-1] == "1"
+        can = deploy.canary(self.studio.root) if self.studio else {}
+        v = "canary" if on and can else "stable"
+        return self._send(303, b"", "text/plain", {"Location": "/#/system",
+                          "Set-Cookie": f"{deploy.COOKIE}={v}; Path=/; Max-Age=86400; SameSite=Lax; HttpOnly"})
+
+    def _ops(self, parts):
+        """/healthz, /readyz and /metrics: no login, no host check, and nothing private in them."""
+        if parts == ["healthz"]:
+            self._send(200, obs.liveness())
+            return True
+        if parts == ["readyz"]:
+            S = self.studio
+            ok, checks = obs.readiness(S.root, S.jobs.worker_alive()) if S else (False, {"studio": {"ok": False}})
+            self._send(200 if ok else 503, {"ok": ok, "checks": checks, "version": __version__})
+            return True
+        if parts == ["metrics"]:
+            tok = metrics_token(self.studio.root) if self.studio else ""
+            given = (self.headers.get("Authorization") or "").removeprefix("Bearer ").strip()
+            import hmac
+            if not (self._local() or (tok and given and hmac.compare_digest(tok, given))):
+                self._err(404, "not found")                    # don't advertise it to the internet
+                return True
+            self._send(200, obs.M.render(), "text/plain; version=0.0.4")
+            return True
+        return False
+
+    def _dispatch_app(self, method):
         if not self._host_ok():
             return self._err(421, "studio only answers on localhost")
         u = urlparse(self.path)
@@ -1294,6 +1517,22 @@ class Handler(BaseHTTPRequestHandler):
         q = {k: v[-1] for k, v in parse_qs(u.query).items()}
         if method == "POST" and parts == ["api", "stripe", "webhook"]:   # from Stripe: checked by its signature instead
             return self._stripe_webhook()
+        cls = security.classify(method, parts)
+        if cls and not self._local():                           # per visitor; people at this Mac are never limited
+            ok, wait = self.limiter.take(self._ip(), cls)
+            if not ok:
+                obs.M.inc("studio_rate_limited_total", {"class": cls})
+                return self._send(429, {"error": f"too many requests — try again in {wait} s"}, headers={"Retry-After": str(wait)})
+        if method == "POST" and parts == ["api", "csp-report"]:          # the browser's report: logged, nothing else
+            n = min(int(self.headers.get("Content-Length") or 0), 16_000)
+            try:
+                rep_ = json.loads(self.rfile.read(n) or b"{}").get("csp-report") or {}
+            except ValueError:
+                rep_ = {}
+            if self.studio:
+                self.studio.jobs.log.write("warn", "csp violation", rid=self._rid, directive=rep_.get("violated-directive"),
+                                           blocked=str(rep_.get("blocked-uri", ""))[:200], page=str(rep_.get("document-uri", ""))[:200])
+            return self._send(204)
         if method != "GET" and not self._guard_write():
             return
         try:
@@ -1324,7 +1563,12 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             return
         except Exception as e:                                   # noqa: BLE001 — never kill the server
-            return self._err(500, f"{type(e).__name__}: {e}")
+            import traceback
+            obs.M.inc("studio_errors_total", {"where": "request"})
+            if self.studio:
+                self.studio.jobs.log.write("error", "unhandled", rid=self._rid, error=f"{type(e).__name__}: {e}",
+                                           trace=traceback.format_exc()[-2000:])
+            return self._err(500, f"{type(e).__name__}: {e} (request {self._rid})")
 
     def _see(self, brand):
         workspace.check(self.studio.root, self.user, brand)
@@ -1892,6 +2136,14 @@ class Handler(BaseHTTPRequestHandler):
                                     "for": v["for"] if k in ok else v["for"] + " · needs the subject model: ./install.sh --vfx"}
                                 for k, v in caplooks.LOOKS.items()}
                 return self._send(200, out)
+            if a[:1] == ["jobs"] and len(a) == 3 and a[2] == "trace":
+                if workspace.is_customer(self.user):
+                    raise PermissionError("that isn't available on your account")
+                p = S.jobs.path(a[1], "trace.json") if S.jobs.get(a[1]) else ""
+                if not p or not os.path.exists(p):
+                    raise KeyError(a[1])
+                with open(p, "rb") as f:
+                    return self._send(200, f.read(), "application/json", {"Content-Disposition": f'attachment; filename="trace-{a[1]}.json"'})
             if a[:1] == ["jobs"] and len(a) == 2:
                 j = S.jobs.get(a[1])
                 if not j:
@@ -2339,6 +2591,7 @@ def serve(root, port=7860, inbox=None, open_browser=True, libraries=(), lan=Fals
     # --tunnel: still bound to this Mac only, but reached through Cloudflare by any address, so sign-in is required
     Handler.lan, Handler.require_login = bool(lan or tunnel), bool(lan or login or tunnel)
     Handler.auth = auth.Auth(root)
+    Handler.csp = security.csp_mode(root)
     if tunnel and not Handler.auth.has_users():
         ui.error("a live link needs an account first (it's reachable from the internet): ./studio users add <name> --admin")
         return 1
@@ -2368,6 +2621,8 @@ def serve(root, port=7860, inbox=None, open_browser=True, libraries=(), lan=Fals
         ui.error(str(e))
         return 1
     httpd.daemon_threads = True
+    install_collectors(root, Handler.studio, lambda: tunnel_proc)
+    Handler.studio.jobs.log.write("info", "started", version=__version__, port=port, pid=os.getpid(), tunnel=bool(tunnel))
     ui.banner("dashboard", url)
     if lan:
         for a in lan_addresses(port):
@@ -2430,6 +2685,58 @@ def serve(root, port=7860, inbox=None, open_browser=True, libraries=(), lan=Fals
         if tunnel_proc:
             tunnel_proc.stop()                                 # the link stops with the dashboard
     return 0
+
+
+def metrics_token(root):
+    """A bearer token that lets something off this Mac scrape /metrics: env STUDIO_METRICS_TOKEN or studio.toml
+    [metrics] token. Without one, /metrics only answers on this Mac."""
+    t = os.environ.get("STUDIO_METRICS_TOKEN", "")
+    if t:
+        return t
+    try:
+        import tomllib
+        with open(os.path.join(root, "studio.toml"), "rb") as f:
+            return str((tomllib.load(f).get("metrics") or {}).get("token", ""))
+    except (OSError, ValueError, ImportError):
+        return ""
+
+
+def install_collectors(root, studio, tunnel_ref=lambda: None):
+    """Gauges read at scrape time: queue, disk, memory, tunnel, backups, watchdog, version, uptime."""
+    def collect():
+        out = [("studio_build_info", {"version": __version__}, 1, "Running version"),
+               ("studio_uptime_seconds", {}, time.time() - obs.START, "Seconds since the dashboard started")]
+        jobs = studio.jobs.all()
+        for st in ("queued", "running", "preparing"):
+            out.append(("studio_jobs", {"state": st}, sum(1 for j in jobs if j["state"] == st), "Jobs by state"))
+        out.append(("studio_worker_up", {}, int(studio.jobs.worker_alive()), "1 while the render worker thread is alive"))
+        try:
+            out.append(("studio_disk_free_bytes", {}, shutil.disk_usage(root).free, "Free disk space"))
+        except OSError:
+            pass
+        mem = obs.mem_available_gb()
+        if mem is not None:
+            out.append(("studio_memory_available_bytes", {}, mem * 1e9, "Memory available to new processes"))
+        tp = tunnel_ref()
+        if tp is not None:
+            alive = bool(getattr(tp, "proc", None)) and tp.proc.poll() is None
+            out += [("studio_tunnel_up", {}, int(alive), "1 while cloudflared is running"),
+                    ("studio_tunnel_restarts", {}, getattr(tp, "restarts", 0), "cloudflared restarts")]
+        try:
+            from . import backup
+            d = backup.folder(root)
+            zs = [os.path.join(d, f) for f in os.listdir(d) if f.endswith(".zip")] if os.path.isdir(d) else []
+            if zs:
+                out.append(("studio_backup_age_seconds", {}, time.time() - max(os.path.getmtime(z) for z in zs),
+                            "Seconds since the newest backup"))
+        except Exception:                                       # noqa: BLE001
+            pass
+        wd = _read_json(os.path.join(root, ".studio", "watchdog.json"), {}) or {}
+        for t in ("local", "public"):
+            if isinstance(wd.get(t), dict) and wd[t].get("last"):
+                out.append(("studio_watchdog_up", {"target": t}, int(bool(wd[t].get("up"))), "Watchdog view of each target"))
+        return out
+    obs.M.collectors[:] = [collect]
 
 
 def argv_preview(job):

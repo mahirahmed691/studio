@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.34.0 — production-ready
+
+**Observability**
+- `/healthz` (alive, version, uptime) and `/readyz` (disk, ffmpeg, writable folder, render worker) answer without a login; `/metrics` serves Prometheus text on this Mac, or anywhere with `[metrics] token`.
+- Metrics: request count and latency by route template, 5xx, renders by outcome, render duration, time per render stage, queue, disk, memory, tunnel, backup age, rate-limit refusals, requeues, the watchdog's view.
+- Every response carries an `X-Request-Id` (Cloudflare's ray id when it came through the tunnel), shown on error messages and logged with each request to `.studio/logs/server.jsonl` (JSON lines, rotating). Unhandled errors log their stack trace.
+- Every finished job writes `trace.json` (Chrome trace format): History → **trace**, open in Perfetto.
+- `studio watchdog [--install]`: checks this Mac and the public address every minute; after two failures it pushes an alert to the admins' phones and restarts the service once, then sends an all-clear with how long it was out.
+- System → **Live service**: readiness, the watchdog, traffic and errors with request IDs, memory, backups and restore tests, the live release and canary.
+
+**Safe releases**
+- `studio deploy`: stage (a worktree of the new commit, its smoke tests, a staging dashboard on :7870 that shares your data but never renders or tidies) → canary (the live dashboard forwards admins who opt in at `/canary?on=1`, plus `--percent` of visitors; aborts on >2% errors or lost readiness during `--soak`) → prod (waits for a running render, switches the code, restarts, must be ready on the new version within 90 s and stay under 2% errors for 2 min, or it rolls back automatically and pushes an alert). `--status`, `--rollback`, `--abort`. Restart command configurable for Linux (`[deploy] restart`).
+
+**Security**
+- CSP (a safe core enforced; the full policy report-only with violations logged, `[security] csp = "enforce"` to switch), HSTS over HTTPS, a strict referrer policy, Permissions-Policy, COOP/CORP, on every response.
+- Per-visitor token-bucket rate limits (sign-in 10/min, uploads 40/min, writes 120/min, reads 600/min); people on this Mac are never limited; 429 with Retry-After.
+- Sessions end after 7 days unused (30 days at most); session cookies are Secure behind the tunnel.
+- CI: gitleaks across the whole history, pip-audit, bandit (high severity), and health/metrics/CSP checks in the dashboard smoke test. Cache-key hashes are marked non-security.
+
+**Reliability**
+- A render interrupted by a restart or crash is queued again (once); a render that writes nothing for 20 minutes (`STUDIO_STALL_MIN`) is stopped and retried (once).
+- Renders wait up to 3 minutes for 1 GB of free memory, and run without RIFE and the subject layer when under 2 GB.
+- `studio backup --test` restores the newest backup into a scratch folder and loads every account, brand and JSON file; it runs weekly on its own and pushes an alert if a backup won't restore.
+
+See **RUNBOOK.md** for day-to-day operation and incident steps.
+
 ## 1.33.0
 
 - **A friendlier History in Activity.** One tidy timeline grouped by day (today · yesterday · earlier this week · older), with All / ✓ done / ✖ failed filters (counted, remembered) and "show more" instead of a hard cap of 15.

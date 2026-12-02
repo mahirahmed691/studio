@@ -34,8 +34,30 @@ jobs:
           PY
           node --check /tmp/dash.js
 
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }                          # every commit, not just the tip: a secret removed later is still leaked
+      - name: secret scan (gitleaks)
+        run: |
+          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz | tar xz gitleaks
+          ./gitleaks git --redact --no-banner --exit-code 1 .
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.12" }
+      - name: dependency vulnerabilities (pip-audit)
+        run: |
+          python -m pip install -q pip-audit
+          python -m pip install -q -e ".[vfx]"
+          pip-audit --progress-spinner off --skip-editable
+      - name: risky code patterns (bandit, high severity)
+        run: |
+          python -m pip install -q bandit
+          bandit -q -r vstudio -lll -iii
+
   test:
-    needs: lint
+    needs: [lint, security]
     strategy:
       fail-fast: false
       matrix:
@@ -85,6 +107,11 @@ jobs:
           curl -fs 127.0.0.1:7899/ | grep -q 'id="collapse"'
           curl -fs 127.0.0.1:7899/api/brands/example | python -c "import json,sys; assert json.load(sys.stdin)['groups']"
           test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example' 127.0.0.1:7899/api/state)" = 421
+          curl -fs 127.0.0.1:7899/healthz | grep -q '"ok": true'
+          curl -fs 127.0.0.1:7899/readyz >/dev/null
+          curl -fs 127.0.0.1:7899/metrics | grep -q '^studio_build_info'
+          curl -sI 127.0.0.1:7899/ | grep -qi '^content-security-policy'
+          curl -sI 127.0.0.1:7899/ | grep -qi '^x-request-id'
           kill $pid
       - name: CLI smoke
         env: { STUDIO_PLAIN: "1" }

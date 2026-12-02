@@ -27,6 +27,7 @@ NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{1,31}$")
 EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]+\.[a-z]{2,}$")
 MIN_PASSWORD = 10
 SESSION_DAYS = 30
+IDLE_DAYS = 7                                                 # unused this long: signed out, even inside the 30 days
 MAX_FAILS, WINDOW, LOCKOUT = 5, 15 * 60, 15 * 60
 SCRYPT = {"n": 2 ** 14, "r": 8, "p": 1}                       # ~16 MB, ~50 ms: slow for guessing, fine for logging in
 COOKIE = "studio_session"
@@ -326,9 +327,17 @@ class Auth:
         """The signed-in user {name, admin} for a cookie token, or None."""
         if not token or len(token) > 100:
             return None
-        s = self._load(self.sessions_path).get(hashlib.sha256(token.encode()).hexdigest())
-        if not s or s.get("expires", 0) < time.time():
+        h = hashlib.sha256(token.encode()).hexdigest()
+        s = self._load(self.sessions_path).get(h)
+        now = time.time()
+        if not s or s.get("expires", 0) < now or now - s.get("seen", s.get("created", now)) > IDLE_DAYS * 86400:
             return None
+        if now - s.get("seen", 0) > 600:                         # note activity, at most every 10 min (one small write)
+            with self.lock:
+                ss = self._load(self.sessions_path)
+                if h in ss:
+                    ss[h]["seen"] = now
+                    self._save(self.sessions_path, ss)
         u = self.users().get(s["user"])
         if not u:
             return None

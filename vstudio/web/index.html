@@ -530,6 +530,11 @@ body:not(.customer) .cust-only{display:none!important}
   .hthumb{width:36px;height:50px}.hact{grid-column:3;flex-wrap:wrap}.hmeta .hraw{display:none}
   .hhead{flex-wrap:wrap}
 }
+.ops .orow{display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:13px}.ops .otags{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.odot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;vertical-align:1px}.odot.up{background:var(--ok);box-shadow:0 0 0 3px #3ddc8422}
+.odot.down{background:var(--bad);animation:pulse 1.4s infinite}.owd{margin-left:10px}.ops b.bad{color:var(--bad)}
+.orel{margin-top:10px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}.orel>div{flex-basis:100%}
+.oerr{font:11.5px var(--mono);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 </style>
 </head>
 <body>
@@ -1225,7 +1230,8 @@ function histRow(j) {
     <div class="hact">${href ? `<a class="btn sm" href="${href}">Open</a>` : ""}
       ${ok && runId && draft ? `<button class="btn sm gold" onclick="makeFinal('${esc(j.brand)}','${esc(runId)}')">Make final</button>` : ""}
       ${!ok ? `<button class="btn sm ${failed ? "gold" : ""}" onclick="retryJob('${j.id}')">Retry</button>` : ""}
-      <button class="btn sm ghost" onclick="showLog('${j.id}')" title="Show the log">log</button></div>
+      <button class="btn sm ghost" onclick="showLog('${j.id}')" title="Show the log">log</button>
+      ${ME.role !== "customer" && j.started ? `<a class="btn sm ghost" href="/api/jobs/${j.id}/trace" title="Where the time went: open in ui.perfetto.dev">trace</a>` : ""}</div>
     <pre class="log" id="log-${j.id}" hidden></pre></div>`;
 }
 function histView(past) {
@@ -1670,6 +1676,35 @@ async function brands(name) {
 }
 
 // ───────────────────────────────────── system
+// the live service: is it ready, does the watchdog see it, how's traffic, what broke lately
+function opsCard(o) {
+  if (!o) return "";
+  const since = t => t ? ago(t) : "never";
+  const wd = o.watchdog || {}, names = {local: "this Mac", public: "public address"};
+  const dot = up => `<span class="odot ${up ? "up" : "down"}"></span>`;
+  return `<div class="card ops"><h2>Live service</h2>
+    <div class="orow"><span>${dot(o.ready)} ${o.ready ? "ready" : "not ready"}</span><span class="faint">up ${dur(o.uptime_s)}</span>
+      <span class="faint">${o.requests} requests · <b class="${o.errors_5xx ? "bad" : ""}">${o.errors_5xx} errors</b></span></div>
+    <div class="otags">${Object.entries(o.checks || {}).map(([k, c]) => `<span class="chip ${c.ok ? "ok" : "bad"}">${c.ok ? "✓" : "✖"} ${esc(k)}</span>`).join("")}</div>
+    <div class="small" style="margin-top:10px"><b>Watchdog</b> ${Object.keys(wd).length ? Object.entries(wd).map(([k, v]) =>
+        `<span class="owd">${dot(v.up)} ${names[k] || k}${v.up ? "" : ` · down ${since(v.since)}`}</span>`).join("") + `<span class="faint"> · checked ${since(o.watchdog_checked)}</span>`
+      : `<span class="faint">not running — <code>./studio watchdog --install</code> alerts your phone if the site goes down</span>`}</div>
+    <div class="small" style="margin-top:6px"><b>Backups</b> <span class="faint">last ${since(o.backup_last)}${o.restore_test && o.restore_test.at ? ` · restore test ${o.restore_test.ok ? "passed" : "FAILED"} ${since(o.restore_test.at)}` : " · no restore test yet"}</span>
+      ${o.memory_gb != null ? ` · <b>Memory</b> <span class="faint">${o.memory_gb} GB free</span>` : ""}</div>
+    ${o.recent_errors.length ? `<div class="small" style="margin-top:10px"><b>Recent errors</b>${o.recent_errors.map(e =>
+        `<div class="oerr"><span class="faint">${esc((e.ts || "").slice(5, 16).replace("T", " "))}</span> ${esc(String(e.msg || "").slice(0, 110))} <span class="faint">#${esc(e.rid || "")}</span></div>`).join("")}</div>` : ""}
+    ${releaseRow(o)}
+    <div class="small faint" style="margin-top:10px">$ curl 127.0.0.1:7860/metrics · logs ${esc(o.log)}</div></div>`;
+}
+function releaseRow(o) {
+  const r = o.release || {}, lv = r.live || {}, c = r.canary;
+  return `<div class="small orel"><b>Release</b> <span class="chip ok">live v${esc(lv.version || "?")}</span> <span class="faint">${esc(String(lv.sha || "").slice(0, 8))}</span>
+    ${c ? `<span class="chip gold">canary v${esc(c.version)}${c.percent ? ` · ${c.percent}%` : ""}</span>
+      ${o.staging ? `<span class="faint">you're on it</span> <a class="btn sm ghost" href="/canary?on=0">back to stable</a>` : `<a class="btn sm" href="/canary?on=1">try the canary</a>`}`
+      : `<span class="faint">· no canary · ship with <code>./studio deploy</code></span>`}
+    ${(r.history || []).length ? `<div class="faint" style="margin-top:6px">${r.history.slice(-3).reverse().map(h =>
+      `${h.result === "live" ? "✓" : h.result === "rollback" ? "↩" : "✖"} v${esc(h.version || "?")} ${esc(h.result)} ${ago(h.at)}`).join(" · ")}</div>` : ""}</div>`;
+}
 async function system() {
   main.innerHTML = `<div class="top"><div><h1><span class="serif">System</span></h1><div class="sub">Everything studio depends on, in one place.</div></div></div><div class="muted">Checking…</div>`;
   let s; try { s = await api("/api/system?deep=1"); } catch (e) { main.innerHTML = esc(e.message); return; }
@@ -1690,6 +1725,7 @@ async function system() {
         ${chk(s.arabic && !s.arabic.error, `Arabic captions${s.arabic && s.arabic.font ? " · " + esc(s.arabic.font) + " · " + esc(s.arabic.shaping) : ""}`, s.arabic && s.arabic.error ? esc(s.arabic.error) : "", true)}
         ${chk(s.disk.free_gb >= 5, `${s.disk.free_gb} GB free disk`, "Under 5 GB: see Storage → Clean up", true)}
       </div></div>
+      ${opsCard(s.ops)}
       <div class="card" id="out" hidden><h2>Output</h2><pre class="log" id="outlog"></pre></div></div>
       <div class="grid">
         <div class="card"><h2>Storage</h2><div class="meter"><i style="width:${pct}%;background:${s.disk.free_gb < 5 ? "var(--bad)" : "var(--gold2)"}"></i></div>

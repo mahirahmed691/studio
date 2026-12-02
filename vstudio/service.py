@@ -40,7 +40,31 @@ def serve_plist(root, args, label=LABEL):
     }
 
 
-def install(root, args, label=LABEL):
+WATCHDOG = "com.studio.watchdog"
+
+
+def watchdog_plist(root, args, label=WATCHDOG):
+    """The uptime watchdog: its own login item, so it can still raise the alarm when the dashboard is down."""
+    return {
+        "Label": label,
+        "ProgramArguments": [os.path.join(root, "studio"), "watchdog", *args],
+        "WorkingDirectory": root, "RunAtLoad": True, "KeepAlive": True, "ThrottleInterval": 30,
+        "ProcessType": "Background",
+        "EnvironmentVariables": {"PATH": PATH_ENV, "STUDIO_PLAIN": "1", "PYTHONUNBUFFERED": "1"},
+        "StandardOutPath": log_path("watchdog"), "StandardErrorPath": log_path("watchdog"),
+    }
+
+
+def kickstart(label=LABEL):
+    """Restart a running login item now (launchd's own restart: no orphaned processes)."""
+    if platform.system() != "Darwin":
+        raise RuntimeError("restart needs launchd (macOS)")
+    r = subprocess.run(["launchctl", "kickstart", "-k", f"gui/{os.getuid()}/{label}"], capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError(r.stderr.strip() or f"launchctl kickstart exited {r.returncode}")
+
+
+def install(root, args, label=LABEL, plist=None):
     if platform.system() != "Darwin":
         raise SystemExit("--install sets up a macOS login item (launchd). On Linux, use a systemd --user service.")
     p = plist_path(label)
@@ -54,7 +78,7 @@ def install(root, args, label=LABEL):
             break
         time.sleep(0.25)
     with open(p, "wb") as f:
-        plistlib.dump(serve_plist(root, args, label), f)
+        plistlib.dump((plist or serve_plist)(root, args, label), f)
     lint = subprocess.run(["plutil", "-lint", p], capture_output=True, text=True)
     if lint.returncode != 0:
         raise SystemExit(f"the login item file is invalid: {lint.stdout.strip()}")

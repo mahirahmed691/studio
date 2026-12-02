@@ -89,6 +89,10 @@ def _brand(name, args=None):
             if k not in config.DEFAULTS or k in ("POST_DIR",):
                 die(f"--set: unknown or locked setting {k!r}")
             ov[k] = v
+        if os.environ.get("STUDIO_LOWMEM") == "1":              # the queue saw the Mac short of memory: lighter render
+            ov.setdefault("INTERPOLATE", "ffmpeg")
+            ov.setdefault("SUBJECT_LAYER", "off")
+            warn("low memory on this Mac: AI slow-mo and the subject layer are off for this render")
     try:
         b = load_brand(ROOT, name, ov)
     except ConfigError as e:
@@ -1081,8 +1085,111 @@ def cmd_taste(args):
                 + (f" · captions: {x['look']}" if x.get("look") else ""))
 
 
+def cmd_deploy(args):
+    """stage → canary → prod, health-gated, with automatic rollback. See vstudio/deploy.py."""
+    from . import deploy, push, service
+    from .auth import Auth
+    admins = [n for n, u in Auth(ROOT).users().items() if u.get("admin")] + ["this mac"]
+    def notify(t, b):
+        push.notify(ROOT, admins, t, b, url="/#/system")
+    from .llm import section
+    cmd = os.environ.get("STUDIO_RESTART_CMD") or section(ROOT, "deploy").get("restart", "")
+    def restart():
+        if cmd:                                             # e.g. systemctl --user restart studio (Linux)
+            r = subprocess.run(cmd, shell=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,   # nosec B602 — your own setting
+                               stderr=subprocess.DEVNULL, timeout=120)
+            if r.returncode != 0:
+                raise deploy.DeployError("prod", f"restart command exited {r.returncode}")
+            return
+        if not os.path.exists(service.plist_path()):
+            raise deploy.DeployError("prod", "the dashboard isn't running as a service: ./studio serve --tunnel --install")
+        service.kickstart(service.LABEL)
+    d = deploy.Deploy(ROOT, port=args.port, notify=notify, restart=restart)
+    if args.status:
+        st = deploy.status(ROOT)
+        lv = st["live"] or {}
+        ui.step("live", f"v{lv.get('version', '?')} · {str(lv.get('sha', ''))[:8]}")
+        if st.get("canary"):
+            c = st["canary"]
+            ui.step("canary", f"v{c['version']} · {c['sha'][:8]} · {c.get('percent', 0):g}% + admins who opt in")
+        if st.get("previous"):
+            ui.step("rollback to", st["previous"][:8])
+        for h in st["history"]:
+            ui.step(time.strftime("%d %b %H:%M", time.localtime(h["at"])), f"{h['result']:<10} v{h.get('version', '?')} {h.get('sha', '')[:8]}  {h.get('note', '')}")
+        return 0
+    if args.abort:
+        d.stop_staging()
+        ui.step("deploy", "canary dropped, staging stopped — everyone is on the live version")
+        return 0
+    if args.rollback:
+        try:
+            to = d.rollback()
+        except deploy.DeployError as e:
+            die(str(e))
+        deploy.history(ROOT, {"at": time.time(), "sha": to, "version": deploy._version_at(ROOT), "result": "rollback"})
+        return 0
+    ui.banner("deploy", "stage → canary → prod")
+    rel = {}
+    try:
+        rel = d.stage(args.ref, tests=not args.no_tests)
+        d.canary(rel, percent=args.percent, soak_min=args.soak)
+        d.promote(rel)
+    except deploy.DeployError as e:
+        d.stop_staging()                                    # whatever failed, everyone ends up on the live version
+        if e.stage in ("stage", "canary"):
+            notify("⚠️ studio deploy stopped", f"{e.stage}: {e}")
+        deploy.history(ROOT, {"at": time.time(), "sha": rel.get("sha", ""), "version": rel.get("version", ""),
+                              "result": f"failed:{e.stage}", "note": str(e)[:120]})
+        ui.error(f"{e.stage}: {e}" + ("".join(f"\n  {x}" for x in e.detail) if e.detail else ""))
+        return 1
+    deploy.history(ROOT, {"at": time.time(), "sha": rel["sha"], "version": rel["version"], "result": "live"})
+    notify("✅ studio deployed", f"v{rel['version']} is live.")
+    return 0
+
+
+def cmd_watchdog(args):
+    """Uptime watchdog: checks this Mac's dashboard (/readyz) and the public address (/healthz) every minute."""
+    from . import obs, push, service
+    from .auth import Auth
+    from .tunnel import configured
+    if args.install or args.uninstall:
+        if args.uninstall:
+            p = service.uninstall(service.WATCHDOG)
+            ui.step("watchdog", "removed" if p else "wasn't installed")
+            return 0
+        extra = ["--port", str(args.port), "--interval", str(args.interval)] + (["--public", args.public] if args.public else [])
+        p = service.install(ROOT, extra, service.WATCHDOG, plist=service.watchdog_plist)
+        ui.step("watchdog", f"installed · checks every {args.interval}s · alerts to admins' phones · log {service.log_path('watchdog')}")
+        return 0
+    public = args.public if args.public is not None else configured(ROOT)["hostname"]
+    admins = lambda: [n for n, u in Auth(ROOT).users().items() if u.get("admin")] + ["this mac"]   # noqa: E731
+    def alert(title, body):
+        n = push.notify(ROOT, admins(), title, body, url="/#/system")
+        ui.warn(f"{title} — {body} (pushed to {n} device(s))")
+    def restart():
+        if service.running(service.LABEL) or os.path.exists(service.plist_path()):
+            service.kickstart(service.LABEL)
+    wd = obs.Watchdog(ROOT, port=args.port, public=public or None, interval=args.interval, restart=restart, notify=alert)
+    if args.once:
+        st = wd.check()
+        for k, v in st.items():
+            if "last" in v:
+                ui.step(k, ("up" if v["up"] and not v["fails"] else f"failing ({v['fails']})") + f" · HTTP {v.get('code') or '—'}")
+        time.sleep(2)                                       # let a push leave before we exit
+        return 0 if all(v["up"] and not v["fails"] for v in st.values() if "last" in v) else 1
+    ui.banner("watchdog", f"127.0.0.1:{args.port}" + (f" + https://{public}" if public else "") + f" · every {args.interval}s")
+    wd.run()
+
+
 def cmd_backup(args):
     from . import backup
+    if args.test:
+        r = backup.verify(ROOT, os.path.abspath(os.path.expanduser(args.folder)) if args.folder.endswith(".zip") else None)
+        if r["ok"]:
+            ui.step("restore test", f"passed · {r['file']} · {r.get('files', 0)} files · {' · '.join(r['detail'])}")
+            return 0
+        ui.error(f"restore test FAILED ({r['file'] or 'no backup'}): {' · '.join(r['detail'])}")
+        return 1
     if args.restore:
         try:
             names = backup.restore(ROOT, os.path.abspath(os.path.expanduser(args.restore)), args.force)
@@ -1899,10 +2006,27 @@ def main(argv=None):
     ta = sub.add_parser("taste", help="what studio has learned about the edits you keep, per brand")
     ta.add_argument("brand", nargs="?")
     ta.add_argument("--reset", action="store_true", help="forget this brand's taste")
+    dp = sub.add_parser("deploy", help="release a new version: stage → canary → prod with health checks and automatic rollback")
+    dp.add_argument("ref", nargs="?", help="tag, branch or commit (default: the newest on your branch)")
+    dp.add_argument("--soak", type=float, default=10, help="minutes to watch the canary (default 10)")
+    dp.add_argument("--percent", type=float, default=0, help="also send this %% of visitors to the canary (default 0: admins opt in)")
+    dp.add_argument("--port", type=int, default=7860, help="the live dashboard's port")
+    dp.add_argument("--no-tests", action="store_true", help="skip the new version's smoke tests (not recommended)")
+    dp.add_argument("--status", action="store_true", help="what's live, on canary, and recent releases")
+    dp.add_argument("--rollback", action="store_true", help="back to the version before the last deploy")
+    dp.add_argument("--abort", action="store_true", help="drop the canary and stop staging")
+    wd = sub.add_parser("watchdog", help="uptime checks for the dashboard and its public address; pushes alerts and restarts it")
+    wd.add_argument("--once", action="store_true", help="check once and exit (exit 1 if anything is down)")
+    wd.add_argument("--port", type=int, default=7860)
+    wd.add_argument("--interval", type=int, default=60, help="seconds between checks (default 60)")
+    wd.add_argument("--public", default=None, help="public hostname to check (default: your tunnel's)")
+    wd.add_argument("--install", action="store_true", help="run it as a login item (macOS), next to the dashboard")
+    wd.add_argument("--uninstall", action="store_true")
     bk = sub.add_parser("backup", help="back up accounts, settings and brands to a folder (remembered; daily from the dashboard)")
     bk.add_argument("folder", nargs="?", default="")
     bk.add_argument("--restore", metavar="ZIP", help="put a backup back")
     bk.add_argument("--force", action="store_true", help="with --restore: replace files that exist")
+    bk.add_argument("--test", action="store_true", help="prove the newest backup (or the ZIP given) restores; exit 1 if not")
     su = sub.add_parser("setup", help="every optional piece: what it adds, its size, whether it fits — or install one")
     su.add_argument("name", nargs="?", choices=["voice", "vfx", "gemini", "vision", "sam", "gen", "gen5b"])
     cl = sub.add_parser("clean", help="free space: failed renders, temp files, cache over its cap (--all: finished drafts, old uploads too)")
@@ -1996,6 +2120,7 @@ def main(argv=None):
                 "brands": cmd_brands, "doctor": cmd_doctor, "fonts": cmd_fonts, "looks": cmd_looks,
                 "init": cmd_init, "extras": cmd_extras, "users": cmd_users,
                 "storage": cmd_storage, "tunnel": cmd_tunnel, "signup": cmd_signup, "billing": cmd_billing, "google": cmd_google, "ai": cmd_ai,
-                "scene": cmd_scene, "generate": cmd_generate, "sam": cmd_sam, "clean": cmd_clean, "setup": cmd_setup, "backup": cmd_backup, "taste": cmd_taste}[args.cmd](args)
+                "scene": cmd_scene, "generate": cmd_generate, "sam": cmd_sam, "clean": cmd_clean, "setup": cmd_setup, "backup": cmd_backup, "taste": cmd_taste,
+                "watchdog": cmd_watchdog, "deploy": cmd_deploy}[args.cmd](args)
     except KeyboardInterrupt:
         ui.error("stopped"); return 130

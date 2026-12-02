@@ -7,8 +7,8 @@
 Studio writes the script, picks the shots, cuts to the beat, drops your product into a lit scene,<br>
 captions every word, scores it with music, and learns which edits you actually keep. **All on your own Mac.**
 
-![version](https://img.shields.io/badge/version-1.28-f5c400?style=flat-square)
-![tests](https://img.shields.io/badge/tests-283%20passing-2ea44f?style=flat-square)
+![version](https://img.shields.io/badge/version-1.34-f5c400?style=flat-square)
+![tests](https://img.shields.io/badge/tests-322%20passing-2ea44f?style=flat-square)
 ![platform](https://img.shields.io/badge/macOS-Apple%20Silicon%20·%208%20GB%20is%20enough-111?style=flat-square)
 ![cost](https://img.shields.io/badge/running%20cost-£0-111?style=flat-square)
 ![licence](https://img.shields.io/badge/licence-MIT-111?style=flat-square)
@@ -721,6 +721,18 @@ used by path (`MUSIC="extras/<pack>/music"`, `LUT="extras/<pack>/luts/x.cube"`).
 ## Licence
 
 MIT (see [LICENSE](LICENSE)). Third-party tools and models keep their own licences: [THIRD_PARTY.md](THIRD_PARTY.md).
+
+## Running it in production
+
+studio is built to run unattended as a public site on one Mac. The full playbook is in **[RUNBOOK.md](RUNBOOK.md)**.
+
+| | What you get |
+| --- | --- |
+| **Observability** | `/healthz`, `/readyz` and a Prometheus `/metrics` endpoint; JSON logs with a request id on every response; a Perfetto trace of every render; a **Live service** card on the System page |
+| **Uptime** | `./studio watchdog --install` checks the dashboard and its public address every minute, alerts your phone, and restarts the service |
+| **Safe releases** | `./studio deploy`: stage → canary → prod, with a canary you can try yourself (or send a % of visitors to), health gates, and automatic rollback |
+| **Security** | CSP, HSTS and friends; per-visitor rate limits; 7-day idle sign-out; secret scanning, dependency audit and bandit in CI |
+| **Reliability** | renders survive restarts, stalled renders are stopped and retried, renders wait for memory and go light when it's short, backups are restore-tested weekly |
 
 ## Engineering
 

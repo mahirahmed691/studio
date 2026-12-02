@@ -34,7 +34,7 @@ def hook_title(llm, brand, script, cache_dir):
         return ""
     if brand.TITLE_MODE == "fixed":
         return brand.HOOK_TITLE.strip()
-    key = hashlib.sha1((script + brand.SUBJECT).encode()).hexdigest()[:16]
+    key = hashlib.sha1((script + brand.SUBJECT).encode(), usedforsecurity=False).hexdigest()[:16]
     cp = os.path.join(cache_dir, f"title-{key}.json")
     if os.path.exists(cp):
         return json.load(open(cp))["title"]

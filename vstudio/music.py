@@ -94,7 +94,7 @@ def fit(path, seconds, cache_dir, start="auto"):
     t0 = best_start(path, seconds, cache_dir) if start == "auto" else (0.0 if start in ("start", None, "") else float(start))
     if t0 <= 0 and duration(path) < seconds + 6:
         return path, 0.0                                     # short song: play it from the top (finish loops it)
-    key = hashlib.sha1(f"{path}|{st.st_size}|{st.st_mtime}|{seconds:.2f}|{t0:.3f}|v1".encode()).hexdigest()[:16]
+    key = hashlib.sha1(f"{path}|{st.st_size}|{st.st_mtime}|{seconds:.2f}|{t0:.3f}|v1".encode(), usedforsecurity=False).hexdigest()[:16]
     out = os.path.join(cache_dir, "music", f"fit-{key}.m4a")
     if not os.path.exists(out):
         fade_in = 0.25 if t0 > 0 else 0.0
@@ -152,7 +152,7 @@ def compose(root, prompt, seconds, cache_dir, timeout=300):
     model = LYRIA_CLIP if seconds <= 30 else LYRIA_SONG
     text = prompt if model == LYRIA_CLIP else f"Exactly {seconds:.0f} seconds long. {prompt}"
     os.makedirs(os.path.join(cache_dir, "lyria"), exist_ok=True)
-    out = os.path.join(cache_dir, "lyria", hashlib.sha1(f"{model}|{text}".encode()).hexdigest()[:16] + ".mp3")
+    out = os.path.join(cache_dir, "lyria", hashlib.sha1(f"{model}|{text}".encode(), usedforsecurity=False).hexdigest()[:16] + ".mp3")
     if os.path.exists(out):
         return out
     body = json.dumps({"model": model, "input": text, "response_format": {"type": "audio"}}).encode()

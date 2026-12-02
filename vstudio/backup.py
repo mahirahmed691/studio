@@ -108,3 +108,50 @@ def restore(root, zip_path, force=False):
 def due(root, every_hours=24):
     c = _cfg(root)
     return bool(c.get("dir")) and time.time() - float(c.get("last") or 0) > every_hours * 3600
+
+
+def latest(root):
+    d = folder(root)
+    zs = sorted(f for f in os.listdir(d) if f.startswith("studio-backup-") and f.endswith(".zip")) if d and os.path.isdir(d) else []
+    return os.path.join(d, zs[-1]) if zs else None
+
+
+def verify(root, zip_path=None):
+    """A backup is only as good as its restore: unpack it into a scratch folder and prove studio can read it —
+    the zip is intact, accounts load, every brand parses, every JSON file is valid. Records .studio/restore-test.json."""
+    import tempfile
+    from . import auth, config
+    zip_path = zip_path or latest(root)
+    res = {"at": time.time(), "file": os.path.basename(zip_path or ""), "ok": False, "detail": []}
+    try:
+        if not zip_path:
+            raise ValueError("no backup yet")
+        with zipfile.ZipFile(zip_path) as z:
+            bad = z.testzip()
+            if bad:
+                raise ValueError(f"corrupt entry: {bad}")
+            if "BACKUP.txt" not in z.namelist():
+                raise ValueError("not a studio backup (no BACKUP.txt)")
+        with tempfile.TemporaryDirectory(prefix="studio-restore-test-") as tmp:
+            names = restore(tmp, zip_path)
+            res["files"] = len(names)
+            for n in names:
+                if n.endswith(".json"):
+                    with open(os.path.join(tmp, n), encoding="utf-8") as f:
+                        json.load(f)
+            users = auth.Auth(tmp).users() if os.path.exists(os.path.join(tmp, ".studio", "users.json")) else {}
+            res["detail"].append(f"{len(users)} account(s)")
+            brands = [f[:-4] for f in os.listdir(os.path.join(tmp, "brands")) if f.endswith(".env")] if os.path.isdir(os.path.join(tmp, "brands")) else []
+            for b in brands:
+                config.load_brand(tmp, b)
+            res["detail"].append(f"{len(brands)} brand(s)")
+        res["ok"] = True
+    except Exception as e:                                    # noqa: BLE001 — the result says what failed
+        res["detail"].append(f"{type(e).__name__}: {e}")
+    try:
+        os.makedirs(os.path.join(root, ".studio"), exist_ok=True)
+        with open(os.path.join(root, ".studio", "restore-test.json"), "w") as f:
+            json.dump(res, f)
+    except OSError:
+        pass
+    return res

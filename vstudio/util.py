@@ -131,7 +131,7 @@ def file_key(path, *extra):
 
 
 def hkey(*parts):
-    return hashlib.sha1("|".join(str(p) for p in parts).encode()).hexdigest()[:16]
+    return hashlib.sha1("|".join(str(p) for p in parts).encode(), usedforsecurity=False).hexdigest()[:16]
 
 
 def notify(title, msg):

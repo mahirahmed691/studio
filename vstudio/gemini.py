@@ -227,7 +227,7 @@ def _proxy(path, kind, dur):
 
 def _cache_key(c, model, subject):
     st = os.stat(c.path)
-    return hashlib.sha1(f"{c.path}|{st.st_size}|{st.st_mtime}|{model}|{subject}|watch2".encode()).hexdigest()[:20]
+    return hashlib.sha1(f"{c.path}|{st.st_size}|{st.st_mtime}|{model}|{subject}|watch2".encode(), usedforsecurity=False).hexdigest()[:20]
 
 
 def watch(root, clips, subject, cache_dir, log, say=None):
