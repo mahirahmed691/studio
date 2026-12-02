@@ -151,3 +151,15 @@ class ReframeInFinish(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ScriptModelFallback(unittest.TestCase):
+    def test_a_removed_size_falls_back_to_an_installed_one(self):
+        from vstudio import llm
+        o = llm.Ollama(tempfile.mkdtemp()); o.model = o.wanted = "qwen2.5:7b"
+        o._tags = ["qwen3-vl:4b-instruct", "qwen2.5:3b"]
+        self.assertEqual(o.resolve(), "qwen2.5:3b")
+        o = llm.Ollama(tempfile.mkdtemp()); o.model = o.wanted = "qwen2.5:7b"; o._tags = ["qwen2.5:3b", "qwen2.5:14b"]
+        self.assertEqual(o.resolve(), "qwen2.5:14b")                 # the biggest installed sibling writes best
+        o = llm.Ollama(tempfile.mkdtemp()); o.model = o.wanted = "qwen2.5:7b"; o._tags = ["llama3:8b"]
+        self.assertEqual(o.resolve(), "qwen2.5:7b")                  # never swaps to a different model family

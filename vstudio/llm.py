@@ -64,6 +64,22 @@ class Ollama:
         self.model = os.environ.get("STUDIO_LLM_MODEL", self.model or "qwen2.5:7b")
         self.native = re.sub(r"/v1$", "", self.base)
         self._tags = None
+        self.wanted, self._resolved = self.model, False
+
+    def resolve(self):
+        """The script model to use: the configured one, or, when it isn't installed, another size of the same model
+        that is (qwen2.5:7b removed for qwen2.5:3b on a small disk keeps working). Smallest-first is not assumed:
+        the largest installed sibling wins, it writes the best scripts."""
+        if not self._resolved:
+            self._resolved = True
+            names = self.models()
+            if names and not self.has(self.model):
+                fam = self.model.split(":")[0]
+                alt = [n for n in names if n.split(":")[0] == fam]
+                if alt:
+                    size = lambda n: float((re.search(r":(\d+(?:\.\d+)?)b", n) or [0, 0])[1])   # noqa: E731
+                    self.model = max(alt, key=size)
+        return self.model
 
     # ---- availability
     def models(self):
@@ -88,6 +104,7 @@ class Ollama:
 
     # ---- text
     def chat(self, system, user, temperature=0.8, timeout=240):
+        self.resolve()
         body = {"model": self.model, "temperature": temperature,
                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
         req = urllib.request.Request(self.base + "/chat/completions", data=json.dumps(body).encode(),

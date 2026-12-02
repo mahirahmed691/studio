@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.28.6
+
+- The script model falls back to another installed size of the same model when the configured one is missing (say you swap `qwen2.5:7b` for `qwen2.5:3b` to save disk): renders keep working, with a one-line warning, and `doctor` and System show which model is really in use. It never switches to a different model family.
+
 ## 1.28.5
 
 - `./studio doctor` opens with free disk space: a tick at 5 GB or more, a warning when it's tight, and a failure (with what to run) when there isn't room for a render.

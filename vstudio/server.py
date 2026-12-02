@@ -1129,11 +1129,13 @@ class Studio:
         llm = Ollama(self.root)
         up = llm.up()
         models = sorted(llm.models()) if up else []
+        if up:
+            llm.resolve()
         sys_ = {"version": __version__, "root": self.root,
                 "disk": {"free_gb": round(du.free / 1e9, 1), "total_gb": round(du.total / 1e9, 1)},
                 "ffmpeg": bool(shutil.which("ffmpeg")), "voice": os.path.exists(os.path.join(self.root, ".venv-tts", "bin", "python")),
                 "ollama": {"up": up, "base": llm.base, "model": llm.model, "models": models,
-                           "has_model": llm.model in models if up else False}}
+                           "has_model": llm.has(llm.model) if up else False}}
         try:
             p = subprocess.run(["git", "-C", self.root, "log", "-1", "--format=%h · %s · %ar"], capture_output=True,
                                text=True, timeout=5)

@@ -101,6 +101,9 @@ def brain():
     """Gemini when it's set up (and allowed for this render), else the local model. Same interface either way."""
     from . import gemini
     local = Ollama(ROOT)
+    local.resolve()                                         # a removed model size falls back to an installed one
+    if local.model != local.wanted:
+        ui.warn(f"script model {local.wanted} isn't installed: using {local.model} (set it in studio.toml to quiet this)")
     if gemini.enabled(ROOT):
         return gemini.Brain(ROOT, local, say=ui.warn)
     return local
@@ -1728,7 +1731,9 @@ def cmd_doctor(args):
     up = llm.up()
     check(f"Ollama at {llm.base}", up, "open the Ollama app or run: ollama serve")
     if up:
-        check(f"script model {llm.model}", llm.has(llm.model), f"ollama pull {llm.model}")
+        llm.resolve()
+        swapped = f" (set in studio.toml: {llm.wanted}, not installed — using this)" if llm.model != llm.wanted else ""
+        check(f"script model {llm.model}{swapped}", llm.has(llm.model), f"ollama pull {llm.model}")
         try:
             vm = load_brand(ROOT, next(f[:-4] for f in sorted(os.listdir(os.path.join(ROOT, 'brands'))) if f.endswith('.env'))).VISION_MODEL
         except Exception:
