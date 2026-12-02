@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.34.1
+
+- Fixed: a `studio.toml` with a typo was read as empty, silently dropping every setting in it — including your named tunnel, so `serve --tunnel` fell back to a temporary link and your own address showed Cloudflare error 1033. Now `serve` and `doctor` say exactly which line is broken, and the always-on dashboard refuses to swap your address for a random link.
+
 ## 1.34.0 — production-ready
 
 **Observability**

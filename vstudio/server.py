@@ -2633,6 +2633,15 @@ def serve(root, port=7860, inbox=None, open_browser=True, libraries=(), lan=Fals
     elif login:
         ui.step("sign-in", f"required · {len(Handler.auth.users())} account(s)")
     tunnel_proc = None
+    from .llm import toml_error
+    bad = toml_error(root)
+    if bad:
+        ui.error(bad)
+        Handler.studio.jobs.log.write("error", "studio.toml unreadable", error=bad)
+        if tunnel is True:                                      # don't swap your own address for a random link
+            ui.info("not starting a temporary link instead of your own address: fix studio.toml, then restart")
+            httpd.server_close()
+            return 1
     if tunnel is True:                                          # --tunnel alone: your own address if one is set up
         from .tunnel import configured
         tc = configured(root)

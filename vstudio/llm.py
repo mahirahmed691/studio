@@ -42,8 +42,22 @@ def settings(root):
     return {}
 
 
+def toml_error(root):
+    """Why studio.toml can't be read ("" when it's fine or absent). A broken file would otherwise read as empty and
+    quietly drop every setting in it — the tunnel, the script model, everything."""
+    st = os.path.join(root, "studio.toml")
+    if not tomllib or not os.path.exists(st):
+        return ""
+    try:
+        with open(st, "rb") as f:
+            tomllib.load(f)
+        return ""
+    except Exception as e:                                   # noqa: BLE001
+        return f"studio.toml can't be read: {e}"
+
+
 def section(root, name):
-    """Any [section] of studio.toml as a dict ({} when missing or unreadable)."""
+    """Any [section] of studio.toml as a dict ({} when missing or unreadable — see toml_error)."""
     st = os.path.join(root, "studio.toml")
     if not tomllib or not os.path.exists(st):
         return {}

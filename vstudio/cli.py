@@ -1777,6 +1777,9 @@ def cmd_doctor(args):
         else:
             ui.say(f"  [{ui.BAD}]✗[/] {ui.e(label)}  [{ui.DIM}]→ {ui.e(fix)}[/]", f"  ✗ {label}   → {fix}")
         ok &= bool(good)
+    from .llm import toml_error
+    bad = toml_error(ROOT)
+    check("studio.toml" if not bad else bad, not bad, "fix the line it names (every setting in the file is ignored until then)")
     from . import cleanup as _cl
     fg = _cl.free_gb(ROOT)                                   # the thing that most often stops a render on a small Mac
     if fg >= _cl.LOW_GB:
