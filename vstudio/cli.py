@@ -20,6 +20,7 @@ from . import analyze as A
 from . import arabic, beats, coverage, director, formats, tournament, look, musicbed, edit, finish, plan, planfile, review, scripts, sound, titles, vision, voice
 from .assets import scan
 from . import config
+CAPTION_MODES = sorted(config.CHOICES["CAPTION_MODE"])
 from .config import ConfigError, load_brand
 from .llm import LLMUnavailable, Ollama
 from . import ui
@@ -1844,7 +1845,7 @@ def main(argv=None):
     r.add_argument("-t", "--script", help="script .txt or a folder of them (one per variation)")
     r.add_argument("-v", "--voice", help="your own voiceover file")
     r.add_argument("-s", "--subject")
-    r.add_argument("-c", "--captions", choices=["off", "min", "clean", "karaoke", "bold", "max"])
+    r.add_argument("-c", "--captions", choices=CAPTION_MODES)           # the same set brand files accept
     r.add_argument("--voice-engine", choices=["kokoro", "none"])
     r.add_argument("--draft", action="store_true", help="fast 540p preview")
     r.add_argument("--candidates", type=int, metavar="N", help="hook tournament: write N scripts, keep the best -n (0 = off)")

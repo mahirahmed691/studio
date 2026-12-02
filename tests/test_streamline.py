@@ -187,3 +187,14 @@ class TerminalPictures(unittest.TestCase):
             self.assertFalse(ui.result_card("/x/cover.jpg", "v1", []))
             ui.filmstrip([("/x/a.mp4", None, "a")])            # no error, no output
             self.assertEqual(ui.swatch("#ffaa00"), "")
+
+
+class CaptionModeFlag(unittest.TestCase):
+    def test_every_caption_mode_a_brand_can_have_is_a_valid_flag(self):
+        """Make final copies the draft's CAPTION_MODE into -c; a look like Story uses "reveal"."""
+        from vstudio import cli, config
+        p = cli.build_parser() if hasattr(cli, "build_parser") else None
+        self.assertEqual(set(cli.CAPTION_MODES), config.CHOICES["CAPTION_MODE"])
+        if p:
+            for m in config.CHOICES["CAPTION_MODE"]:
+                p.parse_args(["render", "b", "/tmp", "-c", m])

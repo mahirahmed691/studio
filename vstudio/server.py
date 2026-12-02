@@ -1027,7 +1027,7 @@ class Studio:
                     req[key] = vibe[key]
         for flag, key, ok in (("--look", "look", ("none", "golden", "clean-luxe", "noir", "film")),
                               ("--vfx", "vfx", ("auto", "on", "off")), ("--lang", "lang", ("en", "en+ar", "ar")), ("--sfx", "sfx", ("off", "subtle", "balanced", "full")),
-                              ("-c", "captions", ("off", "min", "clean", "karaoke", "bold", "max"))):
+                              ("-c", "captions", tuple(config.CHOICES["CAPTION_MODE"]))):
             if req.get(key) in ok:
                 argv += [flag, req[key]]
         mus = req.get("music") if isinstance(req.get("music"), dict) else {}

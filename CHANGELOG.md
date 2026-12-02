@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.31.1
+
+- Fixed: **Make final** failed with `argument -c/--captions: invalid choice: 'reveal'` when the draft used a caption look built on the "reveal" style (Story). `-c` and the dashboard now accept every caption mode a brand can have, from one list.
+
 ## 1.31.0
 
 - **Meet Clappy**, studio's clapperboard. While a render runs it bobs and claps on the Activity card with a speech bubble that changes with the stage ("Squinting at every frame 🧐", "Snip snip ✂️ cutting on the beat", "Sprinkling film grain ✨"…); it naps when nothing's rendering, and rides along in the Library's live strip.
