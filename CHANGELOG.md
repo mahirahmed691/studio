@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.33.0
+
+- **A friendlier History in Activity.** One tidy timeline grouped by day (today · yesterday · earlier this week · older), with All / ✓ done / ✖ failed filters (counted, remembered) and "show more" instead of a hard cap of 15.
+  - Each row: a ✓ / ✖ / ■ status, the video's cover (Clappy stands in when there isn't one), the brand and what it was, a draft / final / best tag, and the video's opening line.
+  - A dev-style footer: `$ #d65803 · 13 h ago · took 16s · exit 0`.
+  - Failures read in plain English with what to do next ("Not enough disk space. Free some up in System → Storage, then retry."), with the raw error still in the footer and the full log one click away.
+  - Actions sit beside the row on a wide screen and under it in a narrow column or on a phone.
+
 ## 1.32.0
 
 - **Best quality in the dashboard.** New video's Output step has a Quality choice — Draft (fast 540p preview) · Final (1080p, ready to post) · Best (1080p with the slower, most careful encode, same as `--hq`) — with a one-line note on each and the time estimate scaled to match. A draft's page has a **Best quality** button beside Make final (it finals the ★ picked videos when only some are picked), and Activity labels it "best-quality final".

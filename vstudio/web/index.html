@@ -499,6 +499,37 @@ body:not(.customer) .cust-only{display:none!important}
 .live .clappy{margin-right:2px}
 .confetti{position:fixed;inset:0;pointer-events:none;z-index:200}
 @media(prefers-reduced-motion:reduce){.clappy,.clappy .arm,.clappy .zz,.stg.cur,.job.running .bar i,.bubble,.job.fresh{animation:none!important}}
+/* ───────────── history: a tidy timeline with a terminal accent ───────────── */
+.hhead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:18px 0 6px}.hhead h2{margin:0}
+.seg.sm button{font-size:11.5px;padding:4px 10px}.seg.sm small{color:var(--faint);margin-left:3px}
+.hist{border:1px solid var(--line);border-radius:var(--r);background:var(--panel);overflow:hidden;container-type:inline-size}
+.hday{padding:7px 14px;font:600 10.5px var(--mono);letter-spacing:1.2px;text-transform:uppercase;color:var(--faint);background:var(--panel2);
+  border-bottom:1px solid var(--line);border-top:1px solid var(--line)}.hist>.hday:first-child{border-top:0}
+.hday span:before{content:"── ";color:#ffd60a}
+.hrow{display:grid;grid-template-columns:18px 40px minmax(0,1fr) auto;gap:12px;align-items:center;padding:11px 14px;border-bottom:1px solid var(--line);transition:background .15s}
+.hrow:last-child{border-bottom:0}.hrow:hover{background:var(--panel2)}
+.hglyph{font:700 14px var(--mono);text-align:center}.s-ok .hglyph{color:var(--ok)}.s-bad .hglyph{color:var(--bad)}.s-stop .hglyph{color:var(--faint)}
+.hthumb{width:40px;height:56px;border-radius:5px;background:#111 center/cover no-repeat;border:1px solid var(--line2);display:grid;place-items:center;overflow:hidden}
+.hthumb.nocover{background:var(--panel2)}a.hthumb:hover{border-color:#ffd60a}
+.htitle{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}.htitle b{font-size:14px}.htitle>span{color:var(--mute);font-size:13px}
+.htitle .chip{font-size:10px;padding:1px 6px}
+.hline{font-size:12.5px;color:var(--ink);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.85}
+.hline.bad b{color:var(--bad)}.hline.bad{white-space:normal}
+.hmeta{font:11px var(--mono);color:var(--faint);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hmeta .pr{color:#ffd60a}[data-theme=light] .hmeta .pr{color:#b89600}.hmeta .ex0{color:var(--ok)}.hmeta .ex1{color:var(--bad)}
+.hraw{opacity:.8}
+.hact{display:flex;gap:6px;align-items:center}
+.hrow>.log{grid-column:1/-1;margin:4px 0 0}
+.hrow.fresh{background:linear-gradient(90deg,#ffd60a22,transparent 60%);animation:popin .5s ease}
+.hmore{display:block;margin:10px auto 0;font-size:12px}
+@container (max-width:640px){                              /* a narrow column: actions under the text */
+  .hrow{grid-template-columns:16px 40px minmax(0,1fr)}.hact{grid-column:3;margin-top:2px}.hact .btn{min-height:30px}
+}
+@media(max-width:680px){
+  .hrow{grid-template-columns:14px 36px minmax(0,1fr);gap:10px;padding:10px 12px}
+  .hthumb{width:36px;height:50px}.hact{grid-column:3;flex-wrap:wrap}.hmeta .hraw{display:none}
+  .hhead{flex-wrap:wrap}
+}
 </style>
 </head>
 <body>
@@ -1148,11 +1179,71 @@ function confetti() {
   tick();
 }
 let _wasRunning = new Set(), _fresh = new Set();
+// ── history: a tidy, day-grouped timeline with plain-English failures (and the raw error one click away)
+const HIST = {filter: (() => { try { return localStorage.getItem("studio.histf") || "all"; } catch (e) { return "all"; } })(), shown: 12};
+const WHY = [                                             // raw error → what happened, what to do
+  [/GB free|No space left|disk full/i, "Not enough disk space", "Free some up in System → Storage, then retry."],
+  [/No module named|command not found|can't open file/i, "studio couldn't start", "Run ./studio doctor on the Mac, then retry."],
+  [/invalid choice|unrecognized arguments|error: argument/i, "A setting wasn't recognised", "Update studio (git pull), restart, then retry."],
+  [/no clips|clips folder|no usable|not found: .*clips/i, "Couldn't find the footage", "Check the clips are still there, then retry."],
+  [/out of memory|Cannot allocate|killed/i, "The Mac ran out of memory", "Close other apps or make a draft, then retry."],
+  [/Ollama|connection refused|11434/i, "The script model wasn't running", "Open Ollama on the Mac, then retry."],
+  [/cancel/i, "Stopped", "You (or a teammate) stopped this one."],
+];
+function why(j) {
+  const raw = String(j.error || ""), hit = WHY.find(([re]) => re.test(raw));
+  return hit ? {title: hit[1], tip: hit[2], raw} : {title: j.state === "cancelled" ? "Stopped" : "Something went wrong",
+    tip: j.state === "cancelled" ? "Stopped before it finished." : "Open the log to see the details.", raw};
+}
+function dayOf(t) {
+  const d = new Date(t * 1000), now = new Date(), day = 864e5;
+  const t0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  return d >= t0 ? "today" : d >= t0 - day ? "yesterday" : d >= t0 - 6 * day ? "earlier this week" : "older";
+}
+function histRow(j) {
+  const r = j.result || {}, ok = j.state === "done", failed = j.state === "failed", fresh = _fresh.has(j.id) && ok;
+  const runId = r.out_dir ? r.out_dir.split("/").slice(-1)[0] : null;
+  const run = runId && STATE.runs.find(x => x.brand === j.brand && x.run === runId);
+  const href = ok && runId ? `#/run/${encodeURIComponent(j.brand)}/${encodeURIComponent(runId)}` : ok && j.kind === "scene" ? "#/scenes" : "";
+  const what = String(j.title || "").split(" · ").slice(1).join(" · ") || j.kind || "render";
+  const best = /best-quality/.test(j.title || ""), draft = runId ? /-draft$/.test(runId) : / draft\b/.test(j.title || "");
+  const kindChip = ok ? (draft ? `<span class="chip">draft</span>` : best ? `<span class="chip gold">best</span>` : j.kind === "final" ? `<span class="chip ok">final</span>` : "") : "";
+  const took = j.started && j.ended ? dur(j.ended - j.started) : "–";
+  const w = !ok ? why(j) : null;
+  const glyph = ok ? "✓" : failed ? "✖" : "■";
+  return `<div class="hrow ${ok ? "s-ok" : failed ? "s-bad" : "s-stop"} ${fresh ? "fresh" : ""}">
+    <span class="hglyph" title="${esc(j.state)}">${glyph}</span>
+    ${href ? `<a class="hthumb" href="${href}" style="${run && run.cover ? `background-image:url('${esc(run.cover)}')` : ""}">${run && run.cover ? "" : mascot("happy", 26)}</a>`
+      : `<span class="hthumb nocover">${mascot(failed ? "oops" : "sleep", 26)}</span>`}
+    <div class="hmain">
+      <div class="htitle"><b>${esc(bname(j.brand))}</b><span>${esc(what.replace(/\s*·\s*draft$/, ""))}</span>${kindChip}${fresh ? `<span class="chip gold">✨ new</span>` : ""}</div>
+      ${ok ? (run && run.first ? `<div class="hline">“${esc(run.first)}”</div>` : "")
+        : `<div class="hline ${failed ? "bad" : ""}"><b>${esc(w.title)}.</b> ${esc(w.tip)}</div>`}
+      <div class="hmeta"><span class="pr">$</span> #${esc(j.id.slice(0, 6))} · ${esc(ago(j.ended || j.created))} · took ${took} · <span class="${ok ? "ex0" : "ex1"}">exit ${ok ? 0 : 1}</span>
+        ${w && w.raw && failed ? `<span class="hraw" title="${esc(w.raw)}">· ${esc(w.raw.slice(0, 90))}</span>` : ""}</div>
+    </div>
+    <div class="hact">${href ? `<a class="btn sm" href="${href}">Open</a>` : ""}
+      ${ok && runId && draft ? `<button class="btn sm gold" onclick="makeFinal('${esc(j.brand)}','${esc(runId)}')">Make final</button>` : ""}
+      ${!ok ? `<button class="btn sm ${failed ? "gold" : ""}" onclick="retryJob('${j.id}')">Retry</button>` : ""}
+      <button class="btn sm ghost" onclick="showLog('${j.id}')" title="Show the log">log</button></div>
+    <pre class="log" id="log-${j.id}" hidden></pre></div>`;
+}
+function histView(past) {
+  const n = {all: past.length, done: past.filter(j => j.state === "done").length, failed: past.filter(j => j.state !== "done").length};
+  const list = past.filter(j => HIST.filter === "all" || (HIST.filter === "done" ? j.state === "done" : j.state !== "done"));
+  const shown = list.slice(0, HIST.shown);
+  let day = "", out = "";
+  shown.forEach(j => { const d = dayOf(j.ended || j.created); if (d !== day) { day = d; out += `<div class="hday"><span>${d}</span></div>`; } out += histRow(j); });
+  return `<div class="hhead"><h2>History</h2><div class="seg sm">${[["all", "all"], ["done", "✓ done"], ["failed", "✖ failed"]].map(([k, t]) =>
+      `<button data-hf="${k}" class="${HIST.filter === k ? "on" : ""}">${t} <small>${n[k]}</small></button>`).join("")}</div></div>
+    ${shown.length ? `<div class="hist">${out}</div>${list.length > shown.length ? `<button class="btn ghost hmore" id="hmore">show ${Math.min(12, list.length - shown.length)} more <small>· ${list.length - shown.length} left</small></button>` : ""}`
+      : `<div class="empty"><b>${past.length ? "Nothing here" : "No renders yet"}</b>${past.length ? "Try another filter." : "Your finished and failed renders will show up here."}</div>`}`;
+}
 async function activity() {
   const draw = async () => {
     await refresh();
     const running = STATE.jobs.filter(j => j.state === "running"), queued = STATE.jobs.filter(j => j.state === "queued").reverse();
-    const past = STATE.jobs.filter(j => !["running", "queued"].includes(j.state)).slice(0, 15);
+    const past = STATE.jobs.filter(j => !["running", "queued"].includes(j.state));
     const justDone = past.filter(j => _wasRunning.has(j.id));
     justDone.forEach(j => _fresh.add(j.id));
     if (justDone.some(j => j.state === "done")) { confetti(); const n = (justDone[0].result || {}).ok;
@@ -1180,15 +1271,7 @@ async function activity() {
         ${queued.length ? `<h2 style="margin-top:8px">Up next</h2>${queued.map(j => `<div class="job"><div class="head"><span class="chip">queued</span><b>${esc(j.title)}</b>
             <span class="faint small">${ago(j.created)}</span><span style="margin-left:auto"><button class="btn sm ghost" onclick="cancelJob('${j.id}')">Remove</button></span></div></div>`).join("")}` : ""}
         ${!running.length && !queued.length ? `<div class="empty nap">${mascot("sleep", 64)}<b>Nothing rendering</b><span>Clappy's having a nap. Wake them with a <a href="#/new">New video</a>, or drop a folder into the inbox.</span></div>` : ""}
-        <h2 style="margin-top:14px">History</h2>
-        ${past.length ? past.map(j => { const r = j.result || {}; const ok = j.state === "done";
-          const runId = r.out_dir ? r.out_dir.split("/").slice(-1)[0] : null;
-          return `<div class="job ${_fresh.has(j.id) && ok ? "fresh" : ""}"><div class="head">${_fresh.has(j.id) && ok ? `<span class="chip gold">✨ new</span>` : ""}<span class="chip ${ok ? "ok" : j.state === "cancelled" ? "" : "bad"}">${ok ? "done" : j.state === "failed" ? "😵 failed" : esc(j.state)}</span><b>${esc(j.title)}</b>
-            <span class="faint small">${ago(j.ended || j.created)}${j.started && j.ended ? " · took " + dur(j.ended - j.started) : ""}</span>
-            <span style="margin-left:auto;display:flex;gap:6px">${ok && runId ? `<a class="btn sm" href="#/run/${encodeURIComponent(j.brand)}/${encodeURIComponent(runId)}">Open</a>` : ""}${ok && j.kind === "scene" ? `<a class="btn sm" href="#/scenes">Open</a>` : ""}
-            ${!ok ? `<button class="btn sm" onclick="retryJob('${j.id}')">Retry</button>` : ""}${ok && runId && /-draft$/.test(runId) ? `<button class="btn sm gold" onclick="makeFinal('${esc(j.brand)}','${esc(runId)}')">Make final</button>` : ""}<button class="btn sm ghost" onclick="showLog('${j.id}')">Log</button></span></div>
-            ${j.error ? `<div class="small" style="color:var(--bad);margin-top:8px">${esc(j.error)}</div>` : ""}<pre class="log" id="log-${j.id}" hidden></pre></div>`; }).join("")
-          : `<div class="faint small">No renders from the dashboard yet.</div>`}
+        ${histView(past)}
       </div>
       <div class="grid">
         <div class="card team-only"><h2>Drop-folder inbox</h2>
@@ -1206,6 +1289,10 @@ async function activity() {
     const lg = $("#log"); if (lg) lg.scrollTop = lg.scrollHeight;
   };
   await draw();
+  if (!main._hist) main._hist = main.addEventListener("click", e => { const f = e.target.closest("[data-hf]"), m = e.target.closest("#hmore");
+    if (f) { HIST.filter = f.dataset.hf; HIST.shown = 12; try { localStorage.setItem("studio.histf", HIST.filter); } catch (x) {} HIST.draw(); }
+    if (m) { HIST.shown += 12; HIST.draw(); } }) || true;
+  HIST.draw = draw;
   poll(() => { if (!document.querySelector("pre.log:not([hidden])[id^='log-']")) draw(); }, 2500);
 }
 async function cancelJob(id) { try { await api(`/api/jobs/${id}/cancel`, {method: "POST"}); toast("Stopped"); route(); } catch (e) { toast(e.message, true); } }
