@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.31.0
+
+- **Meet Clappy**, studio's clapperboard. While a render runs it bobs and claps on the Activity card with a speech bubble that changes with the stage ("Squinting at every frame 🧐", "Snip snip ✂️ cutting on the beat", "Sprinkling film grain ✨"…); it naps when nothing's rendering, and rides along in the Library's live strip.
+- The stage path has an emoji for each step and the current one bounces; the progress bar is an animated candy stripe.
+- A render finishing while you watch: confetti in the house colours, a "🎉 N videos ready" toast, and a "✨ new" tag on it in History. A failure gets a gentler "😵" and a pointer to its log.
+- Animations keep their rhythm across the page's 2.5-second refresh, and everything sits still with "reduce motion" on.
+
 ## 1.30.0
 
 - **Renders show their pictures in the terminal.** In a colour terminal a render now draws, from half-block characters: a strip of the footage it's using (★ marks heroes), each video's cut as a filmstrip with timings (and "slo" on slow-mo shots) before its shots render, and a card for every finished video: its cover beside the length, hook score bar, angle, caption look, formats, director fixes and a clickable link to the file. The brand line shows its accent colour, grade, look and captions. When every video has a card, the summary table becomes one "✓ N of N ready" line.
