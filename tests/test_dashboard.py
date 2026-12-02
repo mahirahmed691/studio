@@ -141,6 +141,17 @@ class DashboardAPI(unittest.TestCase):
         self.assertEqual(jobs.get(j["id"])["argv"], ["doctor", "--ready"])
         jobs.cancel(j["id"])
 
+    def test_quality_draft_final_best(self):
+        S = server.Handler.studio
+        clips = tempfile.mkdtemp()
+        argv = {}
+        for q in ("draft", "final", "best"):
+            j = S.start_render({"brand": "honey", "clips": clips, "count": 1, "quality": q})
+            argv[q] = j["argv"]; S.jobs.cancel(j["id"])
+        self.assertIn("--draft", argv["draft"]); self.assertNotIn("--hq", argv["draft"])
+        self.assertNotIn("--draft", argv["final"]); self.assertNotIn("--hq", argv["final"])
+        self.assertIn("--hq", argv["best"]); self.assertNotIn("--draft", argv["best"])
+
     def test_progress_from_stage_events(self):
         jobs = server.Handler.studio.jobs
         j = {"id": "a" * 12, "state": "running", "created": 0}

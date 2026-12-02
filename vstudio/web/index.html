@@ -884,7 +884,7 @@ function library() {
 }
 
 // ───────────────────────────────────── new video
-const PRESET_KEYS = ["kind", "vibe", "length", "voiceover", "caption_look", "msrc", "mstart", "brand", "count", "draft", "formats", "lang", "sfx",
+const PRESET_KEYS = ["kind", "vibe", "length", "voiceover", "caption_look", "msrc", "mstart", "brand", "count", "draft", "quality", "formats", "lang", "sfx",
   "captions", "candidates", "look", "vfx", "no_intro", "no_outro", "no_direct", "no_vision", "scenes", "scene_product", "scene_prompt"];
 function newVideo() {
   let fromGuide = null; try { fromGuide = sessionStorage.getItem("studio.guide.brand"); } catch (e) {}
@@ -892,7 +892,8 @@ function newVideo() {
   const F = {kind: HQ.get("mode") === "edit" || (!fromGuide && (read("studio.kind", "") === "edit" || (ME.role === "customer" && !RB.length))) ? "edit" : "ad",
              vibe: read("studio.vibe", "chill"), length: +read("studio.length", "20"), voiceover: false, caption_look: "",
              msrc: "auto", track: "", mstart: "auto",
-             brand: fromGuide && RB.includes(fromGuide) ? fromGuide : RB.includes("honey") ? "honey" : RB[0], count: 3, draft: read("studio.draft", "1") === "1", formats: [], lang: "", sfx: "", captions: "",
+             brand: fromGuide && RB.includes(fromGuide) ? fromGuide : RB.includes("honey") ? "honey" : RB[0], count: 3, draft: read("studio.draft", "1") === "1",
+             quality: read("studio.quality", read("studio.draft", "1") === "1" ? "draft" : "final"), formats: [], lang: "", sfx: "", captions: "",
              candidates: 8, look: "", vfx: "", clips: localStorage.getItem("studio.clips") || "", upload: null, script: "", no_intro: false, no_outro: false, no_direct: false, no_vision: false,
              scenes: false, scene_product: "", scene_prompt: ""};
   try { const p = JSON.parse(sessionStorage.getItem("studio.preset") || "null"); sessionStorage.removeItem("studio.preset");
@@ -929,7 +930,10 @@ function newVideo() {
       </div>
       <div class="sect"><h3>4 · Output</h3>
         <div class="row"><label class="small muted" style="width:170px">Variations</label><div class="seg" id="cnt">${(ME.role === "customer" ? [1, 2, 3] : [1, 2, 3, 4, 5]).map(n => `<button data-n="${n}" class="${n === F.count ? "on" : ""}">${n}</button>`).join("")}</div>
-          <label class="switch" style="margin-left:20px"><input type="checkbox" id="draft" ${F.draft ? "checked" : ""}><i></i>Draft (fast 540p preview — make it final later in one click)</label></div>
+        </div>
+        <div class="row"><label class="small muted" style="width:170px">Quality</label><div class="seg" id="qual">${[["draft", "Draft"], ["final", "Final"], ["best", "Best"]]
+            .map(([q, t]) => `<button data-q="${q}" class="${F.quality === q ? "on" : ""}">${t}</button>`).join("")}</div>
+          <span class="small faint" id="qualnote"></span></div>
         <div class="field"><label>Formats <span class="faint small">· 9:16 is always made</span></label><div class="opts" id="fmts">
           ${[["4:5", "Instagram feed"], ["1:1", "square · ads"], ["16:9", "YouTube · web"]].map(([f, s]) => `<div class="opt" data-f="${f}"><b>${f}</b><span>${s}</span></div>`).join("")}</div></div>
         <div class="field"><label>Captions <span class="faint small">· auto picks the look for the content and feel</span></label><div class="opts">${opt("caption_look", "", "Auto", "picked for this video")}${[["editorial", "Editorial", "soft serif"], ["pop", "Pop", "big, bold"], ["karaoke", "Karaoke", "words light up"], ["boxed", "Boxed", "on a box"], ["cinematic", "Cinematic", "thin, spaced"], ["story", "Story", "word by word"], ["impact", "Impact", "huge words"], ["behind", "Behind", "words behind the subject"]].map(([k, t, d]) => opt("caption_look", k, t, d)).join("")}${opt("captions", "off", "Off", "no captions")}</div></div>
@@ -970,7 +974,8 @@ function newVideo() {
       none: "Just the voice and sound design.", auto: ""}[F.msrc] || "";
     $$("#fmts .opt").forEach(o => o.classList.toggle("on", F.formats.includes(o.dataset.f)));
     const parts = ["./studio render", ed ? `(my edits · ${F.vibe})` : F.brand, F.drive ? "(from Google Drive)" : F.upload ? "(uploaded clips)" : (F.clips || "<clips>"), "-n", F.count];
-    if (F.draft) parts.push("--draft"); if (F.formats.length) parts.push("--formats", F.formats.join(","));
+    F.draft = F.quality === "draft";
+    if (F.draft) parts.push("--draft"); if (F.quality === "best") parts.push("--hq"); if (F.formats.length) parts.push("--formats", F.formats.join(","));
     if (F.lang) parts.push("--lang", F.lang); if (F.look) parts.push("--look", F.look); if (F.vfx) parts.push("--vfx", F.vfx); if (F.sfx) parts.push("--sfx", F.sfx); if (F.captions) parts.push("-c", F.captions);
     const ms = [F.look && `look: ${F.look}`, F.vfx && `effects: ${F.vfx}`, F.msrc !== "auto" && `music: ${{score: "original score", library: "free library", track: "my track", none: "none"}[F.msrc] || F.msrc}`,
       F.scenes && "scenes on", F.sfx && `sound: ${F.sfx}`, ...["no_intro", "no_outro", "no_direct", "no_vision"].filter(k => F[k]).map(k => k.replace("no_", "no ").replace("direct", "director"))].filter(Boolean);
@@ -987,7 +992,9 @@ function newVideo() {
     const pick = rs => rs.filter(r => r.per_video && r.draft === !!F.draft).slice(0, 12).map(r => r.per_video);
     let h = pick(STATE.runs.filter(r => r.brand === F.brand)); if (h.length < 2) h = pick(STATE.runs);
     const per = med(h), eta = $("#eta");
-    if (per) { const t = per * F.count; eta.hidden = false;
+    const qn = $("#qualnote"); if (qn) qn.textContent = {draft: "fast 540p preview — make it final later in one click",
+      final: "full 1080p, ready to post", best: "full 1080p, most careful encode — slower, bigger file; for ads and hero videos"}[F.quality];
+    if (per) { const t = per * F.count * (F.quality === "best" ? 1.6 : 1); eta.hidden = false;
       eta.textContent = t < 90 ? `≈ ${Math.max(10, Math.round(t / 10) * 10)} s` : `≈ ${Math.round(t / 60)} min`;
       eta.title = `median of your last ${h.length} ${F.draft ? "drafts" : "finals"} × ${F.count}`; } else eta.hidden = true;
   };
@@ -999,7 +1006,9 @@ function newVideo() {
     $$("#len button").forEach(x => x.classList.toggle("on", x === b)); sync(); });
   $("#vo").onchange = e => { F.voiceover = e.target.checked; };
   $$("#cnt button").forEach(b => b.onclick = () => { F.count = +b.dataset.n; $$("#cnt button").forEach(x => x.classList.toggle("on", x === b)); sync(); });
-  $("#draft").onchange = e => { F.draft = e.target.checked; store("studio.draft", F.draft ? "1" : "0"); sync(); };
+  $$("#qual button").forEach(b => b.onclick = () => { F.quality = b.dataset.q; F.draft = F.quality === "draft";
+    store("studio.quality", F.quality); store("studio.draft", F.draft ? "1" : "0");
+    $$("#qual button").forEach(x => x.classList.toggle("on", x === b)); sync(); });
   $("#cand").oninput = e => { F.candidates = +e.target.value; $("#candv").textContent = F.candidates; sync(); };
   $("#clips").oninput = e => { F.clips = e.target.value; F.upload = null; sync(); };
   $$("[data-sw]").forEach(s => s.onchange = () => { F[s.dataset.sw] = s.checked; sync(); });
@@ -1075,8 +1084,8 @@ function newVideo() {
     try { await api("/api/presets", {method: "POST", body: {name, form}}); toast(`Saved “${name}”: one tap next time`); presetBar(); }
     catch (e) { toast(e.message, true); } };
   musicPicker(F, sync);
-  if (fromGuide) { F.count = 1; F.draft = true; $$("#cnt button").forEach(b => b.classList.toggle("on", +b.dataset.n === 1));
-    if ($("#draft")) $("#draft").checked = true; try { sessionStorage.removeItem("studio.guide.brand"); } catch (e) {} }
+  if (fromGuide) { F.count = 1; F.draft = true; F.quality = "draft"; $$("#cnt button").forEach(b => b.classList.toggle("on", +b.dataset.n === 1));
+    $$("#qual button").forEach(b => b.classList.toggle("on", b.dataset.q === "draft")); try { sessionStorage.removeItem("studio.guide.brand"); } catch (e) {} }
   sync();
 }
 
@@ -1227,6 +1236,7 @@ async function runPage(brand, run, vsel) {
       ${m.draft ? `<div class="live" style="cursor:default"><span class="chip">draft · 540p</span><div style="flex:1"><b>Happy with this cut?</b>
         <div class="small muted">Make the final at full quality — same script, voice, shots and settings, nothing re-decided.</div></div>
         ${(m.picked || []).length && (m.picked || []).length < vs.length ? `<button class="btn" id="finpicked">Final of ★ picked (${m.picked.length})</button>` : ""}
+        <button class="btn" id="finbest" title="Slower, most careful encode: for ads and hero videos">Best quality</button>
         <button class="btn gold" id="finall">Make final${vs.length > 1 ? ` (all ${vs.length})` : ""} ▸</button></div>` : ""}
       <div class="vtabs">${vs.map(v => `<div class="vtab ${v === cur ? "on" : ""}" data-v="${v.variation}"><b>${(m.picked || []).includes(v.variation) ? "★ " : ""}${esc(v.variation.toUpperCase())}${v.hook_score != null ? ` · ${v.hook_score.toFixed(1)}` : ""}</b><span>${esc(v.angle || "your script")}</span></div>`).join("")}</div>
       <div class="detail">
@@ -1254,9 +1264,11 @@ async function runPage(brand, run, vsel) {
     $$(".fmt").forEach(f => f.onclick = () => { const vd = $("#vid"), t = vd.currentTime; vd.src = f.dataset.src; vd.classList.toggle("wide", f.dataset.fmt !== "9:16");
       vd.currentTime = t; vd.play().catch(() => {}); $$(".fmt").forEach(x => x.classList.toggle("on", x === f)); });
     $("#pick").onclick = async () => { const r = await api("/api/pick", {method: "POST", body: {brand, run, variation: cur.variation, on: !picked}}); m.picked = r.picked; draw(); };
-    const fin = async which => { try { await api("/api/final", {method: "POST", body: {brand, run, variations: which}}); toast("Final queued — full quality"); location.hash = "#/activity"; }
+    const fin = async (which, hq) => { try { await api("/api/final", {method: "POST", body: {brand, run, variations: which, hq: !!hq}});
+      toast(hq ? "Best-quality final queued — this one takes longer" : "Final queued — full quality"); location.hash = "#/activity"; }
       catch (e) { toast(e.message, true); } };
     if ($("#finall")) $("#finall").onclick = () => fin(null);
+    if ($("#finbest")) $("#finbest").onclick = () => fin((m.picked || []).length && m.picked.length < vs.length ? m.picked : null, true);
     if ($("#finpicked")) $("#finpicked").onclick = () => fin(m.picked);
     $("#openf").onclick = () => api("/api/open", {method: "POST", body: {brand, run}}).catch(e => toast(e.message, true));
     const delVideo = async () => {

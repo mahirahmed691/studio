@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.32.0
+
+- **Best quality in the dashboard.** New video's Output step has a Quality choice — Draft (fast 540p preview) · Final (1080p, ready to post) · Best (1080p with the slower, most careful encode, same as `--hq`) — with a one-line note on each and the time estimate scaled to match. A draft's page has a **Best quality** button beside Make final (it finals the ★ picked videos when only some are picked), and Activity labels it "best-quality final".
+
 ## 1.31.1
 
 - Fixed: **Make final** failed with `argument -c/--captions: invalid choice: 'reveal'` when the draft used a caption look built on the "reveal" style (Story). `-c` and the dashboard now accept every caption mode a brand can have, from one list.

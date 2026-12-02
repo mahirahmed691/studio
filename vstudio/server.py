@@ -818,7 +818,7 @@ class Studio:
             meta["drive"] = _read_json(os.path.join(d, ".drive-src.json"))
         return self.jobs.submit("re-caption", brand, argv, f"{brand} · new captions on v{v} ({caplooks.LOOKS[look]['label']})", meta)
 
-    def make_final(self, brand, run, variations=None):
+    def make_final(self, brand, run, variations=None, hq=False):
         """Re-render a draft at full quality from its saved plans: same scripts, voice, shots and settings."""
         d, _ = self.locate(brand, run)
         m, _ = self._manifest(d)
@@ -840,6 +840,8 @@ class Studio:
             raise ValueError(f"the clips folder is gone: {clips_dir}")
         st = m.get("settings") or {}
         argv = ["render", brand, clips_dir, "--use-plan", "", "--no-open", "--no-direct"]   # the approved cut, as is
+        if hq:
+            argv.append("--hq")
         extra = [f for f in str(st.get("FORMATS", "9:16")).replace(" ", "").split(",") if f and f != "9:16"]
         if extra:
             argv += ["--formats", ",".join(extra)]
@@ -861,7 +863,7 @@ class Studio:
             for i, (_, p) in enumerate(plans, 1):                 # renumbered: the render reads plan-v1…vN
                 shutil.copy(p, os.path.join(pd, f"plan-v{i}.json"))
             job["argv"][4] = pd
-        return self.jobs.submit("final", brand, argv, f"{brand} · final of {names} ({run})", meta, prepare)
+        return self.jobs.submit("final", brand, argv, f"{brand} · {'best-quality ' if hq else ''}final of {names} ({run})", meta, prepare)
 
     # renders
     # ── scenes page: a photo → a moving scene, with the cut-out checked first
@@ -1009,8 +1011,10 @@ class Studio:
             raise ValueError(f"clips folder not found: {clips}")
         n = max(1, min(workspace.MAX_VIDEOS if cust else 10, int(req.get("count") or 3)))
         argv = ["render", brand, clips, "-n", str(n), "--no-open"]
-        if req.get("draft"):
+        if req.get("draft") or req.get("quality") == "draft":
             argv.append("--draft")
+        elif req.get("quality") == "best":
+            argv.append("--hq")                                 # slower, most careful final encode
         fmts = [f for f in (req.get("formats") or []) if f in ("4:5", "1:1", "16:9")]
         if fmts:
             argv += ["--formats", ",".join(fmts)]
@@ -2039,7 +2043,7 @@ class Handler(BaseHTTPRequestHandler):
                 b = self._body()
                 self._see(b.get("brand", ""))
                 counted = self._pay()
-                j = S.make_final(b.get("brand", ""), b.get("run", ""), b.get("variations"))
+                j = S.make_final(b.get("brand", ""), b.get("run", ""), b.get("variations"), hq=bool(b.get("hq")))
                 counted()
                 return self._send(200, self._job_out(j))
             if a == ["pick"]:
