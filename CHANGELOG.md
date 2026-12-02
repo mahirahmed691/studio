@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.36.0
+
+- **Command palette:** ⌘K / Ctrl+K or `/` from anywhere (and a search button in the sidebar and on phones). Jump to any page, any video by its hook, any brand's settings, or run an action: switch theme, toggle the sidebar, make the newest draft final. Fuzzy matching that rewards word starts and runs; ↑↓ ↵, Esc. `?` lists every keyboard shortcut.
+- **Loading skeletons** instead of "loading…" and "checking…" text on System and Account.
+- **Video page:** the version tabs only appear when a run has more than one video; the facts row (length, cut, music, critic) sits as one tidy line; the draft banner stacks properly on phones; sentence-case labels throughout.
+
 ## 1.35.0 — refined terminal
 
 A design-system pass across the dashboard, installed app and sign-in page, on desktop and phone, light and dark.

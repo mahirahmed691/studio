@@ -7,7 +7,7 @@
 Studio writes the script, picks the shots, cuts to the beat, drops your product into a lit scene,<br>
 captions every word, scores it with music, and learns which edits you actually keep. **All on your own Mac.**
 
-![version](https://img.shields.io/badge/version-1.35-f5c400?style=flat-square)
+![version](https://img.shields.io/badge/version-1.36-f5c400?style=flat-square)
 ![tests](https://img.shields.io/badge/tests-322%20passing-2ea44f?style=flat-square)
 ![platform](https://img.shields.io/badge/macOS-Apple%20Silicon%20·%208%20GB%20is%20enough-111?style=flat-square)
 ![cost](https://img.shields.io/badge/running%20cost-£0-111?style=flat-square)
@@ -494,6 +494,8 @@ To post from your phone, set `POST_DIR="~/Library/CloudStorage/GoogleDrive-…/M
 ./studio render my-brand ~/Desktop/clips -n 3 -t output/my-brand/scripts-…/           # final
 ./studio review my-brand                                        # every run, side by side
 ```
+
+In the dashboard, **⌘K** (or **/**) opens a command palette: jump to any page, video or brand, switch theme, or make the newest draft final; **?** lists the keyboard shortcuts.
 
 In a colour terminal, a render shows what it's working with as it goes: thumbnails of your footage, each video's cut
 as a filmstrip, and a card for every finished video with its cover, length, hook score and a clickable file link.

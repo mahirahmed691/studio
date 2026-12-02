@@ -675,12 +675,56 @@ main.enter>*:nth-child(2){animation-delay:.03s}main.enter>*:nth-child(3){animati
   .run .meta{padding:8px 10px 10px}.run .meta .hook{font-size:12.5px}
   .stat:after{width:24px}
 }
+
+/* video page */
+@media(max-width:680px){.drafthint{flex-wrap:wrap;gap:10px;align-items:flex-start}.drafthint>div{flex:1 1 100%!important;order:-1}
+  .drafthint>.chip{order:-2}.drafthint .btn{flex:1 1 0;justify-content:center}}
+.facts{gap:6px;flex-wrap:wrap;margin-bottom:14px}.facts .chip{font-size:11.5px;padding:3px 9px}
+/* command palette */
+.kbar{display:flex;align-items:center;gap:8px;width:100%;height:34px;margin:0 0 14px;padding:0 10px;border-radius:var(--r-sm);border:1px solid var(--line);
+  background:var(--panel);color:var(--faint);font:13px var(--sans);cursor:pointer;transition:border-color .15s,color .15s}
+.kbar:hover{border-color:var(--line3);color:var(--mute)}.kbar svg{width:15px;height:15px;flex:none}.kbar span.lbl{flex:1;text-align:left}
+kbd{font:500 10.5px var(--mono);padding:1px 5px;border-radius:4px;border:1px solid var(--line2);background:var(--panel2);color:var(--mute);white-space:nowrap}
+body.collapsed .kbar{justify-content:center;padding:0}body.collapsed .kbar .lbl{display:none}
+.msearch{display:none}
+.pal{position:fixed;inset:0;z-index:300;background:color-mix(in srgb,#000 45%,transparent);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);
+  display:flex;justify-content:center;align-items:flex-start;padding:14vh 16px 16px;animation:palfade .12s ease}
+.pal[hidden]{display:none}
+.palbox{width:100%;max-width:620px;background:var(--panel);border:1px solid var(--line2);border-radius:14px;box-shadow:0 30px 80px -20px #000c,0 0 0 1px #ffd60a22;
+  overflow:hidden;animation:palpop .16s var(--ease)}
+@keyframes palfade{from{opacity:0}}@keyframes palpop{from{opacity:0;transform:translateY(-6px) scale(.985)}}
+.palin{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line)}
+.palin .pr{font:700 16px var(--mono);color:#000;background:var(--accent);border-radius:4px;padding:0 6px}
+.palin input{flex:1;border:0;outline:none;background:none;font:15px var(--sans);color:var(--ink);min-width:0}
+.pallist{max-height:min(52vh,440px);overflow-y:auto;padding:6px}
+.palsec{font:600 10.5px var(--mono);text-transform:uppercase;letter-spacing:1.3px;color:var(--faint);padding:8px 10px 4px}
+.palrow{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:8px;cursor:pointer;color:var(--ink)}
+.palrow.on{background:var(--panel3);box-shadow:inset 2px 0 0 var(--accent)}
+.palrow.static{cursor:default}
+.pali{width:22px;text-align:center;color:var(--mute);font-size:13px;flex:none}
+.palt{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
+.palh{font:11.5px var(--mono);color:var(--faint);white-space:nowrap}
+.palempty{padding:26px;text-align:center;color:var(--mute)}
+.palfoot{display:flex;gap:16px;padding:9px 14px;border-top:1px solid var(--line);font-size:11.5px;color:var(--faint)}.palfoot kbd{margin-right:3px}
+@media(max-width:680px){
+  .msearch{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:var(--panel);color:var(--mute);margin-left:auto;margin-right:8px}
+  .msearch svg{width:17px;height:17px}
+  .pal{padding:10px 10px 0;align-items:flex-start}.palbox{border-radius:14px}.pallist{max-height:62vh}.palfoot{display:none}.palh{font-size:10.5px;max-width:38%;overflow:hidden;text-overflow:ellipsis}
+  .palin input{font-size:16px}
+}
+/* loading skeletons */
+.skel{display:grid;gap:9px;padding:4px 0}.skel i{display:block;height:11px;border-radius:6px;width:100%;
+  background:linear-gradient(90deg,var(--panel2) 0,var(--panel3) 40%,var(--panel2) 80%);background-size:300% 100%;animation:shimmer 1.4s ease-in-out infinite}
+.skel i:nth-child(2){width:86%}.skel i:nth-child(3){width:58%}
+@keyframes shimmer{from{background-position:100% 0}to{background-position:0 0}}
+@media(prefers-reduced-motion:reduce){.skel i{animation:none}.pal,.palbox{animation:none}}
 </style>
 </head>
 <body>
 <aside class="side">
   <button class="collapse-btn" id="collapse" title="Collapse sidebar ( [ )" aria-label="Toggle sidebar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M15 18l-6-6 6-6"/></svg></button>
   <div class="brandmark"><i></i><div><b>studio</b><small id="ver">brand videos</small></div></div>
+  <button class="kbar" id="kbar" title="Search and commands (⌘K)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="lbl">Search…</span><kbd class="lbl">⌘K</kbd></button>
   <nav class="nav" id="nav">
     <a href="#/" data-r="library" title="Library (L)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg><span class="lbl">Library</span></a>
     <a href="#/new" data-r="new" title="New video (N)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg><span class="lbl">New video</span></a>
@@ -700,6 +744,7 @@ main.enter>*:nth-child(2){animation-delay:.03s}main.enter>*:nth-child(3){animati
 </aside>
 <header class="appbar"><a class="mk" href="#/"><i></i><b>studio</b></a>
   <a class="live-pill" id="mlive" href="#/activity"><i></i><span>rendering</span></a>
+  <button class="msearch" id="msearch" aria-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
   <button class="me" id="mme" aria-label="Account and more">·</button></header>
 <main id="main"></main>
 <nav class="tabbar" id="tabbar" aria-label="Main">
@@ -710,6 +755,10 @@ main.enter>*:nth-child(2){animation-delay:.03s}main.enter>*:nth-child(3){animati
   <button id="mmore" data-r="more"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>More</button>
 </nav>
 <div class="scrim" id="scrim"></div>
+<div class="pal" id="pal" role="dialog" aria-modal="true" aria-label="Search and commands" hidden>
+  <div class="palbox"><div class="palin"><span class="pr">&gt;</span><input id="palq" placeholder="Jump to a page, video, brand or action…" autocomplete="off" spellcheck="false"><kbd>esc</kbd></div>
+    <div class="pallist" id="pallist" role="listbox"></div>
+    <div class="palfoot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>↵</kbd> open</span><span><kbd>?</kbd> shortcuts</span></div></div></div>
 <div class="sheet" id="sheet" role="dialog" aria-label="More">
   <div class="grab"></div>
   <div class="acct"><div class="me" id="sme">·</div><div style="flex:1;min-width:0"><b id="sname">studio</b><div class="small muted" id="splan"></div></div></div>
@@ -1099,7 +1148,7 @@ function newVideo() {
         <div class="team-only"><div class="drop" id="drop" role="button" tabindex="0">Tap to choose videos or photos, or drop them here<div class="files" id="files"></div></div>
         <input type="file" id="picker" multiple accept="video/*,image/*" hidden>
         <div class="field" id="earlier" hidden><label>Or reuse an earlier upload</label><select class="in" id="prev"></select></div></div>
-        <div class="cust-only" id="gd"><div class="small muted">loading…</div></div>
+        <div class="cust-only" id="gd"><div class="skel" aria-label="Loading"><i></i><i></i><i></i></div></div>
       </div>
       <div class="sect"><h3>3 · <span id="s-script">Script</span></h3>
         <div class="opts">${opt("mode", "ai", `<span data-ad>AI writes it</span><span data-edit>AI writes the captions</span>`, `<span data-ad>hook tournament picks the best</span><span data-edit>from what's in your clips</span>`)}${opt("mode", "own", `<span data-ad>My script</span><span data-edit>My own captions</span>`, "one line per shot · more versions: separate with ---")}</div>
@@ -1468,12 +1517,12 @@ async function runPage(brand, run, vsel) {
       ${m.drive ? `<div class="plan">${m.drive.pending ? `<span><b>Sending to your Google Drive…</b> <span class="muted">full quality lands in your "studio" folder</span></span>
           <button class="btn sm" id="gdretry">Try again</button>` : `<span><b>In your Google Drive</b> <span class="muted">full quality · this app keeps a lighter copy to watch</span></span>
           ${m.drive.folder ? `<a class="btn sm" href="${esc(m.drive.folder)}" target="_blank" rel="noopener">Open folder ↗</a>` : ""}`}</div>` : ""}
-      ${m.draft ? `<div class="live" style="cursor:default"><span class="chip">draft · 540p</span><div style="flex:1"><b>Happy with this cut?</b>
+      ${m.draft ? `<div class="live drafthint" style="cursor:default"><span class="chip">draft · 540p</span><div style="flex:1"><b>Happy with this cut?</b>
         <div class="small muted">Make the final at full quality — same script, voice, shots and settings, nothing re-decided.</div></div>
         ${(m.picked || []).length && (m.picked || []).length < vs.length ? `<button class="btn" id="finpicked">Final of ★ picked (${m.picked.length})</button>` : ""}
         <button class="btn" id="finbest" title="Slower, most careful encode: for ads and hero videos">Best quality</button>
         <button class="btn gold" id="finall">Make final${vs.length > 1 ? ` (all ${vs.length})` : ""} ▸</button></div>` : ""}
-      <div class="vtabs">${vs.map(v => `<div class="vtab ${v === cur ? "on" : ""}" data-v="${v.variation}"><b>${(m.picked || []).includes(v.variation) ? "★ " : ""}${esc(v.variation.toUpperCase())}${v.hook_score != null ? ` · ${v.hook_score.toFixed(1)}` : ""}</b><span>${esc(v.angle || "your script")}</span></div>`).join("")}</div>
+      ${vs.length > 1 ? `<div class="vtabs">${vs.map(v => `<div class="vtab ${v === cur ? "on" : ""}" data-v="${v.variation}"><b>${(m.picked || []).includes(v.variation) ? "★ " : ""}${esc(v.variation.toUpperCase())}${v.hook_score != null ? ` · ${v.hook_score.toFixed(1)}` : ""}</b><span>${esc(v.angle || "your script")}</span></div>`).join("")}</div>` : ""}
       <div class="detail">
         <div><div class="phone"><video id="vid" src="${base + esc(cur.file)}" controls playsinline preload="metadata" poster="${cur.cover ? base + esc(cur.cover) : ""}"></video></div>
           <div class="fmts">${fm.map((f, i) => { const [w, h] = f.fmt.split(":").map(Number);
@@ -1483,9 +1532,9 @@ async function runPage(brand, run, vsel) {
             ${m.drive && m.drive.files && m.drive.files[cur.file] ? `<a class="btn" href="${esc(m.drive.files[cur.file])}" target="_blank" rel="noopener">Open in Drive ↗</a>`
               : `<a class="btn" href="${base + esc(cur.file)}" download>⤓ Download</a>`}
             <button class="btn" id="sharev" title="A link a client can watch and comment on, no account needed">Share with client</button>
-            <button class="btn bad" id="delv" title="Delete this video (Delete key) — undo-able">${TRASH_SVG} delete ${esc(cur.variation)}</button></div></div>
+            <button class="btn bad" id="delv" title="Delete this video (Delete key) — undo-able">${TRASH_SVG} Delete ${esc(cur.variation.toUpperCase())}</button></div></div>
         <div>
-          <div class="row">${cur.title ? `<span class="chip">title: ${esc(cur.title)}</span>` : ""}${(cur.labels || []).map(l => `<span class="chip">${esc(l)}</span>`).join("")}
+          <div class="row facts">${cur.title ? `<span class="chip">title: ${esc(cur.title)}</span>` : ""}${(cur.labels || []).map(l => `<span class="chip">${esc(l)}</span>`).join("")}
             ${cur.duration ? `<span class="chip">${cur.duration.toFixed(1)}s</span>` : ""}
             ${cur.edit ? `<span class="chip ${/gemini/.test(cur.edit.chosen) ? "gold" : ""}" title="${esc(cur.edit.board.map(b => `${b.cut} ${b.score.toFixed(1)}`).join(" · "))}">cut: ${esc(cur.edit.chosen)}</span>` : ""}
             ${cur.music && cur.music.source === "library" ? `<span class="chip" title="${esc(cur.music.credit || "no credit needed")}">♪ ${esc(cur.music.title || "library track")}${cur.music.credit ? " · credit in caption" : ""}</span>`
@@ -1873,10 +1922,10 @@ async function system() {
         <div class="card"><h2>Storage</h2><div class="meter"><i style="width:${pct}%;background:${s.disk.free_gb < 5 ? "var(--bad)" : "var(--gold2)"}"></i></div>
           <div class="small muted" style="margin-top:8px">${s.disk.free_gb} GB free of ${s.disk.total_gb} GB${s.cache_gb != null ? ` · studio cache ${s.cache_gb} GB` : ""}</div>
           <div id="cleancard" style="margin-top:12px"><div class="small faint">checking what can go…</div></div></div>
-        <div class="card" id="storagecard"><h2>Cloud storage</h2><div class="small muted">loading…</div></div>
-        <div class="card" id="accountscard"><h2>Accounts</h2><div class="small muted">loading…</div></div>
-        <div class="card" id="extrascard"><h2>Extras</h2><div class="small muted">loading…</div></div>
-        <div class="card" id="trashcard"><h2>Trash</h2><div class="small muted">loading…</div></div>
+        <div class="card" id="storagecard"><h2>Cloud storage</h2><div class="skel" aria-label="Loading"><i></i><i></i><i></i></div></div>
+        <div class="card" id="accountscard"><h2>Accounts</h2><div class="skel" aria-label="Loading"><i></i><i></i><i></i></div></div>
+        <div class="card" id="extrascard"><h2>Extras</h2><div class="skel" aria-label="Loading"><i></i><i></i><i></i></div></div>
+        <div class="card" id="trashcard"><h2>Trash</h2><div class="skel" aria-label="Loading"><i></i><i></i><i></i></div></div>
         <div class="card"><h2>Models in Ollama</h2>${s.ollama.models.length ? s.ollama.models.map(m => `<span class="chip" style="margin:3px">${esc(m)}</span>`).join("") : `<span class="faint small">none / offline</span>`}</div>
         <div class="card"><h2>Updates</h2><div class="small muted">Updates pull from GitHub, run checks and roll themselves back if anything fails.</div>
           <div class="row" style="margin-top:10px"><button class="btn sm" id="apply">Update now</button><button class="btn sm ghost" id="rb">Roll back</button></div></div>
@@ -1926,8 +1975,8 @@ async function account() {
         ${ME.local ? `<div class="small muted">This is the studio Mac itself, so no sign-in is needed here.</div>` : `<div class="row" style="gap:8px;flex-wrap:wrap">
           <button class="btn sm" id="chpw">Change my password</button><button class="btn sm" id="outall">Sign out everywhere</button>
           <button class="btn sm" id="out1">Sign out</button></div>`}</div>
-      <div class="card cust-only" id="drivecard"><h2>Google Drive</h2><div class="small muted">checking…</div></div>
-      <div class="card" id="notifcard"><h2>Notifications</h2><div class="small muted">checking…</div></div>
+      <div class="card cust-only" id="drivecard"><h2>Google Drive</h2><div class="skel" aria-label="Loading"><i></i><i></i><i></i></div></div>
+      <div class="card" id="notifcard"><h2>Notifications</h2><div class="skel" aria-label="Loading"><i></i><i></i><i></i></div></div>
       <div class="card" id="installcard" hidden><h2>Install the app</h2><div class="small muted" id="installtxt"></div>
         <div class="row" style="margin-top:10px"><button class="btn sm gold" id="installbtn" hidden>Install</button></div></div>
       <div class="card"><h2>Theme</h2><div class="row" style="gap:8px">${["light", "dark", "system"].map(t => `<button class="btn sm" data-t="${t}">${t === "system" ? "Auto" : t[0].toUpperCase() + t.slice(1)}</button>`).join("")}</div></div>
@@ -2514,6 +2563,80 @@ addEventListener("keydown", e => { if (e.target.matches("input,textarea,select")
   if (runKeys && location.hash.startsWith("#/run/")) runKeys(e);
   if (e.key === "[") return setCollapsed(!document.body.classList.contains("collapsed"));
   const k = {n: "#/new", l: "#/", a: "#/activity", r: "#/insights", b: "#/brands", s: "#/system"}[e.key]; if (k && !e.metaKey && !e.ctrlKey) location.hash = k; });
+
+// ───────────────────────────────────── command palette (⌘K · / · ?) and the shortcuts it teaches
+const PAL = {items: [], sel: 0, help: false};
+const SHORTCUTS = [["⌘K or /", "search and commands"], ["n", "new video"], ["l", "library"], ["a", "activity"], ["r", "results"],
+  ["b", "brands"], ["s", "system"], ["[", "collapse the sidebar"], ["← →", "previous / next video (video page)"], ["esc", "close · stop selecting"], ["?", "this list"]];
+function palItems() {
+  const go = (t, h, hint, icon = "→") => ({t, hint, icon, run: () => { location.hash = h; }});
+  const team = ME.role !== "customer";
+  const out = [go("Library", "#/", "page · l", "▦"), go("New video", "#/new", "page · n", "＋"), go("Activity", "#/activity", "page · a", "∿"),
+    go("Results", "#/insights", "page · r", "▤"), go("Brands", "#/brands", "page · b", "◇"), go("Watch", "#/watch", "swipe through videos", "▶")];
+  if (team) out.push(go("Scenes", "#/scenes", "page", "▢"), go("System", "#/system", "page · s", "⚙"));
+  out.push(go("Account", "#/account", "page", "◯"),
+    {t: "Theme: light", hint: "action", icon: "☀", run: () => applyTheme("light")}, {t: "Theme: dark", hint: "action", icon: "☾", run: () => applyTheme("dark")},
+    {t: "Theme: match my device", hint: "action", icon: "◐", run: () => applyTheme("system")},
+    {t: "Toggle sidebar", hint: "action · [", icon: "⇤", run: () => setCollapsed(!document.body.classList.contains("collapsed"))},
+    {t: "Keyboard shortcuts", hint: "?", icon: "⌨", keep: true, run: () => palHelp(true)});
+  const draft = STATE.runs.find(r => r.draft && r.ok);
+  if (draft) out.push({t: `Make final: ${draft.first || bname(draft.brand)}`, hint: `newest draft · ${bname(draft.brand)}`, icon: "★", run: () => makeFinal(draft.brand, draft.run)});
+  STATE.brands.forEach(b => out.push(go(`${bname(b)} settings`, "#/brands/" + encodeURIComponent(b), "brand", "◇")));
+  STATE.jobs.filter(j => ["running", "queued"].includes(j.state)).forEach(j => out.push(go(j.title, "#/activity", j.state, "∿")));
+  STATE.runs.slice(0, 300).forEach(r => out.push(go(r.first || "Untitled", `#/run/${encodeURIComponent(r.brand)}/${encodeURIComponent(r.run)}`,
+    `${bname(r.brand)} · ${ago(r.time)}${r.draft ? " · draft" : ""}`, "▶")));
+  return out;
+}
+function palScore(q, t) {                                  // best subsequence match over every start: word starts and runs score
+  if (!q) return 1;
+  t = t.toLowerCase();
+  const from = st => { let i = st, score = 0, run = 0;
+    for (const c of q) { const j = t.indexOf(c, i); if (j < 0) return 0;
+      run = j === i && i !== st ? run + 1 : 0; score += 1 + run * 2 + (j === 0 || " ·:-/".includes(t[j - 1]) ? 3 : 0) - Math.min(3, (j - i) * 0.15); i = j + 1; }
+    return score; };
+  let best = 0;
+  for (let st = t.indexOf(q[0]); st >= 0 && st < t.length; st = t.indexOf(q[0], st + 1)) best = Math.max(best, from(st));
+  return best - t.length * 0.01;
+}
+function palDraw() {
+  const q = $("#palq").value.trim().toLowerCase(), L = $("#pallist");
+  if (PAL.help) {
+    L.innerHTML = `<div class="palsec">Keyboard shortcuts</div>${SHORTCUTS.map(([k, t]) => `<div class="palrow static"><span class="pali">⌨</span><span class="palt">${esc(t)}</span><kbd>${esc(k)}</kbd></div>`).join("")}`;
+    return;
+  }
+  const all = palItems();
+  const need = q.length * 2.6;                              // loose letter-hopping isn't a match
+  PAL.items = q ? all.map(it => [Math.max(palScore(q, it.t) * 1.15, palScore(q, `${it.t} ${it.hint || ""}`)), it]).filter(x => x[0] >= need).sort((a, b) => b[0] - a[0]).slice(0, 40).map(x => x[1]) : all.slice(0, 14);
+  PAL.sel = Math.min(PAL.sel, Math.max(0, PAL.items.length - 1));
+  L.innerHTML = PAL.items.length ? PAL.items.map((it, i) => `<div class="palrow ${i === PAL.sel ? "on" : ""}" role="option" aria-selected="${i === PAL.sel}" data-i="${i}">
+      <span class="pali">${it.icon}</span><span class="palt">${esc(it.t)}</span><span class="palh">${esc(it.hint || "")}</span></div>`).join("")
+    : `<div class="palempty">No match for “${esc(q)}”</div>`;
+  const on = L.querySelector(".on"); if (on) on.scrollIntoView({block: "nearest"});
+}
+function palHelp(on) { PAL.help = on; $("#palq").placeholder = on ? "Shortcuts · type to search again" : "Jump to a page, video, brand or action…"; palDraw(); }
+function palOpen(help = false) {
+  $("#pal").hidden = false; document.body.classList.add("pal-open"); $("#palq").value = ""; PAL.sel = 0; palHelp(help);
+  requestAnimationFrame(() => $("#palq").focus());
+}
+function palClose() { $("#pal").hidden = true; document.body.classList.remove("pal-open"); }
+function palRun(i) { const it = PAL.items[i]; if (!it) return; if (!it.keep) palClose(); it.run(); }
+$("#palq").addEventListener("input", () => { PAL.sel = 0; if (PAL.help) palHelp(false); else palDraw(); });
+$("#palq").addEventListener("keydown", e => {
+  if (e.key === "ArrowDown" || (e.key === "n" && e.ctrlKey)) { e.preventDefault(); PAL.sel = Math.min(PAL.items.length - 1, PAL.sel + 1); palDraw(); }
+  else if (e.key === "ArrowUp" || (e.key === "p" && e.ctrlKey)) { e.preventDefault(); PAL.sel = Math.max(0, PAL.sel - 1); palDraw(); }
+  else if (e.key === "Enter") { e.preventDefault(); palRun(PAL.sel); }
+  else if (e.key === "Escape") { e.preventDefault(); PAL.help && $("#palq").value === "" ? palHelp(false) : palClose(); }
+  else if (e.key === "?" && !$("#palq").value) { e.preventDefault(); palHelp(!PAL.help); }
+});
+$("#pallist").addEventListener("click", e => { const r = e.target.closest(".palrow[data-i]"); if (r) palRun(+r.dataset.i); });
+$("#pal").addEventListener("mousedown", e => { if (e.target.id === "pal") palClose(); });
+$("#kbar").onclick = () => palOpen(); $("#msearch").onclick = () => palOpen();
+addEventListener("keydown", e => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); $("#pal").hidden ? palOpen() : palClose(); return; }
+  if (!$("#pal").hidden || e.target.matches("input,textarea,select") || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === "/") { e.preventDefault(); palOpen(); }
+  else if (e.key === "?") { e.preventDefault(); palOpen(true); }
+}, true);
 if ("serviceWorker" in navigator && isSecureContext) navigator.serviceWorker.register("/sw.js").catch(() => {});
 $("#minstall").hidden = !(IOS && !STANDALONE);
 $("#minstall").onclick = () => { sheet(false); install(); };
