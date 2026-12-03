@@ -34,6 +34,8 @@ def hook_title(llm, brand, script, cache_dir):
         return ""
     if brand.TITLE_MODE == "fixed":
         return brand.HOOK_TITLE.strip()
+    if brand.VOICE_STYLE == "edit":               # a personal edit has no product: an auto "product" title card would
+        return ""                                 # just echo the brief (it once burned in "MY OWN FOOTAGE: A PERSONAL")
     key = hashlib.sha1((script + brand.SUBJECT).encode(), usedforsecurity=False).hexdigest()[:16]
     cp = os.path.join(cache_dir, f"title-{key}.json")
     if os.path.exists(cp):
@@ -47,7 +49,9 @@ def hook_title(llm, brand, script, cache_dir):
     except LLMUnavailable:
         return brand.HOOK_TITLE.strip()
     t = re.sub(r"[\"“”#*]", "", t.splitlines()[0] if t else "").strip().upper()
-    t = " ".join(t.split()[:5])[:32]
+    t = " ".join(t.split()[:5])
+    if len(t) > 32:                                # cut on a word, never mid-word
+        t = t[:33].rsplit(" ", 1)[0]
     os.makedirs(cache_dir, exist_ok=True)
     json.dump({"title": t}, open(cp, "w"))
     return t

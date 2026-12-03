@@ -1033,10 +1033,10 @@ function library() {
     ${installTip()}
     <div id="live">${liveStrip()}</div>
     <div class="stats">
-      <div class="stat"><b>${vids}</b><span>videos made</span></div>
+      <div class="stat"><b>${vids}</b><span>${vids === 1 ? "video" : "videos"} made${runs.length ? ` · ${runs.length} ${runs.length === 1 ? "run" : "runs"}` : ""}</span></div>
       <div class="stat"><b>${thisWeek}</b><span>this week</span></div>
-      <div class="stat"><b>${picked}</b><span>picked to post</span></div>
-      <div class="stat"><b>${best ? best.toFixed(1) : "–"}</b><span>best hook score</span></div>
+      <div class="stat">${picked ? `<b>${picked}</b><span>picked to post</span>` : `<b class="faint">0</b><span>picked · ★ a video to pick it</span>`}</div>
+      <div class="stat">${best ? `<b>${best.toFixed(1)}</b><span>best hook score</span>` : `<b class="faint">–</b><span>hook score · after the critic runs</span>`}</div>
     </div>
     <div class="filters">
       ${brandPick("bf", STATE.brands, filters.brand, "all")}
@@ -1070,7 +1070,7 @@ function library() {
             ${r.lang && r.lang !== "en" ? `<span class="chip">عربي</span>` : ""}${r.legacy ? `<span class="chip">older</span>` : ""}</div>
           <div class="first">${esc(r.first)}</div></div>
         <div class="meta"><div class="hook">${esc(r.first || "Untitled")}</div><div class="row2"><b>${esc(bname(r.brand))}</b><span>${r.ok}/${r.variations} · ${esc(ago(r.time))}</span></div></div></div>`).join("")}</div>`
-      : `<div class="empty"><b>${runs.length ? "Nothing matches" : "No videos found"}</b>${runs.length ? "Try another brand or search, or switch Drafts on."
+      : `<div class="empty"><b>${runs.length ? "Nothing matches" : "No videos found"}</b>${runs.length ? (!filters.drafts && runs.some(r => r.draft) ? `${runs.filter(r => r.draft).length} hidden as drafts. <a href="#" id="showdr">Show drafts</a>` : "Try another brand or search, or switch Drafts on.")
           : STATE.customer ? `Your videos will show up here. <a href="#/new">Make your first one ▸</a>` : `Looking in:<br>${(STATE.libraries || []).map(l => `<span class="kbd">${esc(l)}</span>`).join("<br>")}<br><br>
              Videos made before the move live in your old folder — show them with<br><span class="kbd">./studio serve --library ~/MoneyPrinterTurbo/output</span>
              <br>or add it for good in <span class="kbd">studio.toml</span>: <span class="kbd">[library] extra = ["~/MoneyPrinterTurbo/output"]</span>
@@ -1079,6 +1079,7 @@ function library() {
   let shown = [];
   const reload = async () => { const y = scrollY; await refresh(); library(); scrollTo(0, y); };
   draw();
+  $("#gal").addEventListener("click", e => { if (e.target.id !== "showdr") return; e.preventDefault(); e.stopPropagation(); filters.drafts = true; $("#dr").checked = true; saveFilters(); draw(); }, true);
   $("#gal").onclick = async e => {
     const card = e.target.closest(".run"); if (!card) return;
     const {k, b, r} = card.dataset;
@@ -1181,7 +1182,7 @@ function newVideo() {
         <div class="row">${[["no_intro", "Skip logo intro"], ["no_outro", "Skip end card"], ["no_direct", "Skip AI director"], ["no_vision", "No vision matching"]].map(([k, t]) => `<label class="switch small"><input type="checkbox" data-sw="${k}" ${F[k] ? "checked" : ""}><i></i>${t}</label>`).join("")}</div>
         </details>
       </div>
-      <div class="row"><button class="btn gold" id="go">Render ▸</button><button class="btn team-only" id="savep" title="Remember these choices as a one-tap preset">Save as preset</button><span class="chip" id="eta" hidden></span><span class="small faint" id="cmd"></span></div>
+      <div class="row"><button class="btn gold" id="go">Render ▸</button><button class="btn team-only" id="savep" title="Remember these choices as a one-tap preset">Save as preset</button><span class="chip" id="eta" hidden></span><span class="small faint team-only" id="cmd"></span></div>
     </div>`;
   F.mode = "ai";
   const sync = () => {
@@ -1742,8 +1743,9 @@ async function insights(brand) {
       return;
     }
     el.innerHTML = `<h2>What studio has learned</h2><div class="small muted" style="margin-bottom:8px">From the videos you pick (★), make final, delete, and the results you log here. Its judge leans toward these when choosing between cuts.</div>` +
-      rows.map(b => `<div style="padding:8px 0;border-top:1px solid var(--line)"><b>${esc(bname(b.brand))}</b> <span class="small faint">· ${b.votes} vote(s)${b.posted ? ` · ${b.posted} with results` : ""}</span>
-        <div class="small" style="margin-top:4px">${b.note ? `<span class="muted">${esc(b.note)}</span>` : (b.likes.length ? "You keep " + b.likes.map(l => `<b>${esc(l.text)}</b>`).join(", ") : `<span class="muted">no strong pattern yet</span>`) + (b.look ? ` · captions: <b>${esc(b.look)}</b>` : "")}</div></div>`).join("");
+      rows.filter(b => b.votes).map(b => `<div style="padding:8px 0;border-top:1px solid var(--line)"><b>${esc(bname(b.brand))}</b> <span class="small faint">· ${b.votes} ${b.votes === 1 ? "vote" : "votes"}${b.posted ? ` · ${b.posted} with results` : ""}</span>
+        <div class="small" style="margin-top:4px">${b.note ? `<span class="muted">${esc(b.note)}</span>` : (b.likes.length ? "You keep " + b.likes.map(l => `<b>${esc(l.text)}</b>`).join(", ") : `<span class="muted">no strong pattern yet</span>`) + (b.look ? ` · captions: <b>${esc(b.look)}</b>` : "")}</div></div>`).join("") +
+      (rows.some(b => !b.votes) ? `<div class="small faint" style="padding:8px 0;border-top:1px solid var(--line)">No votes yet: ${rows.filter(b => !b.votes).map(b => esc(bname(b.brand))).join(", ")}. Pick (★), make final or delete a few of their videos.</div>` : "");
   };
   setTimeout(tasteCard, 0);
   main.innerHTML = `
