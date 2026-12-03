@@ -1065,7 +1065,7 @@ function library() {
       <div class="run ${selected.has(key(r)) ? "sel" : ""}" data-k="${esc(key(r))}" data-b="${esc(r.brand)}" data-r="${esc(r.run)}">
         <div class="cov" style="${r.cover ? `background-image:url('${esc(r.cover)}')` : ""}">
           ${selecting ? `<span class="tick">${selected.has(key(r)) ? "✓" : ""}</span>` : `<button class="trashbtn" title="Delete (undo-able)">${TRASH_SVG}</button>`}
-          <div class="tl">${r.picked.length ? `<span class="chip gold">★ ${r.picked.length}</span>` : ""}${r.draft ? `<span class="chip">draft</span>` : ""}
+          <div class="tl">${r.ready ? `<span class="chip ok" title="The critic rated ${r.ready > 1 ? "these" : "this"} 7+/10 with a strong hook">✓ ready${r.ready > 1 ? " " + r.ready : ""}</span>` : ""}${r.picked.length ? `<span class="chip gold">★ ${r.picked.length}</span>` : ""}${r.draft ? `<span class="chip">draft</span>` : ""}
             ${r.best_hook ? `<span class="chip gold">hook ${r.best_hook.toFixed(1)}</span>` : ""}${r.formats.length > 1 ? `<span class="chip blue">${r.formats.length} formats</span>` : ""}
             ${r.lang && r.lang !== "en" ? `<span class="chip">عربي</span>` : ""}${r.legacy ? `<span class="chip">older</span>` : ""}</div>
           <div class="first">${esc(r.first)}</div></div>
@@ -1121,11 +1121,15 @@ function newVideo() {
              vibe: read("studio.vibe", "chill"), length: +read("studio.length", "20"), voiceover: false, caption_look: "",
              msrc: "auto", track: "", mstart: "auto",
              brand: fromGuide && RB.includes(fromGuide) ? fromGuide : RB.includes("honey") ? "honey" : RB[0], count: 3, draft: read("studio.draft", "1") === "1",
-             quality: read("studio.quality", read("studio.draft", "1") === "1" ? "draft" : "final"), formats: [], lang: "", sfx: "", captions: "",
+             quality: "", formats: [], lang: "", sfx: "", captions: "",
              candidates: 8, look: "", vfx: "", clips: localStorage.getItem("studio.clips") || "", upload: null, script: "", no_intro: false, no_outro: false, no_direct: false, no_vision: false,
              scenes: false, scene_product: "", scene_prompt: ""};
   try { const p = JSON.parse(sessionStorage.getItem("studio.preset") || "null"); sessionStorage.removeItem("studio.preset");
     if (p && typeof p === "object") { for (const k of PRESET_KEYS) if (k in p) F[k] = p[k]; if (p.brand && !RB.includes(p.brand)) F.brand = RB[0]; } } catch (e) {}
+  // quality is remembered per kind: a personal edit is for posting, so it starts at Final
+  const qualFor = k => k === "edit" ? read("studio.quality.edit", "final") : read("studio.quality", read("studio.draft", "1") === "1" ? "draft" : "final");
+  if (!F.quality) F.quality = qualFor(F.kind);
+  F.draft = F.quality === "draft";
   const preUpload = /^[a-f0-9]{12}$/.test(HQ.get("upload") || "") ? HQ.get("upload") : null;
   if (preUpload) { F.upload = preUpload; F.clips = ""; }
   const opt = (k, v, title, sub) => `<div class="opt ${F[k] === v ? "on" : ""}" data-k="${k}" data-v="${esc(v)}"><b>${title}</b>${sub ? `<span>${sub}</span>` : ""}</div>`;
@@ -1229,13 +1233,14 @@ function newVideo() {
   $(".form").addEventListener("click", e => { const o = e.target.closest(".opt[data-k]"); if (o) { F[o.dataset.k] = o.dataset.v;
       if (o.dataset.k === "caption_look") F.captions = ""; if (o.dataset.k === "captions") F.caption_look = ""; sync(); }
     const f = e.target.closest("#fmts .opt"); if (f) { const v = f.dataset.f; F.formats = F.formats.includes(v) ? F.formats.filter(x => x !== v) : [...F.formats, v]; sync(); } });
-  $$("#kind button").forEach(b => b.onclick = () => { F.kind = b.dataset.k; store("studio.kind", F.kind); sync(); });
+  $$("#kind button").forEach(b => b.onclick = () => { F.kind = b.dataset.k; store("studio.kind", F.kind);
+    F.quality = qualFor(F.kind); F.draft = F.quality === "draft"; $$("#qual button").forEach(x => x.classList.toggle("on", x.dataset.q === F.quality)); sync(); });
   $$("#len button").forEach(b => b.onclick = () => { F.length = +b.dataset.n; store("studio.length", String(F.length));
     $$("#len button").forEach(x => x.classList.toggle("on", x === b)); sync(); });
   $("#vo").onchange = e => { F.voiceover = e.target.checked; };
   $$("#cnt button").forEach(b => b.onclick = () => { F.count = +b.dataset.n; $$("#cnt button").forEach(x => x.classList.toggle("on", x === b)); sync(); });
   $$("#qual button").forEach(b => b.onclick = () => { F.quality = b.dataset.q; F.draft = F.quality === "draft";
-    store("studio.quality", F.quality); store("studio.draft", F.draft ? "1" : "0");
+    store(F.kind === "edit" ? "studio.quality.edit" : "studio.quality", F.quality); if (F.kind !== "edit") store("studio.draft", F.draft ? "1" : "0");
     $$("#qual button").forEach(x => x.classList.toggle("on", x === b)); sync(); });
   $("#cand").oninput = e => { F.candidates = +e.target.value; $("#candv").textContent = F.candidates; sync(); };
   $("#clips").oninput = e => { F.clips = e.target.value; F.upload = null; sync(); };
@@ -1523,7 +1528,7 @@ async function runPage(brand, run, vsel) {
         ${(m.picked || []).length && (m.picked || []).length < vs.length ? `<button class="btn" id="finpicked">Final of ★ picked (${m.picked.length})</button>` : ""}
         <button class="btn" id="finbest" title="Slower, most careful encode: for ads and hero videos">Best quality</button>
         <button class="btn gold" id="finall">Make final${vs.length > 1 ? ` (all ${vs.length})` : ""} ▸</button></div>` : ""}
-      ${vs.length > 1 ? `<div class="vtabs">${vs.map(v => `<div class="vtab ${v === cur ? "on" : ""}" data-v="${v.variation}"><b>${(m.picked || []).includes(v.variation) ? "★ " : ""}${esc(v.variation.toUpperCase())}${v.hook_score != null ? ` · ${v.hook_score.toFixed(1)}` : ""}</b><span>${esc(v.angle || "your script")}</span></div>`).join("")}</div>` : ""}
+      ${vs.length > 1 ? `<div class="vtabs">${vs.map(v => `<div class="vtab ${v === cur ? "on" : ""}" data-v="${v.variation}"><b>${(m.picked || []).includes(v.variation) ? "★ " : ""}${v.ready ? "✓ " : ""}${esc(v.variation.toUpperCase())}${v.hook_score != null ? ` · ${v.hook_score.toFixed(1)}` : ""}</b><span>${esc(v.angle || "your script")}</span></div>`).join("")}</div>` : ""}
       <div class="detail">
         <div><div class="phone"><video id="vid" src="${base + esc(cur.file)}" controls playsinline preload="metadata" poster="${cur.cover ? base + esc(cur.cover) : ""}"></video></div>
           <div class="fmts">${fm.map((f, i) => { const [w, h] = f.fmt.split(":").map(Number);
@@ -1532,10 +1537,13 @@ async function runPage(brand, run, vsel) {
             <button class="btn" id="sharefile" title="Send to Instagram, TikTok, WhatsApp, Photos…">↗ Share</button>
             ${m.drive && m.drive.files && m.drive.files[cur.file] ? `<a class="btn" href="${esc(m.drive.files[cur.file])}" target="_blank" rel="noopener">Open in Drive ↗</a>`
               : `<a class="btn" href="${base + esc(cur.file)}" download>⤓ Download</a>`}
+            ${cur.no_music ? `<a class="btn" href="${base + esc(cur.no_music)}" download title="Same video without the music: add a trending sound in TikTok or Instagram">⤓ No music</a>` : ""}
             <button class="btn" id="sharev" title="A link a client can watch and comment on, no account needed">Share with client</button>
             <button class="btn bad" id="delv" title="Delete this video (Delete key) — undo-able">${TRASH_SVG} Delete ${esc(cur.variation.toUpperCase())}</button></div></div>
         <div>
-          <div class="row facts">${cur.title ? `<span class="chip">title: ${esc(cur.title)}</span>` : ""}${(cur.labels || []).map(l => `<span class="chip">${esc(l)}</span>`).join("")}
+          <div class="row facts">${cur.ready ? `<span class="chip ok" title="Gemini rated it ${cur.critic.score.toFixed(0)}/10, hook ${(cur.critic.hook || 0).toFixed(0)}/10">✓ ready to post</span>`
+              : cur.critic && cur.critic.score && !m.draft ? `<span class="chip" title="Below 7/10 overall or on the hook: see the critic's notes">not ready · ${cur.critic.score.toFixed(0)}/10</span>` : ""}
+            ${cur.recut ? `<span class="chip" title="No version passed the first time, so studio cut one more">re-cut</span>` : ""}${cur.title ? `<span class="chip">title: ${esc(cur.title)}</span>` : ""}${(cur.labels || []).map(l => `<span class="chip">${esc(l)}</span>`).join("")}
             ${cur.duration ? `<span class="chip">${cur.duration.toFixed(1)}s</span>` : ""}
             ${cur.edit ? `<span class="chip ${/gemini/.test(cur.edit.chosen) ? "gold" : ""}" title="${esc(cur.edit.board.map(b => `${b.cut} ${b.score.toFixed(1)}`).join(" · "))}">cut: ${esc(cur.edit.chosen)}</span>` : ""}
             ${cur.music && cur.music.source === "library" ? `<span class="chip" title="${esc(cur.music.credit || "no credit needed")}">♪ ${esc(cur.music.title || "library track")}${cur.music.credit ? " · credit in caption" : ""}</span>`

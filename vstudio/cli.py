@@ -93,6 +93,9 @@ def _brand(name, args=None):
             ov.setdefault("INTERPOLATE", "ffmpeg")
             ov.setdefault("SUBJECT_LAYER", "off")
             warn("low memory on this Mac: AI slow-mo and the subject layer are off for this render")
+    from . import workspace
+    if workspace.is_edit_brand(name) and os.path.isfile(os.path.join(ROOT, "brands", f"{name}.env")):
+        workspace.sync_template(os.path.join(ROOT, "brands", f"{name}.env"))   # settings added to the edits template since
     try:
         b = load_brand(ROOT, name, ov)
     except ConfigError as e:
@@ -305,7 +308,22 @@ def cmd_render(args):
     from . import caplooks
     cap_keys = [k for k in brand.values if k.startswith("CAPTION_")]
     cap_base = {k: brand.values[k] for k in cap_keys}
-    for v in range(1, args.count + 1):
+    from . import gemini as _gem, postready
+    v, recut = 0, False
+    while True:
+        if v == args.count + recut:                      # every version done: one more cut if none is ready to post
+            if recut or args.plan or args.use_plan or not postready.needs_recut(
+                    results, brand, args.draft, _gem.enabled(ROOT) and not args.no_vision, recut):
+                break
+            best = postready.best_of(results)
+            recut = True
+            ctx.log.count = args.count + 1
+            script_list.append(best["script"])
+            if win_angles:
+                win_angles.append((best.get("angle") or "-", best.get("hook_score") or 0))
+            ui.step("re-cut", f"no version reached {postready.READY_SCORE:g}/10 with a {postready.READY_HOOK:g}/10 hook "
+                    f"(best {best['critic']['score']:.0f}/10) — one more cut of {best['variation']}'s captions with different shots")
+        v += 1
         brand.values.update(cap_base)                    # each video picks its own caption look
         cap_emph, cap_rec, pd = [], None, {}
         ctx.log.v = v
@@ -356,10 +374,11 @@ def cmd_render(args):
                             ui.warn(f"still {total - main_target:.0f}s over target — cut a line, e.g. line {longest + 1}: "
                                     f"\"{lines[longest]['text'][:60]}\"")
                     else:
-                        wav, words, lines, total = voice.no_voice(spoken, v, vdir, ctx)
+                        wav, words, lines, total = voice.no_voice(spoken, v, vdir, ctx, brand)
                 bed_beats = None
                 from . import music as musiclib
-                need = Di + total + (brand.OUTRO_SECONDS if brand.OUTRO != "off" else 0.0)
+                loop_pad = LOOP_PAD if brand.VOICE_STYLE == "edit" else 0.0   # room to end on the next bar
+                need = Di + total + loop_pad + (brand.OUTRO_SECONDS if brand.OUTRO != "off" else 0.0)
                 src = brand.MUSIC_SOURCE
                 if src == "none":
                     music = ""                                   # no music at all (and no bed)
@@ -396,18 +415,26 @@ def cmd_render(args):
                     except Exception as e:                       # noqa: BLE001 — a bad file shouldn't stop the render
                         warn(f"v{v} couldn't find the best part of the track ({e}) — playing it from the top")
                 if not music and brand.MUSIC_AUTO and src != "none":
-                    music, bed_beats = _auto_music(brand, Di, total, lines, v)
+                    music, bed_beats = _auto_music(brand, Di, total + loop_pad, lines, v)
                 gaps = coverage.check(lines, clips)
                 if gaps:
                     ui.note(f"v{v} footage check", [f"line {i + 1} mentions {c} — none of your clips show it: \"{t[:60]}\""
                                                     for i, c, t in gaps], style=ui.WARN)
                 rec["coverage"] = [f"line {i + 1} mentions {c}, not in footage" for i, c, _ in gaps]
                 with ctx.log.stage("plan"):
-                    shots = plan.segments(lines, words, total, brand.MAX_SHOT, brand.MIN_SHOT)
-                    on_beat, tempo, grid = 0, None, []
+                    bt = None
                     if music and brand.BEAT_SYNC:
                         bt = {"beats": bed_beats, "tempo": 60 / (bed_beats[1] - bed_beats[0])} if bed_beats else \
                             beats.detect(music, os.path.join(ROOT, ".cache", "beats"))
+                        if loop_pad:                     # a personal edit ends on a bar, hard, so it loops cleanly
+                            end = loop_end(total, [b - Di for b in bt["beats"]], loop_pad)
+                            if end != total:
+                                ui.step(f"v{v} ending", f"on the bar at {end:.1f}s (was {total:.1f}s) · loops cleanly")
+                                total = end
+                            rec["loop_end"] = round(total, 3)
+                    shots = plan.segments(lines, words, total, brand.MAX_SHOT, brand.MIN_SHOT)
+                    on_beat, tempo, grid = 0, None, []
+                    if bt:
                         tempo = bt["tempo"]
                         on_beat = beats.snap_cuts(shots, bt["beats"], Di, brand.BEAT_TOLERANCE, brand.MIN_SHOT * 0.8)
                         grid = [b - Di for b in bt["beats"]]
@@ -602,8 +629,26 @@ def cmd_render(args):
                         advance(f"v{v} · {fmt} ({formats.USE[fmt]})")
                 ui.step(f"v{v} formats", " · ".join(f["fmt"] for f in rec["formats"]))
             cover = f"cover-v{v}.jpg"
-            ffmpeg(["-ss", f"{timing.get('intro', 0) + 1.0:.2f}", "-i", final, "-frames:v", "1", "-q:v", "2",
+            at = timing.get('intro', 0) + 1.0
+            if brand.VOICE_STYLE == "edit":                # a personal edit: the best clean frame, no caption over it
+                from . import postready
+                di = timing.get("intro", 0)
+                busy = [(di + l["start"], di + l["end"] + 0.4) for l in lines]
+                try:
+                    at = postready.best_cover_time(final, busy, timing.get("total") or total)
+                except Exception as e:                    # noqa: BLE001 — a cover must never fail a render
+                    ctx.log.write(f"cover pick failed ({e}); using 1.0 s")
+            ffmpeg(["-ss", f"{at:.2f}", "-i", final, "-frames:v", "1", "-q:v", "2",
                     os.path.join(out_dir, cover)], ctx.log, "cover")
+            rec["cover_at"] = round(at, 2)
+            if brand.VOICE_STYLE == "edit" and not args.draft and not args.no_finish:
+                from . import postready
+                try:                                      # for adding a trending sound in the app
+                    rec["no_music"] = postready.no_music_copy(
+                        final, main if wav else None, timing.get("intro", 0), timing.get("total") or total,
+                        final[:-4] + "-no-music.mp4", float(brand.LOUDNESS), ctx.log)
+                except StudioError as e:
+                    warn(f"v{v} no-music copy skipped ({str(e).splitlines()[0][:80]})")
             rec.update(file=os.path.basename(final), cover=cover, duration=probe(final)["duration"], timing=timing)
             if not args.no_finish:
                 from . import packs
@@ -630,6 +675,9 @@ def cmd_render(args):
                                 "music": (rec.get("music") or {}).get("source", "")}
             except Exception:                                 # noqa: BLE001
                 pass
+        if recut and v == args.count + 1:
+            rec["recut"] = True
+        rec["ready"] = postready.ready(rec, args.draft)
         results.append(rec)
 
     if args.plan:
@@ -738,6 +786,21 @@ def _auto_music(brand, Di, total, lines, v):
         path, bts = musicbed.make(Di + total + Do, os.path.join(ROOT, ".cache"), brand.MUSIC_MOOD, seed=v, intro=Di, lift_at=lift)
     ui.step("music", f"auto bed · {brand.MUSIC_MOOD} · {60 / (bts[1] - bts[0]):.0f} BPM  (add your own track to brands/assets/music/ to replace it)")
     return path, bts
+
+
+LOOP_PAD = 1.6          # how far past the last caption a personal edit may run to end on a bar
+
+
+def loop_end(total, grid, pad=LOOP_PAD):
+    """Where a looping edit should end: the first bar line (every 4th beat of the grid) in [total-0.3, total+pad],
+    else the first beat there, else `total` unchanged. Ending on the bar, with no fade, makes the loop seamless."""
+    if len(grid) < 2:
+        return total
+    lo, hi = total - 0.3, total + pad
+    bars = [b for i, b in enumerate(grid) if i % 4 == 0 and lo <= b <= hi and b > 4.0]
+    any_ = [b for b in grid if lo <= b <= hi and b > 4.0]
+    pick = (bars or any_ or [None])[0]
+    return round(pick, 3) if pick is not None else total
 
 
 def _main_target(brand):

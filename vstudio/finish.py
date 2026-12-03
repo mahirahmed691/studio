@@ -404,7 +404,9 @@ def finish(main, dst, v, words, brand, ctx, seed=0, music=None, intro=None, sfx=
         args += ["-stream_loop", "-1", "-i", music]
         m = (f"[{n}:a]atrim=0:{total:.3f},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,"
              f"extrastereo=m=1.25,volume={brand.MUSIC_VOLUME},"
-             f"afade=t=in:d=1,afade=t=out:st={max(0, total - 1.5):.3f}:d=1.5")
+             f"afade=t=in:d={0.05 if brand.VOICE_STYLE == 'edit' else 1}," +
+             (f"afade=t=out:st={max(0, total - 1.5):.3f}:d=1.5" if brand.VOICE_STYLE != "edit"   # an edit ends on the
+              else f"afade=t=out:st={max(0, total - 0.04):.3f}:d=0.04"))                          # bar: loops cleanly
         fc.append(m + ("[mus];[mus][vsc]sidechaincompress=threshold=0.03:ratio=8:attack=30:release=450:makeup=1[bed]" if duck else "[bed]"))
         mix.append("[bed]"); n += 1
     for key, at in (("SFX_INTRO", 0.0), ("SFX_CTA", Di + (dur if outro else cta_start))):
@@ -425,7 +427,8 @@ def finish(main, dst, v, words, brand, ctx, seed=0, music=None, intro=None, sfx=
             fc.append(f"{''.join(mix)}amix=inputs={len(mix)}:normalize=0:duration=longest[amx]"); src = "[amx]"
         fc.append(f"{src}atrim=0:{total:.3f},acompressor=threshold=-16dB:ratio=2:attack=25:release=250:makeup=1,"
                   f"loudnorm=I={brand.LOUDNESS}:TP=-1.5:LRA=11,"
-                  f"afade=t=in:d=0.15,afade=t=out:st={max(0, total - brand.FADE_OUT):.3f}:d={brand.FADE_OUT}[aout]")
+                  f"afade=t=in:d={0.02 if not brand.FADE_IN else 0.15},"
+                  f"afade=t=out:st={max(0, total - max(0.04, brand.FADE_OUT)):.3f}:d={max(0.04, brand.FADE_OUT)}[aout]")
         amap = ["-map", "[aout]", "-c:a", "aac", "-b:a", "192k", "-ar", "48000"]
 
     ffmpeg([*args, "-filter_complex", ";".join(fc), "-map", "[vout]", *amap,

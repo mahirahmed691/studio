@@ -681,6 +681,7 @@ class Studio:
                 "variations": len(vs), "ok": len(ok), "legacy": bool(m.get("legacy")),
                 "cover": f"/files/{q([brand, run, cover])}" if cover else f"/thumb/{q([brand, run, ok[0]['file']])}",
                 "best_hook": max(scores) if scores else None, "formats": fmts,
+                "ready": sum(1 for v in ok if v.get("ready")),
                 "lang": (m.get("settings") or {}).get("CAPTION_LANG", "en") if isinstance(m.get("settings"), dict) else "en",
                 "first": (ok[0].get("script") or "").strip().split("\n")[0],
                 "per_video": round(m["elapsed_seconds"] / len(ok), 1) if m.get("elapsed_seconds") else None,

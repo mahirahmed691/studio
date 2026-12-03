@@ -226,3 +226,177 @@ class HookTitleTests(unittest.TestCase):
         t = titles.hook_title(self.LLM("unbelievably extraordinary wildflower honeycomb harvest"), b, "x", tempfile.mkdtemp())
         self.assertLessEqual(len(t), 32)
         self.assertTrue(all(w in "UNBELIEVABLY EXTRAORDINARY WILDFLOWER HONEYCOMB HARVEST".split() for w in t.split()), t)
+
+
+class EditPolishTests(unittest.TestCase):
+    """Personal edits: judged as posts, a few captions spread out, a looping end, a clean cover, the ready gate."""
+    EDIT = 'SUBJECT="my own footage"\nVOICE_STYLE="edit"\nVOICE_ENGINE="none"\nTARGET_SECONDS="20"\n'
+
+    class LLM:
+        model = "stub"
+
+        def __init__(self, reply):
+            self.reply, self.seen = reply, []
+
+        def up(self):
+            return True
+
+        def chat_json(self, system, user, temperature=0.3):
+            self.seen.append((system, user))
+            return self.reply
+
+    def test_edit_judge_scores_like_a_post(self):
+        b = load_brand(brand_root(self.EDIT), "t")
+        llm = self.LLM({"hook": 9, "feel": 8, "specific": 7, "flow": 6, "why": "x"})
+        j = tournament.judge(llm, b, "pov: the day went right\nsun on the pier", tempfile.mkdtemp(), "- a pier at sunset")
+        self.assertEqual(set(k for k in j if k != "why"), {"hook", "feel", "specific", "flow"})
+        self.assertIn("not an advert", llm.seen[0][0])
+        self.assertIn("a pier at sunset", llm.seen[0][1])
+        self.assertNotIn("True facts", llm.seen[0][1])
+
+    def test_brand_judge_unchanged(self):
+        b = load_brand(brand_root('SUBJECT="raw honey"\n'), "t")
+        llm = self.LLM({"hook": 5, "specific": 5, "fit": 5, "safe": 5})
+        j = tournament.judge(llm, b, "Line one.", tempfile.mkdtemp())
+        self.assertIn("safe", j)
+        self.assertIn("ad editor", llm.seen[0][0])
+
+    def test_edit_captions_dont_get_note_form_penalties(self):
+        b = load_brand(brand_root(self.EDIT), "t")
+        pens = [r for _, r in tournament.penalties("pov: finally\nsun out\nbest day", b)]
+        self.assertFalse(any("notes" in r for r in pens), pens)
+
+    def test_captions_only_edit_budget(self):
+        from vstudio import scripts
+        b = load_brand(brand_root(self.EDIT), "t")
+        self.assertEqual(scripts.words_budget(b), (18, 3))
+        b2 = load_brand(brand_root(self.EDIT.replace('VOICE_ENGINE="none"', 'VOICE_ENGINE="kokoro"')), "t")
+        self.assertGreater(scripts.words_budget(b2)[0], 30)        # with a voiceover it's still a full read
+
+    def test_captions_spread_across_the_video(self):
+        from vstudio import voice
+        b = load_brand(brand_root(self.EDIT), "t")
+        wav, words, lines, total = voice.no_voice("pov: the day went right\nsun on the pier\nwe stayed till dark", 1, "/tmp", None, b)
+        self.assertIsNone(wav)
+        self.assertGreaterEqual(total, 20.0)
+        self.assertEqual(len(lines), 3)
+        self.assertLess(lines[0]["start"], 0.5)                     # the hook is up straight away
+        for a, c in zip(lines, lines[1:]):
+            self.assertGreater(c["start"] - a["end"], 1.0)          # clean picture between captions
+        for ln in lines:
+            self.assertGreaterEqual(ln["end"] - ln["start"], 1.8)
+        self.assertEqual(len(words), sum(len(l["text"].split()) for l in lines))
+
+    def test_brand_video_no_voice_unchanged(self):
+        from vstudio import voice
+        b = load_brand(brand_root('SUBJECT="s"\n'), "t")
+        _, _, _, total = voice.no_voice("One two three four.", 1, "/tmp", None, b)
+        self.assertLess(total, 5)
+
+    def test_loop_end_lands_on_a_bar(self):
+        from vstudio.cli import loop_end
+        grid = [i * 0.5 for i in range(80)]                         # 120 BPM: bars every 2 s
+        self.assertEqual(loop_end(19.1, grid), 20.0)
+        self.assertEqual(loop_end(20.0, grid), 20.0)
+        self.assertEqual(loop_end(19.1, []), 19.1)
+        self.assertEqual(loop_end(19.1, [0.0, 30.0]), 19.1)          # nothing in reach: unchanged
+
+    def test_cover_avoids_captions(self):
+        from vstudio import postready
+        scores = [1.0] * 80
+        scores[8] = 9.0                                             # 2.0 s: sharpest, but a caption is up
+        scores[20] = 5.0                                            # 5.0 s: clear
+        self.assertEqual(postready.pick_time(scores, 4, [(0.2, 3.0)], 20.0), 5.0)
+        self.assertEqual(postready.pick_time(scores, 4, [(0.0, 20.0)], 20.0), 2.0)   # nothing clear: sharpest
+
+    def test_ready_gate_and_recut(self):
+        from vstudio import postready
+        b = load_brand(brand_root(self.EDIT), "t")
+        good = {"file": "a.mp4", "critic": {"score": 8, "hook": 7}}
+        weak = {"file": "b.mp4", "critic": {"score": 6, "hook": 8}, "script": "x", "variation": "v2"}
+        self.assertTrue(postready.ready(good, False))
+        self.assertFalse(postready.ready(good, True))               # a 540p draft is never ready to post
+        self.assertFalse(postready.ready(weak, False))
+        self.assertTrue(postready.needs_recut([weak], b, False, True, False))
+        self.assertFalse(postready.needs_recut([weak], b, False, True, True))   # only once
+        self.assertFalse(postready.needs_recut([weak, good], b, False, True, False))
+        self.assertFalse(postready.needs_recut([weak], b, False, False, False))  # no critic, no gate
+        self.assertFalse(postready.needs_recut([{"file": "c.mp4"}], b, False, True, False))
+        ad = load_brand(brand_root('SUBJECT="s"\n'), "t")
+        self.assertFalse(postready.needs_recut([weak], ad, False, True, False))  # brand videos aren't re-cut
+        self.assertIs(postready.best_of([weak, good]), good)
+
+    def test_old_edit_files_get_new_template_keys(self):
+        from vstudio import workspace
+        d = tempfile.mkdtemp()
+        p = os.path.join(d, "my-edits.env")
+        open(p, "w").write('SUBJECT="mine"\nFADE_OUT="0.5"\n')
+        added = workspace.sync_template(p)
+        text = open(p).read()
+        self.assertIn("TITLE_MODE", added)
+        self.assertIn('FADE_IN="0"', text)
+        self.assertIn('FADE_OUT="0.5"', text)                       # what they set stays
+        self.assertNotIn('FADE_OUT="0"', text)
+        self.assertEqual(workspace.sync_template(p), [])             # idempotent
+
+    def test_packs_for_an_edit(self):
+        from vstudio import packs
+        b = load_brand(brand_root(self.EDIT), "t")
+        llm = self.LLM({"tiktok": "pov: finally", "instagram": "the pier", "shorts_title": "t", "shorts_description": "d",
+                        "hashtags": ["pier", "sunset"]})
+        out = packs.captions(llm, b, "pov: the day went right", tempfile.mkdtemp())
+        self.assertIn("personal post", llm.seen[0][0])
+        self.assertIn("#pier", out["tiktok"])
+        run = tempfile.mkdtemp()
+        for f in ("v.mp4", "v-no-music.mp4"):
+            open(os.path.join(run, f), "wb").write(b"x")
+        b.values["PACKS"] = "on"
+        s = packs.build(run, {"variation": "v1", "file": "v.mp4", "no_music": "v-no-music.mp4", "script": "a"},
+                        b, llm, tempfile.mkdtemp())
+        self.assertIn("no_music", s["platforms"]["tiktok"])
+        self.assertTrue(os.path.exists(os.path.join(run, "posts", "v1", "reels", "video-no-music.mp4")))
+
+
+@unittest.skipUnless(__import__("shutil").which("ffmpeg"), "needs ffmpeg")
+class PostReadyMediaTests(unittest.TestCase):
+    def setUp(self):
+        import subprocess
+        self.d = tempfile.mkdtemp()
+        self.final = os.path.join(self.d, "final.mp4")
+        # 4 s: flat grey for 2 s, then a detailed test pattern; a tone as the "music"
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=gray:s=270x480:d=2:r=24",
+                        "-f", "lavfi", "-i", "testsrc2=s=270x480:d=2:r=24", "-f", "lavfi", "-i", "sine=f=440:d=4",
+                        "-filter_complex", "[0:v][1:v]concat=n=2:v=1[v]", "-map", "[v]", "-map", "2:a",
+                        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", self.final], check=True)
+
+    def test_cover_prefers_detail(self):
+        from vstudio import postready
+        self.assertGreaterEqual(postready.best_cover_time(self.final, [], 4.0), 2.0)
+
+    def test_no_music_copy_is_silent(self):
+        import subprocess
+
+        from vstudio import postready
+        from vstudio.util import probe
+
+        class Log:
+            def write(self, *_):
+                pass
+        dst = os.path.join(self.d, "final-no-music.mp4")
+        postready.no_music_copy(self.final, None, 0.0, 4.0, dst, -14.0, Log())
+        self.assertAlmostEqual(probe(dst)["duration"], 4.0, delta=0.2)
+        vol = subprocess.run(["ffmpeg", "-i", dst, "-af", "volumedetect", "-f", "null", "-"],
+                             capture_output=True, text=True).stderr
+        self.assertIn("max_volume: -91", vol)                       # digital silence
+
+
+class ChunkTests(unittest.TestCase):
+    def test_short_label_stays_with_its_line(self):
+        ws = [{"text": t, "start": i * 0.3, "end": i * 0.3 + 0.25} for i, t in enumerate("pov: the day went right".split())]
+        first = captions.chunk_words(ws, 5)[0]
+        self.assertGreater(len(first), 1)
+        self.assertEqual(first[0]["text"], "pov:")
+
+    def test_long_clause_still_breaks_on_colon(self):
+        ws = [{"text": t, "start": i * 0.3, "end": i * 0.3 + 0.25} for i, t in enumerate("here is the thing: it worked".split())]
+        self.assertEqual(captions.chunk_words(ws, 8)[0][-1]["text"], "thing:")

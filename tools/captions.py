@@ -143,7 +143,7 @@ def chunk_words(words, n):
     for i, w in enumerate(words):                       # 1. split at sentence ends / pauses
         cur.append(w)
         nxt = words[i + 1] if i + 1 < len(words) else None
-        end_sentence = re.search(r"[.!?,;:]$", w["text"])
+        end_sentence = re.search(r"[.!?,;]$", w["text"]) or (re.search(r":$", w["text"]) and len(cur) > 2)  # "pov:" stays with its line
         pause = nxt is not None and nxt["start"] - w["end"] > 0.35
         if end_sentence or pause or nxt is None:
             segments.append(cur)
