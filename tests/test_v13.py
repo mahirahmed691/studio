@@ -194,3 +194,35 @@ class WatchTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HookTitleTests(unittest.TestCase):
+    """The opening title card: personal edits get none; long titles are cut on a word."""
+    class LLM:
+        def __init__(self, reply):
+            self.reply, self.calls = reply, 0
+
+        def up(self):
+            return True
+
+        def chat(self, *a, **k):
+            self.calls += 1
+            return self.reply
+
+    def test_personal_edit_has_no_auto_title(self):
+        from vstudio import titles
+        b = load_brand(brand_root('SUBJECT="my own footage: a personal edit, not an advert"\nVOICE_STYLE="edit"\n'), "t")
+        llm = self.LLM("MY OWN FOOTAGE: A PERSONAL")
+        self.assertEqual(titles.hook_title(llm, b, "We walked to the pier.", tempfile.mkdtemp()), "")
+        self.assertEqual(llm.calls, 0)
+
+    def test_edit_template_turns_titles_off(self):
+        tpl = os.path.join(ROOT, "vstudio", "templates", "edit.env")
+        self.assertIn('TITLE_MODE="off"', open(tpl).read())
+
+    def test_long_title_cut_on_a_word(self):
+        from vstudio import titles
+        b = load_brand(brand_root('SUBJECT="raw honey"\n'), "t")
+        t = titles.hook_title(self.LLM("unbelievably extraordinary wildflower honeycomb harvest"), b, "x", tempfile.mkdtemp())
+        self.assertLessEqual(len(t), 32)
+        self.assertTrue(all(w in "UNBELIEVABLY EXTRAORDINARY WILDFLOWER HONEYCOMB HARVEST".split() for w in t.split()), t)

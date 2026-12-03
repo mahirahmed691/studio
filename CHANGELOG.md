@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.36.1
+
+- **Fixed: personal edits got a "product" title card made from their brief.** Edits have no product, so the auto title turned the template's SUBJECT into an opener like "MY OWN FOOTAGE: A PERSONAL" over the first shot. Edits now never get an auto title (the edit template also sets `TITLE_MODE="off"`), and auto titles on brand videos are cut on a whole word instead of mid-word at 32 characters.
+- **Library:** the count says what it counts ("6 videos made · 2 runs", since each card is a run of variations); picked and hook-score tiles explain how to fill them instead of showing a bare 0 or –; when a search or brand filter hides only drafts, the empty state says how many and has a **Show drafts** link.
+- **Results:** "What studio has learned" lists only brands with votes ("1 vote", "3 votes"), and one line names the brands with none instead of repeating the same sentence for each.
+- **New video:** the `./studio render …` command preview is team-only, so customers never see the host's command line.
+
 ## 1.36.0
 
 - **Command palette:** ⌘K / Ctrl+K or `/` from anywhere (and a search button in the sidebar and on phones). Jump to any page, any video by its hook, any brand's settings, or run an action: switch theme, toggle the sidebar, make the newest draft final. Fuzzy matching that rewards word starts and runs; ↑↓ ↵, Esc. `?` lists every keyboard shortcut.
