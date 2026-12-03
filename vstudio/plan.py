@@ -23,6 +23,7 @@ class Shot:
     ramp: dict = None     # {K, a, w, r, L_in} when this shot speed-ramps
     want_ramp: bool = False
     sfx: list = None      # [(tag, output seconds from shot start)]
+    crop: tuple = None    # framing: (start, end) crop position 0..1 across the slack; None = centred
 
     @property
     def dur(self):

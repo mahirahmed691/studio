@@ -25,6 +25,41 @@ class Clip:
     quality: float = 0.5      # 0..1, relative within this folder
     transfer: str = ""        # colour transfer, e.g. arib-std-b67 = HLG HDR (tone-mapped to SDR when rendered)
     generated: str = ""       # scenes: what made the background (fastmetal-1.3b, backdrop, your clip); "" = real footage
+    taken: float = 0.0        # when it was filmed (epoch seconds; 0 = unknown) — for telling a day in order
+
+
+def parse_time(s):
+    """'2026-07-14T18:22:05.000000Z', '2026-07-14T19:22:05+0100', '2026:07:14 18:22:05' → epoch seconds, or 0."""
+    import re
+    from datetime import datetime, timezone
+    s = (s or "").strip()
+    if not s or s.startswith("1970") or s.startswith("1904"):
+        return 0.0
+    s = re.sub(r"^(\d{4}):(\d{2}):(\d{2})", r"\1-\2-\3", s).replace(" ", "T", 1).replace("Z", "+00:00")
+    s = re.sub(r"([+-]\d{2})(\d{2})$", r"\1:\2", s)
+    s = re.sub(r"\.(\d{6})\d*", r".\1", s)
+    try:
+        dt = datetime.fromisoformat(s)
+    except ValueError:
+        return 0.0
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.timestamp()
+
+
+def taken_at(path, created, kind):
+    """When the clip was filmed: the video's creation date, a photo's EXIF date, else 0 (unknown)."""
+    t = parse_time(created)
+    if t or kind != "photo":
+        return t
+    try:
+        from PIL import Image
+        with Image.open(path) as im:
+            ex = im.getexif()
+            raw = ex.get_ifd(0x8769).get(36867) or ex.get(306)        # DateTimeOriginal, else DateTime
+        return parse_time(raw)
+    except Exception:                                               # noqa: BLE001
+        return 0.0
 
 
 def is_hero(name):
@@ -64,7 +99,8 @@ def scan(folder, stage_dir, brand, log):
         if kind == "video" and dur < brand.MIN_CLIP_SECONDS:
             skipped.append((name, f"shorter than {brand.MIN_CLIP_SECONDS}s")); continue
         clips.append(Clip(path=path, name=name, kind=kind, hero=is_hero(name), duration=dur,
-                          width=p["width"], height=p["height"], fps=p["fps"] or 30.0, transfer=p.get("transfer", "")))
+                          width=p["width"], height=p["height"], fps=p["fps"] or 30.0, transfer=p.get("transfer", ""),
+                          taken=taken_at(f, p.get("created", ""), kind)))
     for i, c in enumerate(clips, 1):
         c.id = f"c{i}"
     for name, why in skipped:

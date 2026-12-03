@@ -455,6 +455,12 @@ def cmd_render(args):
                         shots, opn = editor.improve_opener(shots, clips, brand, ranking, tst)
                         if opn:
                             ui.step(f"v{v} hook", opn); ctx.log.write("hook: " + opn); rec["hook"] = opn
+                    if brand.STORY_ORDER == "time" and not args.use_plan:   # a day told in the order it happened
+                        from . import story
+                        moved = story.chrono(shots)
+                        if moved:
+                            ui.step(f"v{v} story", f"{moved} shot(s) put in the order they were filmed")
+                            rec["story_order"] = moved
                     previous.append([s.clip.id for s in shots])
                     from . import matchcut
                     if brand.MATCH_CUTS and matchcut.available():
@@ -522,6 +528,20 @@ def cmd_render(args):
                             + f" · fix wording in arabic-v{v}.txt")
                 except (LLMUnavailable, ValueError) as e:
                     warn(f"v{v} Arabic captions skipped — {e}")
+            from . import framing, natsound
+            framed = framing.apply(shots, brand, ctx.W, ctx.H, os.path.join(ctx.cache, "framing"), ctx.log)
+            if framed:
+                ui.step(f"v{v} framing", f"{framed} shot(s) framed on the subject instead of the centre")
+                rec["framed"] = framed
+            nat = []
+            if not args.no_finish:
+                hook_end = lines[0]["end"] if lines and brand.VOICE_STYLE == "edit" else 0.0
+                with ui.status(f"v{v} · listening to your clips…"):
+                    nat = natsound.choose(shots, brand, ctx, hook_end, voiced=bool(wav), log=ctx.log)
+                if nat:
+                    ui.step(f"v{v} sound", " · ".join(f"{e['why']} at {e['start']:.1f}s ({e['name']})" for e in nat))
+                    rec["nat_sound"] = [{k: e[k] for k in ("start", "dur", "why", "name")} | {"words": len(e["speech"])} for e in nat]
+            cap_words = natsound.caption_words(words, nat) if any(e.get("speech") for e in nat) else words
             sfx = sound.events(shots, brand, sfx_dir, os.path.join(ROOT, ".cache"), exclude, sfx_tags) if not args.no_finish else []
             title = titles.hook_title(llm, brand, spoken, os.path.join(ROOT, ".cache", "titles")) if not args.no_finish else ""
             gfx = {"title": {"text": title, "start": 0.0, "dur": brand.TITLE_SECONDS} if title else None,
@@ -554,8 +574,8 @@ def cmd_render(args):
                     timing = {"intro": 0, "total": total}
                 else:
                     with ui.status(f"v{v} · finishing: grade, captions, text, sound mix…"):
-                        timing = finish.finish(main, final, v, words, brand, ctx, seed=v, music=music, intro=intro, sfx=sfx, gfx=gfx,
-                                               punches=punches, arabic=ar_spans, emphasis=cap_emph)
+                        timing = finish.finish(main, final, v, cap_words, brand, ctx, seed=v, music=music, intro=intro, sfx=sfx, gfx=gfx,
+                                               punches=punches, arabic=ar_spans, emphasis=cap_emph, nat=nat)
                     ld = timing.get("loudness")
                     ui.step(f"v{v} finish", f"captions {brand.CAPTION_MODE} · {len(sfx)} sound cue(s) ({brand.SFX}) · intro {brand.INTRO} · outro {brand.OUTRO}"
                             + (f" · {ld['lufs']:g} LUFS / {ld['tp']:g} dBTP" if ld else ""))
@@ -586,13 +606,16 @@ def cmd_render(args):
                     ui.note(f"v{v} director's notes", notes + [f"✓ {f}" for f in fixes] + [f"· {f}" for f in all_fixes if f not in fixes])
                     if fixes:
                         ui.step(f"v{v} recut", f"{len(fixes)} fix(es) — re-rendering")
+                        framing.apply(shots, brand, ctx.W, ctx.H, os.path.join(ctx.cache, "framing"), ctx.log)
+                        nat = natsound.still_valid(nat, shots)
+                        cap_words = natsound.caption_words(words, nat) if any(e.get("speech") for e in nat) else words
                         files = edit.render_shots(shots, brand, ctx, gfx=gfx)
                         main = edit.assemble(files, wav, total, brand, ctx, os.path.join(ctx.stage, f"main-v{v}.mov"))
                         sfx = sound.events(shots, brand, sfx_dir, os.path.join(ROOT, ".cache"), exclude, sfx_tags) + \
                             sound.kit_events(shots, brand, os.path.join(ROOT, ".cache"), gfx, Di, total, outro=brand.OUTRO != "off")
                         sfx = sound.thin(sfx, brand.SFX)
-                        timing = finish.finish(main, final, v, words, brand, ctx, seed=v, music=music, intro=intro, sfx=sfx, gfx=gfx,
-                                               punches=punches, arabic=ar_spans, emphasis=cap_emph)
+                        timing = finish.finish(main, final, v, cap_words, brand, ctx, seed=v, music=music, intro=intro, sfx=sfx, gfx=gfx,
+                                               punches=punches, arabic=ar_spans, emphasis=cap_emph, nat=nat)
                         rec["shots"] = [{"start": round(s_.start, 2), "end": round(s_.end, 2), "clip": s_.clip.name,
                                          "desc": s_.clip.description, "src_in": s_.src_in, "slow": s_.slow,
                                          "ramp": bool(s_.ramp),
@@ -617,12 +640,12 @@ def cmd_render(args):
                                 fy = brand.CROP_FOCUS if fy is None else fy
                                 ctx.log.write(f"{fmt} crop focus {fy}")
                             if brand.OUTRO == "off" and not brand.CAPTION_BEHIND:   # reframe inside the finish: one encode
-                                finish.finish(main, fdst, v, words, brand, fctx, seed=v, music=music, intro=None, sfx=sfx,
-                                              gfx=gfx, punches=punches, arabic=ar_spans, emphasis=cap_emph, reframe=(fmt, fy))
+                                finish.finish(main, fdst, v, cap_words, brand, fctx, seed=v, music=music, intro=None, sfx=sfx,
+                                              gfx=gfx, punches=punches, arabic=ar_spans, emphasis=cap_emph, reframe=(fmt, fy), nat=nat)
                             else:                       # the end card / subject layer work from the reframed picture
                                 fmain = formats.reframe(main, fmt, fctx, fy)
-                                finish.finish(fmain, fdst, v, words, brand, fctx, seed=v, music=music, intro=None,
-                                              sfx=sfx, gfx=gfx, punches=punches, arabic=ar_spans, emphasis=cap_emph)
+                                finish.finish(fmain, fdst, v, cap_words, brand, fctx, seed=v, music=music, intro=None,
+                                              sfx=sfx, gfx=gfx, punches=punches, arabic=ar_spans, emphasis=cap_emph, nat=nat)
                             rec["formats"].append({"fmt": fmt, "file": os.path.basename(fdst), "use": formats.USE[fmt]})
                         except StudioError as e:
                             warn(f"v{v} {fmt} failed: {str(e).splitlines()[0]}")
@@ -1881,7 +1904,7 @@ def cmd_doctor(args):
     tts = os.path.join(ROOT, ".venv-tts", "bin", "python")
     check("Kokoro voice (.venv-tts)", os.path.exists(tts), "./setup-voice.sh")
     fw = subprocess.run([sys.executable, "-c", "import faster_whisper"], capture_output=True)   # own process: PyAV and
-    check("faster-whisper (for -v alignment)", fw.returncode == 0,                             # OpenCV in one process make
+    check("faster-whisper (for -v alignment and speech in your clips)", fw.returncode == 0,                             # OpenCV in one process make
           f"{sys.executable} -m pip install faster-whisper")                                    # macOS print objc warnings
     try:                                                   # Arabic captions (optional)
         sys.path.insert(0, os.path.join(ROOT, "tools"))

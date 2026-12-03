@@ -83,7 +83,8 @@ def render_shot(sh, frames, brand, ctx, push=None):
     key = hkey(file_key(c.path), c.kind, round(sh.src_in, 3), frames, sh.slow, sh.ramp and sorted(sh.ramp.items()),
                push, sh.push, W, H, fps, ctx.quality, interp, brand.STABILIZE,
                c.analysis.get('shake', 0) >= brand.STAB_THRESHOLD, brand.STAB_SMOOTHING,
-               getattr(ctx, 'color_gains', {}).get(c.id), getattr(ctx, 'tone_curves', {}).get(c.id), use_rife, getattr(c, "transfer", ""), _denoise(c, brand), 10)
+               getattr(ctx, 'color_gains', {}).get(c.id), getattr(ctx, 'tone_curves', {}).get(c.id), use_rife, getattr(c, "transfer", ""), _denoise(c, brand), 10,
+               *([sh.crop] if getattr(sh, "crop", None) else []))
     out = os.path.join(ctx.cache, "shots", key + ".mp4")
     if os.path.exists(out):
         return out
@@ -105,7 +106,8 @@ def render_shot(sh, frames, brand, ctx, push=None):
             vf.append(R.setpts_expr(sh.ramp))
         elif sh.slow != 1:
             vf.append(f"setpts={sh.slow}*PTS")
-    vf += [f"scale={W}:{H}:force_original_aspect_ratio=increase", f"crop={W}:{H}", "setsar=1"]
+    from .framing import crop_filter                                # follow the subject in a wide clip
+    vf += [f"scale={W}:{H}:force_original_aspect_ratio=increase", crop_filter(W, H, getattr(sh, "crop", None), out_dur), "setsar=1"]
     gains = getattr(ctx, "color_gains", {}).get(c.id)
     if gains and any(abs(g - 1) > 0.01 for g in gains):            # match this clip's colour to the hero's
         vf += [to_rgb("gbrp"), f"colorchannelmixer=rr={gains[0]}:gg={gains[1]}:bb={gains[2]}", TO_YUV]
