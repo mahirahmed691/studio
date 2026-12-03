@@ -120,7 +120,10 @@ def probe(path):
         n, dd = v["avg_frame_rate"].split("/")
         fps = float(n) / float(dd) if float(dd) else 0.0
     trc = (v or {}).get("color_transfer", "") or ""
+    tags = {k.lower(): val for k, val in {**(d.get("format", {}).get("tags") or {}), **((v or {}).get("tags") or {})}.items()}
+    created = tags.get("com.apple.quicktime.creationdate") or tags.get("creation_time") or ""
     return {"duration": dur, "width": w, "height": h, "fps": fps, "has_audio": a is not None, "has_video": v is not None,
+            "created": created,
             "transfer": trc, "primaries": (v or {}).get("color_primaries", "") or "",
             "hdr": trc in ("arib-std-b67", "smpte2084")}                 # iPhone HLG / Dolby Vision, PQ
 

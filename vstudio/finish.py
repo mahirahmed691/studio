@@ -224,7 +224,7 @@ VOICE_FX = {
 
 
 def finish(main, dst, v, words, brand, ctx, seed=0, music=None, intro=None, sfx=(), gfx=None, punches=(), arabic=None,
-           emphasis=(), reframe=None):
+           emphasis=(), reframe=None, nat=()):
     """reframe=(fmt, focus_y): main is the 9:16 master and is reframed to ctx's size inside this one encode
     (other formats: one lossy generation fewer than reframing to a file first)."""
     p = probe(main)
@@ -407,6 +407,9 @@ def finish(main, dst, v, words, brand, ctx, seed=0, music=None, intro=None, sfx=
              f"afade=t=in:d={0.05 if brand.VOICE_STYLE == 'edit' else 1}," +
              (f"afade=t=out:st={max(0, total - 1.5):.3f}:d=1.5" if brand.VOICE_STYLE != "edit"   # an edit ends on the
               else f"afade=t=out:st={max(0, total - 0.04):.3f}:d=0.04"))                          # bar: loops cleanly
+        if nat:                                            # the clips' own moments: music dips underneath
+            from .natsound import duck_expr
+            m += f",volume='{duck_expr(nat, Di)}':eval=frame"
         fc.append(m + ("[mus];[mus][vsc]sidechaincompress=threshold=0.03:ratio=8:attack=30:release=450:makeup=1[bed]" if duck else "[bed]"))
         mix.append("[bed]"); n += 1
     for key, at in (("SFX_INTRO", 0.0), ("SFX_CTA", Di + (dur if outro else cta_start))):
@@ -420,6 +423,10 @@ def finish(main, dst, v, words, brand, ctx, seed=0, music=None, intro=None, sfx=
         args += ["-i", f]
         fc.append(f"[{n}:a]aresample=48000,aformat=channel_layouts=stereo,adelay=delays={ms}:all=1,volume={vol}[sx{n}]")
         mix.append(f"[sx{n}]"); n += 1
+    if nat:
+        from .natsound import mix_inputs
+        na, nf, nl = mix_inputs(nat, Di, n)
+        args += na; fc += nf; mix += nl; n += len(nl)
     amap = ["-an"]
     if mix:
         src = mix[0]

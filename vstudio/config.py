@@ -61,6 +61,8 @@ DEFAULTS = {
     # scenes: photos composited into generated backgrounds
     "SCENES": "off", "SCENE_PROMPT": "", "SCENE_PLATE": "", "SCENE_SECONDS": 5.0, "SCENE_PLACE": "ground",
     "SCENE_PRODUCT": "",
+    # footage smarts: subject-aware 9:16 crop, the clips' own sound and speech, story order by capture time
+    "SMART_CROP": "on", "NAT_SOUND": "off", "NAT_MAX": 2, "STORY_ORDER": "off",
 }
 
 # keys only the old MoneyPrinterTurbo path used — accepted, ignored
@@ -95,6 +97,9 @@ CHOICES = {
     "SUBJECT_LAYER": {"auto", "off"},
     "SCENES": {"off", "photos"},
     "SCENE_PLACE": {"ground", "float"},
+    "SMART_CROP": {"on", "off"},
+    "NAT_SOUND": {"off", "auto"},
+    "STORY_ORDER": {"off", "time"},
 }
 PATH_KEYS = {"LOGO", "LUT", "MUSIC", "SFX_INTRO", "SFX_CTA", "INTRO_CLIP", "OUTRO_CLIP", "SCENE_PLATE"}
 FONT_KEYS = ("CAPTION_FONT", "CAPTION_FONT_HEAVY", "CTA_FONT", "TITLE_FONT", "ARABIC_FONT")

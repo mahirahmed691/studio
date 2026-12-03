@@ -16,12 +16,15 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--script")
     ap.add_argument("--model", default="small")
+    ap.add_argument("--language", default="en", help="'auto' to detect (speech found in your own clips)")
     a = ap.parse_args()
 
     from faster_whisper import WhisperModel
     model = WhisperModel(a.model, device="cpu", compute_type="int8")
-    segments, _ = model.transcribe(a.audio, word_timestamps=True, vad_filter=True, language="en")
-    words = [{"text": w.word.strip(), "start": round(w.start, 3), "end": round(w.end, 3)}
+    lang = None if a.language == "auto" else a.language
+    segments, _ = model.transcribe(a.audio, word_timestamps=True, vad_filter=True, language=lang)
+    words = [{"text": w.word.strip(), "start": round(w.start, 3), "end": round(w.end, 3),
+              "p": round(float(getattr(w, "probability", 1.0) or 0), 3)}
              for seg in segments for w in (seg.words or []) if w.word.strip()]
 
     if a.script:

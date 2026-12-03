@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.38.0 — uses what you actually filmed
+
+- **Framed on the subject.** Wide clips (16:9, 4:3) cut to 9:16 kept only the middle third, so whoever stood to the side was cut off. Each shot now finds its subject (faces first via OpenCV, else where the detail is) and crops there, and pans with it, eased and capped, when it moves. 4:5 / 1:1 already followed the subject; now the 9:16 master does too. `SMART_CROP="on"` (default), `"off"` for the old centre crop.
+- **Your clips' own sound.** Shots used to be silent under the music. In a personal edit with no voiceover, studio now listens to each clip and lets up to `NAT_MAX` (2) moments through (a laugh, a splash, a cheer) with the music easing down underneath. Shots at normal speed only (slow-mo audio would drift), never over the hook caption, never two back to back. `NAT_SOUND="auto"` in the edits template (`"off"` for brand ads by default).
+- **Speech is kept and subtitled.** When someone talks in a clip (faster-whisper, if installed, any language), the shot's in-point is nudged so the phrase isn't cut mid-word, their voice plays, their words become the captions for that moment, and written captions step aside. `tools/align.py` gained `--language auto` and word confidence; low-confidence words are dropped.
+- **The day in order.** Clips now carry when they were filmed (the video's creation date, a photo's EXIF date). With `STORY_ORDER="time"` (edits template), the shots after the opener follow the order things happened, never the same clip twice in a row when another can go between, speed ramps left in place, and nothing moves if any clip can't fill its new slot or a capture time is missing.
+- New settings are under Brands → Edit (`SMART_CROP`, `STORY_ORDER`) and Sound (`NAT_SOUND`, `NAT_MAX`). Existing edit spaces pick up `NAT_SOUND` and `STORY_ORDER` automatically.
+
 ## 1.37.0 — edits that are ready to post
 
 - **Captions written like a creator's, judged like a post.** Personal edits had the ad pipeline's judge ("ruthless ad editor", brand fit, claim safety against facts an edit doesn't have), which rewarded flat lines that just described the picture. Edits now get their own judge (hook 40%, feeling 25%, specific to the footage 20%, flow 15%) that sees what was filmed, and a caption prompt for a point of view, not narration. The first caption is the hook (3–7 words).
