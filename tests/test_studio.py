@@ -383,5 +383,47 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(p2.returncode, 0, p2.stdout + p2.stderr)
 
 
+class EditEndToEnd(unittest.TestCase):
+    """A final personal edit from the real edits template: captions spread out, ends on the bar, clean cover,
+    a no-music copy, and no title card."""
+
+    def test_final_edit(self):
+        d = tempfile.mkdtemp()
+        for sub in ("brands/assets", "clips", "tools"):
+            os.makedirs(os.path.join(d, sub), exist_ok=True)
+        for f in os.listdir(os.path.join(ROOT, "tools")):
+            if f.endswith(".py"):
+                shutil.copy(os.path.join(ROOT, "tools", f), os.path.join(d, "tools", f))
+        for i, src in enumerate(["testsrc2", "smptehdbars", "testsrc", "mandelbrot"]):
+            subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", f"{src}=s=720x1280:r=30",
+                            "-t", "4", "-pix_fmt", "yuv420p", os.path.join(d, "clips", f"IMG_{i}.mp4")], check=True)
+        shutil.copy(os.path.join(ROOT, "vstudio", "templates", "edit.env"), os.path.join(d, "brands", "my-edits.env"))
+        with open(os.path.join(d, "brands", "my-edits.env"), "a") as f:
+            f.write('CAPTION_FONT=""\nCAPTION_FONT_HEAVY=""\nCTA_FONT=""\n')
+        open(os.path.join(d, "s.txt"), "w").write("pov: the day finally went right\nsun on the pier\nwe stayed till dark\n")
+        env = dict(os.environ, STUDIO_ROOT=d, STUDIO_OLLAMA_URL="http://127.0.0.1:9/v1",
+                   PYTHONPATH=ROOT + os.pathsep + os.environ.get("PYTHONPATH", ""))
+        p = subprocess.run([sys.executable, "-m", "vstudio", "render", "my-edits", os.path.join(d, "clips"), "-t",
+                            os.path.join(d, "s.txt"), "--no-open", "--no-vision", "--voice-engine", "none",
+                            "--set", "TARGET_SECONDS=12"],
+                           cwd=d, env=env, capture_output=True, text=True, timeout=900)
+        self.assertEqual(p.returncode, 0, p.stdout[-3000:] + p.stderr[-3000:])
+        run_dir = os.path.join(d, "output", "my-edits", sorted(os.listdir(os.path.join(d, "output", "my-edits")))[0])
+        v = json.load(open(os.path.join(run_dir, "manifest.json")))["variations"][0]
+        self.assertTrue(v.get("file"), v)
+        self.assertFalse(v.get("title"))                                    # no auto title card on an edit
+        self.assertGreaterEqual(v["timing"]["total"], 11.5)                 # 3 captions, still a full-length video
+        if v.get("loop_end"):
+            self.assertAlmostEqual(v["timing"]["total"], v["loop_end"], delta=0.1)
+        nm = os.path.join(run_dir, v["no_music"])
+        self.assertTrue(os.path.exists(nm))
+        vol = subprocess.run(["ffmpeg", "-i", nm, "-af", "volumedetect", "-f", "null", "-"],
+                             capture_output=True, text=True).stderr
+        self.assertIn("max_volume: -91", vol)
+        self.assertIn("cover_at", v)
+        self.assertTrue(os.path.exists(os.path.join(run_dir, "posts", "v1", "tiktok", "video-no-music.mp4")))
+        self.assertIn("ready", v)
+
+
 if __name__ == "__main__":
     unittest.main()

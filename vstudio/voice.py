@@ -162,11 +162,39 @@ def own_voice(voice_file, script, out_dir, v, brand, ctx):
     return wav, words, lines_from_words(words, _split_lines(script or "")), total
 
 
-def no_voice(script, v, out_dir, ctx):
-    """No voiceover: pace the captions at a comfortable reading speed."""
+def no_voice(script, v, out_dir, ctx, brand=None):
+    """No voiceover: pace the captions at a comfortable reading speed.
+
+    A personal edit spreads its few captions across the target length instead (the first one up straight away as
+    the hook), so a 3-caption edit is still a full 20-second video rather than 8 seconds of back-to-back text."""
+    if brand is not None and brand.VOICE_STYLE == "edit" and brand.TARGET_SECONDS:
+        lines = _split_lines(script)
+        if lines:
+            return (None,) + spread_captions(lines, max(8.0, float(brand.TARGET_SECONDS)))
     words = estimate_words(script, None)
     total = (words[-1]["end"] + 0.8) if words else 12.0
     return None, words, lines_from_words(words, _split_lines(script)), total
+
+
+def spread_captions(lines, target, wps=2.4):
+    """Captions laid across `target` seconds: each gets an equal slot and stays up long enough to read (at least
+    1.8 s, at most 85% of its slot), so there's clean picture between them. → (words, lines, total)."""
+    need = sum(max(1.8, len(l.split()) / wps + 0.9) for l in lines) + 0.3
+    total = max(target, need / 0.85)                    # never squeeze captions below reading time
+    slot = (total - 0.2) / len(lines)
+    words, out = [], []
+    for i, text in enumerate(lines):
+        start = 0.2 + i * slot
+        hold = min(slot * 0.85, max(1.8, len(text.split()) / wps + 0.9))
+        toks = text.split()
+        weights = [len(w) + 2 for w in toks]
+        t, span = start, hold * 0.9
+        for tok, wgt in zip(toks, weights):
+            d = span * wgt / sum(weights)
+            words.append({"text": tok, "start": round(t, 3), "end": round(t + d * 0.9, 3)})
+            t += d
+        out.append({"text": text, "start": round(start, 3), "end": round(start + hold, 3)})
+    return words, out, round(total, 3)
 
 
 def estimate_words(script, total, wps=2.6):

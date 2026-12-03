@@ -1,6 +1,6 @@
 """Ready-to-post packs: per platform, the right file, a caption written for that platform, hashtags, and covers.
 
-  posts/v1/tiktok/   video.mp4 (9:16) · caption.txt · cover.jpg
+  posts/v1/tiktok/   video.mp4 (9:16) · caption.txt · cover.jpg · video-no-music.mp4 (personal edits: add a sound in-app)
   posts/v1/reels/    video.mp4 (9:16) · caption.txt · cover.jpg · cover-grid-3x4.jpg (what the profile grid shows)
   posts/v1/shorts/   video.mp4 (9:16) · title.txt (≤100, best ≤40 visible) · description.txt
   posts/v1/feed/     video.mp4 (4:5)  · caption.txt            — only when the 4:5 format was rendered
@@ -33,6 +33,15 @@ SYSTEM = (
     "No emojis unless the brand voice asks for them. Never invent claims that aren't in the voiceover or facts."
 )
 
+EDIT_SYSTEM = (
+    "You write the post caption for someone's own short video edit (a personal post, not an advert). Return JSON "
+    "with keys: tiktok (1 short line in their own voice, lowercase is fine, the first 80 characters must make people "
+    "watch), instagram (1-2 short lines, a feeling or a tiny story, first 125 characters must hook), shorts_title "
+    "(under 40 characters, no hashtags), shorts_description (1 line), hashtags (list of 3-5 specific hashtags "
+    "without #, about the place, moment or vibe, no generic ones like fyp or viral). No selling, no brand names, "
+    "no calls to action, no questions, no emojis. Never invent places, people or events that aren't in the captions."
+)
+
 
 def _tags(raw, extra):
     out = []
@@ -51,7 +60,8 @@ def _clip(text, n):
 def captions(llm, brand, script, cache_dir):
     """Per-platform copy (cached per script). Falls back to the script's first line if the model is down."""
     first = next((l.strip() for l in script.splitlines() if l.strip()), brand.SUBJECT)
-    key = hkey("packs", 1, getattr(llm, "model", ""), script, brand.CAPTION_PROMPT, brand.FACTS, brand.HASHTAGS)
+    edit = brand.VOICE_STYLE == "edit"
+    key = hkey("packs", 2 if edit else 1, getattr(llm, "model", ""), script, brand.CAPTION_PROMPT, brand.FACTS, brand.HASHTAGS)
     p = os.path.join(cache_dir, key + ".json")
     if os.path.exists(p):
         with open(p, encoding="utf-8") as f:
@@ -59,10 +69,14 @@ def captions(llm, brand, script, cache_dir):
     d = {}
     try:
         if llm and llm.up():
-            facts = brand.FACTS.replace("|", "; ") or "none beyond the voiceover"
-            d = llm.chat_json(SYSTEM + " " + (brand.CAPTION_PROMPT or ""),
-                              f"Brand / product: {brand.SUBJECT}\nTrue facts: {facts}\n"
-                              f"Avoid these words: {brand.BANNED_WORDS or '-'}\nVoiceover:\n{script}", temperature=0.6) or {}
+            if edit:
+                d = llm.chat_json(EDIT_SYSTEM + " " + (brand.CAPTION_PROMPT or ""),
+                                  f"The video's on-screen captions:\n{script}", temperature=0.7) or {}
+            else:
+                facts = brand.FACTS.replace("|", "; ") or "none beyond the voiceover"
+                d = llm.chat_json(SYSTEM + " " + (brand.CAPTION_PROMPT or ""),
+                                  f"Brand / product: {brand.SUBJECT}\nTrue facts: {facts}\n"
+                                  f"Avoid these words: {brand.BANNED_WORDS or '-'}\nVoiceover:\n{script}", temperature=0.6) or {}
     except Exception:                                         # noqa: BLE001 — captions must never break a render
         d = {}
     tags = _tags(d.get("hashtags"), brand.HASHTAGS)[:6]
@@ -127,6 +141,10 @@ def build(run_dir, rec, brand, llm, cache_dir, draft=False, log=None):
         os.makedirs(d, exist_ok=True)
         _link(os.path.join(run_dir, files[fmt]), os.path.join(d, "video.mp4"))
         entry = {"label": PLATFORMS[p]["label"], "fmt": fmt, "video": os.path.relpath(os.path.join(d, "video.mp4"), run_dir)}
+        nm = rec.get("no_music")
+        if nm and p in ("tiktok", "reels") and os.path.exists(os.path.join(run_dir, nm)):
+            _link(os.path.join(run_dir, nm), os.path.join(d, "video-no-music.mp4"))
+            entry["no_music"] = os.path.relpath(os.path.join(d, "video-no-music.mp4"), run_dir)
         if p in ("tiktok", "reels", "feed"):
             text = copy["tiktok"] if p == "tiktok" else copy["instagram"]
             if (rec.get("music") or {}).get("credit"):        # CC BY music: the licence asks for credit
@@ -163,6 +181,8 @@ def _posting_md(brand, v, s):
     lines = [f"# {brand.name} · {v} · ready to post", ""]
     for p, e in s["platforms"].items():
         lines += [f"## {e['label']}  ({p}/)", f"- video: `{p}/video.mp4` ({e['fmt']})"]
+        if e.get("no_music"):
+            lines.append(f"- no music: `{p}/video-no-music.mp4` (pick a trending sound in the app)")
         if e.get("cover"):
             lines.append(f"- cover: `{p}/cover.jpg`" + (" · grid preview: `reels/cover-grid-3x4.jpg`" if e.get("grid_cover") else ""))
         if "caption" in e:

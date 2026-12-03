@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.37.0 — edits that are ready to post
+
+- **Captions written like a creator's, judged like a post.** Personal edits had the ad pipeline's judge ("ruthless ad editor", brand fit, claim safety against facts an edit doesn't have), which rewarded flat lines that just described the picture. Edits now get their own judge (hook 40%, feeling 25%, specific to the footage 20%, flow 15%) that sees what was filmed, and a caption prompt for a point of view, not narration. The first caption is the hook (3–7 words).
+- **A few captions that land, not one per shot.** A captions-only edit gets 2–4 captions (by length), spread across the whole video with the first one up at 0.2 s and clean picture between them. A 3-caption edit is still a full 20-second video, not 8 seconds of back-to-back text. With a voiceover it's a full read as before.
+- **Loops cleanly.** An edit ends on the next bar of its music (up to 1.6 s past the last caption) with a hard cut instead of a fade to black, and starts on the first frame with no fade in, so TikTok / Reels loop it seamlessly.
+- **A clean cover.** The sharpest, best-exposed frame with no caption on it, not whatever was at 1.0 s.
+- **A no-music copy** of every final edit (voice kept if there is one) for adding a trending sound in TikTok or Instagram, where those sounds are licensed. In the video page (**⤓ No music**) and in `posts/vN/tiktok|reels/video-no-music.mp4`.
+- **Ready to post.** A final video that Gemini's critic rates 7+/10 overall and 7+ on the hook is marked **✓ ready** (Library card, version tab, video page). If no version of a final personal edit passes, studio cuts one more, once, from the best version's captions with different shots (marked **re-cut**).
+- **Post captions for edits** are written for a personal post (their voice, 3–5 hashtags about the place or moment), not with the brand-ad prompt.
+- **Final by default for edits.** New video remembers quality per kind: edits start at Final, brand ads keep your last choice.
+- Older edit spaces (`my-edits`, `edits-*`) pick up settings added to the edits template since they were made, without touching anything already set.
+- Captions keep a short label like "pov:" with its line instead of flashing it up alone.
+
 ## 1.36.1
 
 - **Fixed: personal edits got a "product" title card made from their brief.** Edits have no product, so the auto title turned the template's SUBJECT into an opener like "MY OWN FOOTAGE: A PERSONAL" over the first shot. Edits now never get an auto title (the edit template also sets `TITLE_MODE="off"`), and auto titles on brand videos are cut on a whole word instead of mid-word at 32 characters.

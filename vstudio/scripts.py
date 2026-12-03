@@ -26,10 +26,14 @@ STYLES = {
                 "connecting words, never ad-copy fragments or lists of adjectives. A line can hold one or two sentences."),
     "punchy":  "One short punchy sentence per line.",
     "edit":    ("These are on-screen captions for a personal video edit (a vlog or montage of someone's own day, trip, "
-                "night out or moment), not an advert. Write in the first person, casual and warm, the way people "
-                "caption their own videos: what's happening, how it felt, a small detail or a little story. "
-                "Short lines, 3-10 words each, one per shot. No selling, no products, no brand names, no calls to "
-                "action, no questions to the viewer, no hashtags."),
+                "night out or moment), not an advert. Write them the way people caption their own TikToks and Reels: "
+                "first person, casual, a point of view or a feeling, a little story that pays off by the last line. "
+                "The FIRST line is the hook that makes a stranger stop scrolling: 3-7 words, intrigue or a moment "
+                "(e.g. 'pov: the day finally went right', 'nobody told me it'd look like this'), never a description "
+                "of the picture. Never narrate what's on screen ('the bottle glimmers under the spotlight' is wrong); "
+                "use what was filmed as the real detail behind a feeling. Short lines, 3-9 words each. Lowercase is "
+                "fine. No selling, no products, no brand names, no calls to action, no questions to the viewer, "
+                "no hashtags, no emojis."),
 }
 PRONOUNS = re.compile(r"\b(i|i'm|i've|we|we're|we've|our|us|my|you|you're|you'll|your|yours)\b", re.I)
 
@@ -103,8 +107,21 @@ LABEL_RULE = (" You may end ONE line with an on-screen label in double square br
               "e.g. 'Never heated, never filtered. [[100% RAW]]'. The label is shown, not spoken.")
 
 
+def caption_beats(brand):
+    """How many captions a captions-only edit gets: a few that land, not one per shot."""
+    t = brand.TARGET_SECONDS or 20
+    return 2 if t <= 12 else 3 if t <= 24 else 4
+
+
+def captions_only_edit(brand):
+    return brand.VOICE_STYLE == "edit" and brand.VOICE_ENGINE == "none"
+
+
 def words_budget(brand):
     """Word count that fits TARGET_SECONDS (total length incl. intro/outro) at the brand's voice pace."""
+    if captions_only_edit(brand):                     # a captions-only edit: a few short captions, not a read
+        n = caption_beats(brand)
+        return n * 6, n
     if not brand.TARGET_SECONDS:
         return None, None
     main = brand.TARGET_SECONDS - (brand.INTRO_SECONDS if brand.INTRO != "off" else 0) \
@@ -145,9 +162,14 @@ def write_scripts(llm, brand, subject, count, clips=None, quiet=False, on_each=N
             rules = (RULES.replace(" Minimum 45 words.", "") if words else RULES) + budget + (LABEL_RULE if brand.LABELS else "")
             style = STYLES.get(brand.VOICE_STYLE, STYLES["natural"])
             if brand.VOICE_STYLE == "edit":                  # a personal edit: captions about the footage, not an ad
-                rules = (RULES.replace(" Minimum 45 words.", "").replace("the words to be spoken", "the caption text")
+                if captions_only_edit(brand):
+                    budget = (f" Exactly {n_lines} lines: the hook, then {n_lines - 1} more that build to a small payoff."
+                              " They're spread across the whole video, so each one has to land on its own.")
+                rules = (RULES.replace(" Minimum 45 words.", "")
+                         .replace("Output ONLY the words to be spoken, one line per shot (each line becomes a shot). ",
+                                  "Output ONLY the caption text, one caption per line. ")
                          + budget + f" Use {brand.SPELLING} English spelling. Never use these words: {', '.join(CLICHES)}."
-                         + " Only describe what the footage shows; don't invent places, names or events.")
+                         + " Stay true to the footage: don't invent places, names, people or events that weren't filmed.")
                 who = "You write captions for people's own short videos."
             else:
                 rules += _voice_rules(brand)

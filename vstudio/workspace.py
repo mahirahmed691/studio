@@ -214,6 +214,23 @@ def is_edit_brand(brand):
     return brand == "my-edits" or str(brand or "").startswith("edits-")
 
 
+def sync_template(path, template=None):
+    """An edits file made from an older template gets the settings added since (never changes ones it has, so
+    anything the person set stays). Returns the keys added."""
+    import re
+    try:
+        have = open(path, encoding="utf-8").read()
+        tpl = open(template or TEMPLATE, encoding="utf-8").read().splitlines()
+    except OSError:
+        return []
+    keys = set(re.findall(r"(?m)^([A-Z][A-Z0-9_]*)=", have))
+    add = [ln for ln in tpl if (m := re.match(r"^([A-Z][A-Z0-9_]*)=", ln)) and m.group(1) not in keys]
+    if add:
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(("" if have.endswith("\n") else "\n") + "\n".join(add) + "\n")
+    return [ln.split("=", 1)[0] for ln in add]
+
+
 def edit_brand(root, user):
     """The account's edits space (made on first use from the template). Customers each get their own."""
     if is_customer(user):
@@ -225,6 +242,8 @@ def edit_brand(root, user):
         import shutil
         os.makedirs(os.path.dirname(p), exist_ok=True)
         shutil.copy(TEMPLATE, p)
+    else:
+        sync_template(p)
     if is_customer(user) and owners(root).get(name) != user["name"]:
         set_owner(root, name, user["name"])
     return name
